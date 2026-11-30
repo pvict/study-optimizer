@@ -200,7 +200,7 @@ def render_mock_correction(service):
     _notice()
     with st.container(key='bento-correction-intro'):
         st.subheader('Correção do simulado')
-        explain('Corrija as questões originais primeiro. O reforço começa no próximo dia disponível, com 2–4 questões por tema quando o acervo permite. A mesma fila atende provas completas e treinos por área.')
+        explain('Corrija as questões originais primeiro. O reforço começa no próximo dia disponível, com 8–14 questões por tema quando o acervo permite. Os próximos blocos serão recalculados pelo acerto observado; nenhuma amostra isolada confirma domínio. A mesma fila atende provas completas e treinos por área.')
     sources=service.exam_learning_agenda()
     if sources:
         with st.expander('Agenda de correção · ver ou mudar datas'):

@@ -38,9 +38,9 @@ def test_doses_use_incidence_and_difficulty_without_inflation_or_unbounded_error
              'importance':i,'performance':{'observed':p}} for k,i,p in [('a',.9,.5),('b',.1,.9)]]
     errors=[{'topic_id':s['topic_id'],'path':s['path'],'errors':2} for s in states]
     doses=correction_doses(errors,states,10)
-    assert 2<=doses[1]['questions']<doses[0]['questions']<=4
+    assert 8<=doses[1]['questions']<doses[0]['questions']<=14
     assert doses[0]['weight']>doses[1]['weight']
-    assert all(r['questions']<=4 for r in correction_doses(errors,states,10))
+    assert all(r['questions']<=14 for r in correction_doses(errors,states,10))
 
 
 def test_correction_limit_is_not_total_day_capacity():

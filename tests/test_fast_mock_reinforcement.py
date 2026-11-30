@@ -6,14 +6,14 @@ from osler.mock_exams import MockExam, MockExams
 from test_mock_schedule import configured
 
 
-def test_first_pass_is_short_even_when_ordinary_blocks_are_large():
+def test_first_pass_is_representative_even_when_ordinary_blocks_are_large():
     states=[{'topic_id':k,'path':['Área',k],'total':total,'recommended_questions':45,
              'importance':i,'performance':{'observed':p}}
             for k,total,i,p in [('a',100,1,.4),('b',100,.01,.9),('c',1,.5,.5)]]
     errors=[{'topic_id':t['topic_id'],'path':t['path'],'errors':2} for t in states]
     doses={r['topic_id']:r for r in correction_doses(errors,states,20)}
-    assert doses['a']['questions']==4
-    assert doses['b']['questions']==2
+    assert doses['a']['questions']==14
+    assert 8<=doses['b']['questions']<doses['a']['questions']
     assert doses['c']['questions']==1
 
 
@@ -40,7 +40,7 @@ def test_multiple_results_share_single_topic_and_retain_both_sources(tmp_path,sa
     preview=service.preview_mock_corrections([first['exam_key'],second['exam_key']],'2026-10-16',30)
     assert len(preview['rows'])==1 and preview['rows'][0]['errors']==4
     assert set(preview['rows'][0]['source_exam_keys'])=={first['exam_key'],second['exam_key']}
-    assert preview['rows'][0]['questions']<=4
+    assert 8<=preview['rows'][0]['questions']<=14
     service.apply_mock_correction(preview)
     for row in (first,second):
         assert service.correction_schedule(row['exam_key'])['id']
@@ -114,3 +114,83 @@ def test_feedback_schedule_respects_protected_days_and_is_not_question_volume(tm
     assert not pending_feedback(service.agenda.records(),MockExams(service.repository).active(),'2026-10-15')
     assert not service.preview_mock_correction(row['exam_key'],'2026-10-15',30)['feedback_rows']
     assert service.store.events()==events
+
+
+def test_good_current_contact_supersedes_old_flexible_balance_without_changing_history(tmp_path,sample_pdf):
+    from osler.study_models import StudyEntry
+    service,topic=configured(tmp_path,sample_pdf)
+    profile=service.store.profile()
+    service.store.save_profile(replace(AdaptiveProfile(**profile['profile']),review_strategy='balanced_v2',return_mode='theme'),profile['id'])
+    day='2026-10-15'; path=topic.qbank.path
+    cat,_=service.catalog(day); tid=next(t['topic_id'] for t in cat if t['path']==path)
+    record={'kind':'reschedule.apply','mode':'balanced','created_day':day,'cutoff':0,'selected':[tid],
+            'rows':[{'topic_id':tid,'path':path,'questions':35,'date':day,'original_due':'2026-10-01','new_topic':False}]}
+    service.agenda.append(record,service.agenda.token())
+    service.save_entry(StudyEntry(path,day,20,18,mode='novas',confident_correct=16),'actual')
+    records=service.agenda.records()
+    view=service.overview(day)
+    assert next(t for t in view['states'] if t['topic_id']==tid)['strong_recent_transfer']
+    assert not any(r['topic_id']==tid for r in view['agenda']['rows'])
+    # O saldo anterior não volta depois que o resultado deixa de ser recente.
+    assert not any(r['topic_id']==tid for r in service.overview('2026-11-10')['agenda']['rows'])
+    assert any(r['topic_id']==tid for r in service.agenda.active(view['sessions'],day)['rows'])
+    assert service.agenda.records()==records
+
+
+def test_explicit_manual_reservation_is_not_discarded_by_good_contact(tmp_path,sample_pdf):
+    from osler.study_models import StudyEntry
+    service,topic=configured(tmp_path,sample_pdf)
+    profile=service.store.profile()
+    service.store.save_profile(replace(AdaptiveProfile(**profile['profile']),review_strategy='balanced_v2',return_mode='theme'),profile['id'])
+    day='2026-10-15'; path=topic.qbank.path
+    cat,_=service.catalog(day); tid=next(t['topic_id'] for t in cat if t['path']==path)
+    service.agenda.append({'kind':'reschedule.apply','mode':'custom','created_day':day,'cutoff':0,'selected':[tid],
+      'rows':[{'topic_id':tid,'path':path,'questions':35,'date':day,'original_due':day,'new_topic':False}]},service.agenda.token())
+    service.save_entry(StudyEntry(path,day,20,18,mode='novas'),'actual')
+    assert any(r['topic_id']==tid and r['remaining']==15 for r in service.overview(day)['agenda']['rows'])
+
+
+def test_larger_exam_corrections_leave_capacity_for_another_due_high_incidence_error():
+    from osler.adaptive_planning import allocate_day
+    from osler.exam_practice import CORRECTION_POLICY
+    from test_new_floor_guidance import scenario
+    states,p,args=scenario(questions=50,slots=6,minimum=.4,competing_review=True)
+    p=replace(p,review_strategy='balanced_v2')
+    states=[{**t,'review_committed':True,'next_review':args['as_of'],'theme_review_due':args['as_of'],
+             'incidence_strength':.8,'low_objective_accuracy':True,'evidence_priority':'urgente',
+             'recommended_questions':12,'theme_recommended_questions':12} if t['topic_id']=='R3' else t for t in states]
+    args['reservations']=[{**r,'manual_date':False,'correction':True,'reinforcement_policy':CORRECTION_POLICY,
+                          'questions':14,'remaining':14} for r in args['reservations']]
+    plan=allocate_day(states,p,**args)
+    assert plan['distribution']['planned_new']>=20
+    assert sum(i['questions'] for i in plan['items'] if i.get('correction'))<=20
+    assert next(i for i in plan['items'] if i['topic_id']=='R3')['questions']>=10
+    assert plan['questions']<=50
+
+
+def test_weak_first_reinforcement_reopens_risk_even_after_high_historical_accuracy():
+    from test_balanced_reviews import block,state,profile
+    p=profile(return_mode='theme')
+    before=[block('2026-10-01',n=40,correct=40,confident=40),
+            block('2026-10-15',n=40,correct=40,confident=40)]
+    weak=block('2026-10-20',n=8,correct=3,confident=3)
+    t=state(before+[weak],'2026-10-21',p)
+    assert t['learning_state']!='dominado' and t['evidence_priority']=='urgente'
+    assert t['theme_recommended_questions']>8
+    assert t['review_interval_days']<=3
+
+
+def test_weak_measured_contact_recalculates_instead_of_resurrecting_old_balance(tmp_path,sample_pdf):
+    from osler.study_models import StudyEntry
+    service,topic=configured(tmp_path,sample_pdf)
+    profile=service.store.profile()
+    service.store.save_profile(replace(AdaptiveProfile(**profile['profile']),review_strategy='balanced_v2',return_mode='theme'),profile['id'])
+    day='2026-10-15'; path=topic.qbank.path
+    cat,_=service.catalog(day);tid=next(t['topic_id'] for t in cat if t['path']==path)
+    service.agenda.append({'kind':'reschedule.apply','mode':'balanced','created_day':day,'cutoff':0,'selected':[tid],
+      'rows':[{'topic_id':tid,'path':path,'questions':35,'date':day,'original_due':day,'new_topic':False}]},service.agenda.token())
+    service.save_entry(StudyEntry(path,day,20,8,mode='novas'),'actual-weak')
+    v=service.overview(day)
+    assert not any(r['topic_id']==tid for r in v['agenda']['rows'])
+    t=next(t for t in v['states'] if t['topic_id']==tid)
+    assert t['review_interval_days']<=3 and t['theme_recommended_questions']>20

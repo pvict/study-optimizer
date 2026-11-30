@@ -215,3 +215,144 @@ def test_lot_completed_yesterday_is_credited_in_nearby_theme_complement():
     calendar=forecast_calendar([state([original],'2026-10-15',p)],p,'2026-10-15',2,[original],{},next_contact_only=True)
     assert calendar[0]['items'][0]['questions']==4
     assert calendar[1]['items'][0]['questions']==t['recommended_questions']
+
+@pytest.mark.parametrize('target,correct',[(90,18),(95,17),(95,18)])
+def test_strong_representative_first_block_frees_capacity_without_claiming_mastery(target,correct):
+    p=replace(profile(),target_accuracy=target,return_mode='theme')
+    good=state([block(n=20,correct=correct,confident=5)],p=p)
+    assert 10<=good['theme_recommended_questions']<=12
+    assert 10<=good['review_interval_days']<=14
+    assert good['dose_kind']!='reinforcement'
+    assert good['learning_state']!='dominado'
+    assert good['strong_recent_transfer']
+    assert not good['weak_recent_transfer'] and good['weak_recent_rate'] is None
+    assert good['performance']['exact_n']==20
+    assert good['theme_review_due']>'2026-10-15'
+    poor=state([block(n=20,correct=11,confident=5)],p=p)
+    assert poor['theme_recommended_questions']>=23
+    assert poor['review_interval_days']<=3
+    assert poor['dose_kind']=='reinforcement'
+    assert not poor['strong_recent_transfer']
+    assert poor['weak_recent_transfer'] and poor['weak_recent_rate']==11/20
+
+
+@pytest.mark.parametrize('n,correct',[(8,4),(9,6),(10,5),(12,7),(16,10)])
+def test_weak_small_correction_block_increases_next_ordinary_dose(n,correct):
+    p=replace(profile(),return_mode='theme')
+    t=state([block(n=n,correct=correct,confident=None)],p=p)
+    assert n+3<=t['theme_recommended_questions']<=25
+    assert t['review_interval_days']<=5
+    assert t['dose_kind']=='reinforcement'
+    assert t['weak_recent_transfer'] and t['weak_recent_rate']==correct/n
+
+
+def test_second_spaced_good_representative_block_tapers_even_when_shorter():
+    p=replace(profile(),return_mode='theme')
+    first=block(n=20,correct=18,confident=4)
+    a=state([first],p=p)
+    b=state([first,block('2026-10-19',n=12,correct=11,confident=2)],'2026-10-20',p)
+    assert b['theme_recommended_questions']<a['theme_recommended_questions']
+    assert b['review_interval_days']>a['review_interval_days']
+    assert b['learning_state']!='dominado'
+    early=state([first,block('2026-10-09',n=12,correct=11,confident=2)],'2026-10-10',p)
+    assert early['theme_recommended_questions']>=a['theme_recommended_questions']
+    assert early['review_interval_days']==a['review_interval_days']
+
+
+def test_recent_weak_mixed_result_is_not_hidden_by_strong_new_history():
+    p=replace(profile(),return_mode='theme')
+    first=block('2026-10-01',n=40,correct=40,confident=None)
+    second=block('2026-10-15',n=20,correct=19,confident=None)
+    good=state([first,second],'2026-10-16',p)
+    bad=state([first,second,block('2026-10-22',n=16,correct=10,confident=None,mode='mistas')],'2026-10-23',p)
+    assert bad['performance']['observed']>0.95  # novas continuam um relatório independente
+    assert bad['dose_kind']=='reinforcement'
+    assert bad['theme_recommended_questions']>=20>good['theme_recommended_questions']
+    assert bad['review_interval_days']<=5
+
+
+def test_same_day_weak_repeated_result_is_not_hidden_by_new_questions():
+    p=replace(profile(),return_mode='theme')
+    day='2026-10-08'
+    t=state([block(day,n=20,correct=19,confident=None),
+             block(day,n=10,correct=4,confident=None,mode='repetidas')],p=p)
+    assert t['performance']['observed']==.95  # não mistura os denominadores
+    assert t['dose_kind']=='reinforcement' and t['review_interval_days']==3
+    assert not t['strong_recent_transfer']
+
+
+def test_repeated_and_approximate_success_alone_do_not_unlock_strong_taper():
+    p=replace(profile(),return_mode='theme')
+    exact=block(n=20,correct=18,confident=None)
+    repeated=block(n=20,correct=18,confident=None,mode='repetidas')
+    approximate=block(n=20,correct=18,confident=None)
+    approximate['entry'].update(correct=None,percent=90)
+    good=state([exact],p=p)
+    for event in [repeated,approximate]:
+        t=state([event],p=p)
+        assert t['review_interval_days']<good['review_interval_days']
+        assert t['theme_recommended_questions']>good['theme_recommended_questions']
+
+
+def test_strong_taper_uses_incidence_without_creating_a_failure_signal():
+    p=replace(profile(),return_mode='theme')
+    event=block(n=20,correct=18,confident=None)
+    a=state([event],p=p)
+    dataset={'id':1,'institutions':['A'],'unit':'questoes','observed_date':'2026-10-08',
+             'rows':[{'path':topic()['path'],'value':100,'band':'alta'}]}
+    important=topic_states([topic()],[event],[dataset],{'A':1},'2026-10-09',p)[0]
+    assert important['incidence_strength']==1
+    assert important['theme_recommended_questions']>a['theme_recommended_questions']
+    assert 10<=important['review_interval_days']<=a['review_interval_days']
+    assert important['dose_kind']!='reinforcement'
+
+
+@pytest.mark.parametrize('first_n,second_n',[(10,10),(12,12),(8,12)])
+def test_two_spaced_smaller_good_blocks_can_support_taper_without_a_single_twenty(first_n,second_n):
+    p=replace(profile(),return_mode='theme')
+    first=block(n=first_n,correct=first_n,confident=None)
+    one=state([first],p=p)
+    t=state([first,block('2026-10-15',n=second_n,correct=second_n-1,confident=None)],'2026-10-16',p)
+    assert not one['strong_recent_transfer'] and one['review_interval_days']==7
+    assert t['strong_recent_transfer'] and t['theme_recommended_questions']==10
+    assert t['review_interval_days']>one['review_interval_days']
+    assert t['learning_state']!='dominado'
+
+
+def test_unresolved_linked_failure_requires_substantial_followup_despite_good_new_sample():
+    p=replace(profile(),return_mode='theme')
+    first=block('2026-10-01',n=40,correct=40,confident=20)
+    good=state([first],p=p)
+    failed=block('2026-10-08',n=10,correct=4,confident=3,mode='repetidas',review_of=first['session_id'])
+    t=state([first,failed],p=p)
+    assert good['strong_recent_transfer'] and not t['strong_recent_transfer']
+    assert t['theme_recommended_questions']>=20
+    assert t['dose_kind']=='reinforcement'
+
+
+@pytest.mark.parametrize('n,correct',[(8,8),(10,9),(10,10),(13,12),(14,13)])
+@pytest.mark.parametrize('high_incidence',[False,True])
+def test_good_targeted_correction_does_not_inflate_next_dose_for_uncertainty(n,correct,high_incidence):
+    p=replace(profile(),return_mode='theme')
+    event=block(n=n,correct=correct,confident=2)
+    dataset={'id':1,'institutions':['A'],'unit':'questoes','observed_date':'2026-10-08',
+             'rows':[{'path':topic()['path'],'value':100,'band':'alta'}]}
+    t=topic_states([topic()],[event],[dataset] if high_incidence else [],{'A':1},'2026-10-09',p)[0]
+    assert 10<=t['theme_recommended_questions']<=13
+    assert t['review_interval_days']==7
+    assert t['dose_kind']!='reinforcement'
+    assert not t['strong_recent_transfer']
+
+
+def test_representative_intermediate_block_checks_retention_without_repeating_large_list():
+    t=state([block(n=20,correct=16,confident=12)],p=profile(return_mode='theme'))
+    assert 9<=t['review_interval_days']<=11
+    assert 10<=t['theme_recommended_questions']<=13
+    assert t['learning_state']!='dominado'
+
+
+def test_old_adequate_contact_gets_measured_retention_check_not_full_diagnostic():
+    t=state([block(n=24,correct=20,confident=17)],'2026-11-20',profile(return_mode='theme'))
+    assert 10<=t['theme_recommended_questions']<=15
+    assert t['dose_kind']=='diagnostic' and not t['strong_recent_transfer']
+    assert t['learning_state']!='dominado'

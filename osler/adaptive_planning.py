@@ -324,6 +324,20 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                 completed_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of),
                 representative_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of and not e.get('review_of')))
         states[-1].update(question_dose(states[-1],profile,entries,as_of))
+        if balanced and states[-1].get('weak_recent_transfer'):
+            # O último contato curto pode ser insuficiente para estimar
+            # domínio, mas uma falha objetiva relevante não deve ficar
+            # escondida pela média acumulada de blocos anteriores.
+            weak_rate=states[-1]['weak_recent_rate']
+            severity='urgente' if weak_rate<params.failure_threshold else 'alta'
+            order={'urgente':0,'alta':1,'normal':2}
+            states[-1].update(evidence_priority=min((states[-1]['evidence_priority'],severity),key=order.get),
+                priority=min((states[-1]['priority'],severity),key=order.get),
+                learning_state='alerta' if severity=='urgente' or states[-1]['learning_state']=='alerta' else 'aprendendo',
+                domain_evidence='Reforçar segurança',
+                reason=f'Reforçar dificuldade objetiva no contato recente ({100*weak_rate:.0f}% de acerto)',
+                score=max(score,max(importance,.000001)*(max(0,profile.target_accuracy/100-weak_rate)+
+                          profile.uncertainty_weight*uncertainty+.1*imported_pending+.01)*urgency))
         states[-1]['theme_recommended_questions']=states[-1]['recommended_questions']
         if balanced:
             operational_due=operational_contact_due(states[-1],profile,entries,as_of)
@@ -467,15 +481,19 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         if t:
             group='new' if topic_is_new(t) else 'reviews'
             group_targets[group]=max(0,group_targets[group]-e['questions'])
-    from .exam_practice import CORRECTION_POLICY,MAX_DAILY_CORRECTION,correction_new_reserve
+    from .exam_practice import (MANAGED_CORRECTION_POLICIES,MAX_DAILY_CORRECTION,CORRECTION_MIN,correction_new_reserve,
+                                correction_regular_reserve,priority_regular_review)
     def short_correction(r):
-        return r.get('reinforcement_policy')==CORRECTION_POLICY and not r.get('shared_reservation')
+        return r.get('reinforcement_policy') in MANAGED_CORRECTION_POLICIES and not r.get('shared_reservation')
     correction_volume=correction_completed
     day_reference=question_target if question_target is not None else target
     correction_ids={r['topic_id'] for r in reservations if short_correction(r)}
     new_candidates=any(topic_is_new(t) and not has_small_bank(t,profile.min_block)
         and t['topic_id'] not in excluded|swapped_ids|correction_ids for t in states)
     protected_new,protected_slots=correction_new_reserve(profile,day_reference) if new_candidates else (0,0)
+    urgent_regular_ids={t['topic_id'] for t in states if priority_regular_review(t,as_of,correction_ids|excluded|swapped_ids)}
+    due_corrections=any(short_correction(r) and r['date']<=as_of for r in reservations)
+    regular_reserve,regular_slots=correction_regular_reserve(profile,day_reference,protected_new,protected_slots) if urgent_regular_ids and due_corrections else (0,0)
     for row in sorted(reservations or [],key=lambda r:(short_correction(r),r['date'],-r.get('weight',0))):
         if flexible_reservation(row):continue
         t=by_id.get(row['topic_id'])
@@ -487,11 +505,16 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         if short:
             done_new=round(day_reference*profile.new_share)-group_targets['new']
             keep=max(0,protected_new-done_new)
-            keep_slots=protected_slots if keep else 0
+            regular_done=any(r['topic_id'] in urgent_regular_ids for r in recovered+base_pins)
+            keep_regular=0 if regular_done else regular_reserve
+            keep_slots=(protected_slots if keep else 0)+(regular_slots if keep_regular else 0)
             if len(recovered)+len(base_pins)>=profile.max_topics-keep_slots:continue
-            group_budget=min(group_budget,max(0,remaining_budget-keep),
+            group_budget=min(group_budget,max(0,remaining_budget-keep-keep_regular),
                              max(0,min(MAX_DAILY_CORRECTION,row.get('correction_daily_limit',MAX_DAILY_CORRECTION))-correction_volume))
         q=min(row['remaining'],t['total'] if row.get('correction') else practice_capacity(t,profile),group_budget,remaining_budget)
+        # A amostra inicial planejada deve caber inteira. Um saldo de bloco
+        # que o usuário iniciou pode ser menor e continua legítimo.
+        if short and 0<q<(row['remaining'] if row.get('questions')==row['remaining'] else min(row['remaining'],CORRECTION_MIN)):continue
         if q and (q>=recovery_floor or explicit_recovery(row)):
             if short:correction_volume+=q
             group_targets[group]=max(0,group_targets[group]-q)
@@ -535,7 +558,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                (not t.get('reschedule_date') or t['reschedule_date']<=as_of) and
                (not t.get('allocation_due',t.get('next_review')) or t.get('allocation_due',t.get('next_review'))<=as_of) and
                t['total']>0 and t['total']-extra_counts.get(t['topic_id'],0)>=max(1,min(practice_minimum(t,minimum),t['recommended_questions']) if t.get('allow_small_lot') else practice_minimum(t,minimum))]
-    available.sort(key=lambda t:review_order(t,as_of))
+    available.sort(key=lambda t:(not (regular_reserve and t['topic_id'] in urgent_regular_ids),*review_order(t,as_of)))
     virtual=[{'path':r.get('swap_quota_path',r['path']),'questions':r['questions'],
               'force_review':short_correction(r)} for r in recovered+base_pins]
     selected,counts,distribution=category_allocation(available,states,replace(allocation_profile,max_topics=max(0,profile.max_topics-len(recovered)-len(base_pins))),budget,question_target if question_target is not None else target,allocation_today+virtual)

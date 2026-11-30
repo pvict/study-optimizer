@@ -8,7 +8,10 @@ from .planning import _date, _number
 AREAS=('Clínica Médica','Clínica Cirúrgica','Pediatria','Ginecologia e Obstetrícia','Preventiva & Social')
 EXCLUSIVE={'final_review','final_rest','mock_day','mock_reserved'}
 MAX_DAILY_CORRECTION=30
-CORRECTION_POLICY='short-transfer-v1'
+CORRECTION_POLICY='adaptive-transfer-v2'
+MANAGED_CORRECTION_POLICIES=frozenset({'short-transfer-v1',CORRECTION_POLICY})
+CORRECTION_MIN=8
+CORRECTION_MAX=14
 
 
 def correction_sources(row):
@@ -24,6 +27,22 @@ def correction_new_reserve(profile, target):
     volume=round(target*share)
     slots=min(max(0,profile.max_topics-1),max(1,round(profile.max_topics*share)))
     return volume,slots
+
+
+def priority_regular_review(state,day,excluded=()):
+    """Uma dificuldade relevante já devida, fora da fila de simulados."""
+    due=state.get('allocation_due',state.get('next_review'))
+    adverse=state.get('weak_recent_transfer') or state.get('low_objective_accuracy') or state.get('reported_difficulty') or state.get('manual_adverse') or state.get('registered_error')
+    relevant=state.get('incidence_strength',0)>=.20 or state.get('manual_adverse') or state.get('registered_error')
+    return bool(state['topic_id'] not in excluded and state.get('review_committed',True) and due and due<=day
+                and adverse and relevant and not state.get('strong_recent_transfer')
+                and not state.get('is_new_for_day') and state.get('total',0)>=state.get('minimum_block',10))
+
+
+def correction_regular_reserve(profile,total,new_volume,new_slots):
+    """Uma vaga para outro tema difícil, se ainda couber uma correção útil."""
+    if profile.max_topics<=new_slots+1 or total-new_volume<profile.min_block+CORRECTION_MIN:return 0,0
+    return profile.min_block,1
 
 
 def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=()):
@@ -125,11 +144,12 @@ def correction_doses(errors,states,minimum):
         estimate=performance.get('mean',observed)
         deficit=max(0,state.get('target_accuracy',90)/100-estimate) if estimate is not None else .3
         weight=(.1+max(0,state.get('importance',0))/incidence_scale)*(1+deficit)*sqrt(row.get('weight_errors',row['errors']) or 1)
-        # Uma falha no exame indica necessidade de transferência, não uma
-        # medição representativa do domínio do tema. Primeiro contato curto.
-        result.append({**row,'weight':weight,'cap':min(state['total'],4)})
-    peak=max((r['weight'] for r in result),default=1)
-    return sorted([{**r,'questions':min(r['cap'],max(1,round(2+2*r['weight']/peak)))}
+        # A falha pede uma amostra variada de transferência. Não transformar
+        # uma contagem de erros em domínio ou taxa de erro do tema.
+        result.append({**row,'weight':weight,'cap':min(state['total'],CORRECTION_MAX)})
+    peak=max(1,max((r['weight'] for r in result),default=1))
+    return sorted([{**r,'questions':min(r['cap'],round(CORRECTION_MIN+
+                       (CORRECTION_MAX-CORRECTION_MIN)*(r['weight']/peak)**.65))}
                    for r in result],key=lambda r:(-r['weight'],r['path']))
 
 
@@ -147,12 +167,13 @@ def schedule_corrections(doses,profile,start,limit,settings,agenda,usage):
         effective,total=effective_routine(profile,cfg,override)
         used=usage.get(day,{})
         protected,slots=correction_new_reserve(effective,total)
+        regular,regular_slots=correction_regular_reserve(effective,total,protected,slots) if agenda.get('priority_review_reserve') else (0,0)
         protected=max(0,protected-used.get('new',0))
         slots=max(0,slots-used.get('new_slots',0))
         extra=sum(e['questions'] for e in cfg.get('extra_topics',[]) if not e.get('over_limit'))
         extra_slots=len({e['topic_id'] for e in cfg.get('extra_topics',[]) if not e.get('over_limit')})
-        capacity[day]={'total':0 if cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE|{'external_day'} else max(0,total-used.get('total',0)-protected-extra),
-                       'slots':max(0,profile.max_topics-used.get('slots',0)-slots-extra_slots),
+        capacity[day]={'total':0 if cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE|{'external_day'} else max(0,total-used.get('total',0)-protected-regular-extra),
+                       'slots':max(0,profile.max_topics-used.get('slots',0)-slots-regular_slots-extra_slots),
                        'batch':max(0,limit-used.get('correction',0))}
     selected={r['topic_id'] for r in doses}
     for row in sorted(agenda['rows'],key=lambda r:r['date']):

@@ -52,7 +52,7 @@ def test_recovered_old_low_score_does_not_keep_interval_at_three_days():
 def test_moderate_deficit_is_not_catastrophic_failure_but_real_failure_stays_short():
     moderate,_=state([block('2026-10-23',30,20,10)])
     failed,_=state([block('2026-10-23',30,12,10)])
-    assert moderate['review_interval_days']==7
+    assert moderate['review_interval_days']==5
     assert failed['review_interval_days']<=3
 
 

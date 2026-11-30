@@ -252,7 +252,7 @@ class ExamPracticeServiceMixin:
         flexíveis cedem prioridade sem perder histórico; a prévia é reversível.
         """
         from .exam_practice import (CORRECTION_POLICY,MAX_DAILY_CORRECTION,
-                                    correction_sources,schedule_corrections)
+                                    correction_sources,schedule_corrections,priority_regular_review)
         from .study_agenda import flexible_reservation
         from .study_allocation import topic_is_new
         current=today_local().isoformat(); _date(start)
@@ -377,7 +377,8 @@ class ExamPracticeServiceMixin:
         usage.setdefault(current,{})['correction']=base.get('correction_done_today',0)
         # Shared user reservations remain fixed for the scheduler and are
         # attributed to the exams without requiring an additional block.
-        schedule_base={**base,'rows':[r for r in base['rows'] if r['topic_id'] not in selected]+
+        schedule_base={**base,'priority_review_reserve':any(priority_regular_review(t,start,selected) for t in states),
+                       'rows':[r for r in base['rows'] if r['topic_id'] not in selected]+
                        [{**r,'remaining':r['questions']} for r in shared]}
         first=min([start]+[r['not_before'] for r in adjusted])
         planned,unassigned=schedule_corrections(adjusted,p,first,questions,self.store.days(),schedule_base,usage)

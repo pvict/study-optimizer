@@ -8,25 +8,58 @@ STRATEGIES={'legacy_v1':'Anterior · convicção como critério central','balanc
 COORDINATION_DAYS=2
 
 
-def daily_evidence(entries,as_of,minimum=10):
+def daily_evidence(entries,as_of,minimum=10,low_threshold=None):
     groups=defaultdict(list)
     for e in entries:
         if e['kind']=='bloco' and not e.get('review_of') and (not as_of or e['day']<=as_of): groups[e['day']].append(e)
     result=[]
     for day,blocks in sorted(groups.items()):
-        selected=[]; fallback=None
+        candidates=[]
         for mode in ('novas','mistas','repetidas'):
             selected=[e for e in blocks if e['mode']==mode and (e.get('correct') is not None or e.get('percent') is not None)]
-            if selected and fallback is None: fallback=(mode,selected)
-            if sum(e['questions'] for e in selected)>=minimum: break
-        else:
-            if fallback: mode,selected=fallback
-        if not selected: continue
-        n=sum(e['questions'] for e in selected)
-        correct=sum(e['correct'] if e.get('correct') is not None else e['questions']*e['percent']/100 for e in selected)
-        result.append({'day':day,'n':n,'rate':correct/n,'correct':correct,
-                       'exact':all(e.get('correct') is not None for e in selected),'mode':mode})
+            if not selected:continue
+            n=sum(e['questions'] for e in selected)
+            correct=sum(e['correct'] if e.get('correct') is not None else e['questions']*e['percent']/100 for e in selected)
+            candidates.append({'day':day,'n':n,'rate':correct/n,'correct':correct,
+                               'exact':all(e.get('correct') is not None for e in selected),'mode':mode})
+        if not candidates:continue
+        # Uma modalidade boa não apaga outra modalidade com uma falha objetiva no mesmo dia.
+        weak=[e for e in candidates if low_threshold is not None and _weak_contact(e,minimum,low_threshold)]
+        result.append(min(weak,key=lambda e:e['rate']) if weak else next((e for e in candidates if e['n']>=minimum),candidates[0]))
     return result
+
+
+def _targeted_contact(e,minimum):
+    return e['exact'] and e['mode'] in {'novas','mistas'} and e['n']>=min(minimum,max(8,ceil(.8*minimum)))
+
+
+def _weak_contact(e,minimum,threshold):
+    # Uma correção curta e exata (por padrão 8–9 questões) pode revelar
+    # dificuldade, sem passar a valer como encontro representativo completo.
+    enough=e['n']>=minimum or _targeted_contact(e,minimum)
+    return enough and e['rate']<threshold
+
+
+def _good_targeted(e,profile):
+    good_rate=max(.85,profile.target_accuracy/100-.10,profile.parameters.raw_low_threshold)
+    return _targeted_contact(e,profile.min_block) and e['rate']>=good_rate
+
+
+def _strong_contact(e,profile,continuing=False):
+    minimum=profile.min_block if continuing else max(profile.min_block,20)
+    return _good_targeted(e,profile) and e['n']>=minimum
+
+
+def _moderate_contact(e,profile):
+    """Uma amostra representativa intermediária permite rechecagem, não domínio."""
+    return (e['exact'] and e['mode'] in {'novas','mistas'} and e['n']>=max(20,profile.min_block)
+            and e['rate']>=max(.75,profile.parameters.raw_low_threshold))
+
+
+def _first_strong_interval(profile,incidence_strength):
+    p=profile.parameters
+    strength=max(0,min(1,incidence_strength))
+    return max(p.first_interval,min(p.second_interval,ceil(p.first_interval*(1.5-.1*strength))))
 
 
 def confirmed_deficit(stats,target,minimum=10):
@@ -54,11 +87,18 @@ def unresolved_linked_failure(entries,pending,profile=None):
 
 def balanced_spacing(entries,profile,as_of,incidence_strength=0):
     from .adaptive_planning import posterior
-    p=profile.parameters; interval=p.first_interval; streak=0; last=None; spaced_last=None; days=[]
+    p=profile.parameters; interval=p.first_interval; streak=0; strong_streak=0; last=None; spaced_last=None; days=[]
     previous=None; previous_contact=None
-    for e in daily_evidence(entries,as_of,profile.min_block):
+    for e in daily_evidence(entries,as_of,profile.min_block,p.raw_low_threshold):
         prior_contact=previous_contact
         previous_contact=e
+        if _weak_contact(e,profile.min_block,p.raw_low_threshold):
+            if e['n']>=profile.min_block: days.append(e['day'])
+            streak=strong_streak=0
+            interval=p.failure_interval if e['rate']<p.failure_threshold else min(p.first_interval,ceil((p.failure_interval+p.first_interval)/2))
+            interval=min(profile.max_contact_gap,interval)
+            last=spaced_last=e['day']; previous=e
+            continue
         if e['n']<profile.min_block:
             # Dois blocos curtos, em datas separadas, podem justificar um
             # pequeno passo no espaçamento; não equivalem a dois blocos cheios.
@@ -80,6 +120,13 @@ def balanced_spacing(entries,profile,as_of,incidence_strength=0):
         days.append(e['day'])
         elapsed=(_date(e['day'])-_date(spaced_last)).days if spaced_last else None
         spaced=elapsed is not None and elapsed>=max(p.spaced_min_days,ceil(interval/2))
+        expired=elapsed is not None and elapsed>max(profile.recent_days,2*interval)
+        if expired:strong_streak=0
+        strong=_strong_contact(e,profile,bool(strong_streak))
+        previous_gap=(_date(e['day'])-_date(prior_contact['day'])).days if prior_contact else 0
+        paired=bool(not strong_streak and prior_contact and _good_targeted(prior_contact,profile) and
+                    _strong_contact(e,profile,True) and prior_contact['n']+e['n']>=max(20,profile.min_block) and
+                    max(p.spaced_min_days,ceil(p.first_interval/2))<=previous_gap<=profile.recent_days)
         if e['rate']<p.failure_threshold:
             streak=0; interval=p.failure_interval; spaced_last=e['day']
         elif e['rate']>=p.raw_low_threshold and e['exact']:
@@ -88,9 +135,10 @@ def balanced_spacing(entries,profile,as_of,incidence_strength=0):
                            previous['rate']<e['rate'] and
                            previous['n']+e['n']>=p.sufficient_sample and
                            previous['mode']!='repetidas' and e['mode']!='repetidas')
-            if not last or (not streak and not improving) or elapsed>max(profile.recent_days,2*interval):
+            if not last or (not streak and not improving) or expired:
                 streak=1; interval=p.first_interval; spaced_last=e['day']
             elif spaced:
+                if improving and not streak: interval=max(interval,p.first_interval)
                 stats=posterior(int(e['correct']),e['n'])
                 quality=max(0,min(1,(stats['mean']-p.failure_threshold)/max(.01,profile.target_accuracy/100-p.failure_threshold)))
                 evidence=min(1,elapsed/interval)
@@ -103,11 +151,30 @@ def balanced_spacing(entries,profile,as_of,incidence_strength=0):
                 streak=1; interval=p.first_interval; spaced_last=e['day']
         else:
             streak=0; interval=p.first_interval; spaced_last=e['day']
+        if paired:
+            strong_streak=2
+            interval=max(interval,_first_strong_interval(profile,incidence_strength),min(p.second_interval,ceil(1.7*p.first_interval)))
+            spaced_last=e['day']
+        elif strong:
+            if not strong_streak:
+                # A primeira boa amostra não comprova domínio, mas permite
+                # uma checagem menos custosa e um pouco mais distante.
+                strong_streak=1
+                interval=max(interval,_first_strong_interval(profile,incidence_strength))
+                spaced_last=e['day']
+            elif spaced:
+                strong_streak+=1
+        else:
+            strong_streak=0
+            if _moderate_contact(e,profile):
+                moderate_interval=max(p.first_interval,min(p.second_interval,ceil(1.25*p.first_interval)))
+                interval=min(max(p.first_interval,p.second_interval),max(interval,moderate_interval))
         interval=min(profile.max_contact_gap,interval)
         last=e['day']
         previous=e
     return {'interval':interval,'next_due':(_date(last)+timedelta(days=interval)).isoformat() if last else None,
             'base_interval':interval,'ease':p.default_ease,'streak':streak,'last_evidence_day':last,
+            'strong_streak':strong_streak,
             'last_spaced_evidence_day':spaced_last,
             'block_days':days,'incidence_strength':incidence_strength,
             'method':'Acertos objetivos e encontros espaçados; política por tema não calibrada'}
@@ -119,7 +186,7 @@ def balanced_dose(state,profile,entries,as_of):
     repeated=_series([e for e in entries if e['kind']=='bloco' and e['mode']=='repetidas' and not e.get('review_of') and
         (not as_of or 0<=(_date(as_of)-_date(e['day'])).days<=profile.recent_days)])
     stats=state['performance'] if state['performance']['reported_n'] else repeated
-    daily=[e for e in daily_evidence(entries,as_of,profile.min_block) if e['n']>=profile.min_block]
+    daily=[e for e in daily_evidence(entries,as_of,profile.min_block,p.raw_low_threshold) if e['n']>=profile.min_block or _targeted_contact(e,profile.min_block)]
     latest=daily[-1] if daily else None
     if not stats['reported_n'] and latest:
         stats=posterior(int(latest['correct']),latest['n']) if latest['exact'] else {
@@ -130,29 +197,77 @@ def balanced_dose(state,profile,entries,as_of):
         last_mean=posterior(int(latest['correct']),latest['n'])['mean'] if latest['exact'] else latest['rate']
         last_stats=posterior(int(latest['correct']),latest['n']) if latest['exact'] else None
         clear_drop=bool(last_stats and stats.get('interval') and last_stats['interval'][1]<stats['interval'][0])
-        if latest['rate']<p.failure_threshold or clear_drop:
+        if latest['mode'] in {'novas','mistas'} or latest['rate']<p.raw_low_threshold or clear_drop:
             rate=min(rate,last_mean)
     gap=max(0,target-rate)/target
     uncertainty=min(1,stats['sd']/.25)
-    strength=state.get('incidence_strength',0)
+    strength=max(0,min(1,state.get('incidence_strength',0)))
     desired=ceil(profile.min_block+p.gap_dose*gap+p.uncertainty_dose*uncertainty+p.incidence_dose*strength)
     stale=bool(latest and as_of and (_date(as_of)-_date(latest['day'])).days>min(profile.recent_days,2*state['review_interval_days']))
     critical=bool(state.get('manual_adverse') or state.get('registered_error'))
-    weak=bool(state.get('linked_adverse') or state.get('alert_signal') or measured and (stats.get('observed',rate) is not None and stats.get('observed',rate)<p.raw_low_threshold or confirmed_deficit(stats,target,profile.min_block)) or latest and latest['rate']<p.raw_low_threshold)
+    linked_severe=bool(state.get('linked_adverse') and any(
+        e.get('review_of') and e.get('correct') is not None and e['questions']>=max(8,ceil(.8*profile.min_block))
+        and e['correct']/e['questions']<p.raw_low_threshold
+        for e in entries if e['kind']=='bloco' and (not as_of or e['day']<=as_of)))
+    latest_weak=bool(latest and _weak_contact(latest,profile.min_block,p.raw_low_threshold))
+    strong_streak=state['spacing'].get('strong_streak',0)
+    # O resultado recente, não a convicção nem o posterior acumulado,
+    # controla a redução operacional. Uma meta alta ainda é exigida para domínio.
+    protected=bool(critical or stale or state.get('linked_adverse') or state.get('reported_difficulty'))
+    taper=bool(latest and strong_streak and _strong_contact(latest,profile,True) and not protected)
+    alert=state.get('alert_signal')
+    moderate=bool(latest and _moderate_contact(latest,profile) and not protected and not taper)
+    stale_retention=bool(latest and stale and _moderate_contact(latest,profile) and not
+                         (critical or state.get('linked_adverse') or state.get('reported_difficulty')))
+    short_good=bool(latest and _good_targeted(latest,profile) and not taper and not protected and
+                    not (alert and alert['percent']<p.raw_low_threshold))
+    weak=bool(state.get('linked_adverse') or state.get('reported_difficulty') or latest_weak or
+              not (taper or short_good) and (state.get('alert_signal') or measured and (stats.get('observed',rate) is not None and
+              stats.get('observed',rate)<p.raw_low_threshold or confirmed_deficit(stats,target,profile.min_block))))
     maintenance=bool(state['spacing']['streak']>=2 and measured and stats['exact_n']>=p.sufficient_sample and
                      not(critical or weak or stale or state.get('pending_due')))
     kind='diagnostic' if not measured or stale else 'reinforcement' if critical or weak else 'maintenance' if maintenance else 'practice'
-    if critical or kind=='diagnostic' and (stale or not state.get('theme_continuation')):
+    if critical or linked_severe or kind=='diagnostic' and (stale or not state.get('theme_continuation')):
         desired=max(desired,p.diagnostic_dose)
     if maintenance: desired=profile.min_block+ceil(p.gap_dose*gap+p.maintenance_incidence_dose*strength)
+    if taper:
+        # Após o primeiro bom bloco representativo: 11–12 questões no padrão;
+        # após um segundo contato realmente espaçado: 10–11. Incidência pesa
+        # na quantidade sem reclassificar um resultado bom como erro.
+        desired=min(desired,profile.min_block+int(strong_streak==1)+ceil(strength))
+        kind='maintenance' if strong_streak>=2 else 'practice'
+    elif short_good:
+        # Boa correção direcionada ainda não autoriza longo espaçamento;
+        # tampouco justifica repetir uma lista grande só pela incerteza.
+        desired=min(desired,profile.min_block+2+ceil(strength))
+        kind='practice'
+    elif moderate:
+        desired=min(desired,profile.min_block+2+ceil(strength))
+    elif stale_retention:
+        # Reavaliar a retenção após um intervalo longo, aproveitando a
+        # amostra histórica em vez de impor um diagnóstico inteiro.
+        desired=min(desired,profile.min_block+4+ceil(strength))
+        kind='diagnostic'
+    if latest_weak and not stale:
+        # Escalar a correção curta com um teto operacional: não multiplicar
+        # indefinidamente a dose só porque um bloco recente foi grande.
+        ceiling=max(profile.min_block,p.diagnostic_dose+ceil(profile.min_block/2))
+        desired=max(desired,min(ceiling,latest['n']+ceil(.4*profile.min_block)))
     desired=max(profile.min_block,desired); available=min(state['total'],desired)
     reasons={'diagnostic':'Medir o tema com questões representativas; o histórico disponível não comprova retenção atual.',
              'reinforcement':'Reforçar dificuldades objetivas ou erros registrados; a dose considera amostra e incidência.',
              'maintenance':'Conferir retenção após bons resultados em encontros realmente espaçados.',
              'practice':'Ampliar a amostra do tema; resultado abaixo da meta não equivale a fracasso confirmado.'}
+    if taper and strong_streak==1:reasons['practice']='Conferir retenção com dose menor após uma boa amostra objetiva; ainda não é evidência de domínio.'
+    elif short_good:reasons['practice']='Conferir retenção após bom resultado em bloco curto; ainda é preciso um encontro espaçado.'
+    elif moderate:reasons[kind]='Conferir retenção e corrigir lacunas remanescentes de uma amostra representativa, sem repetir o tamanho do bloco anterior.'
+    elif stale_retention:reasons['diagnostic']='Verificar retenção atual após uma amostra histórica adequada; ampliar a prática se houver nova dificuldade.'
     return {'recommended_questions':desired if state['total']<profile.min_block else available,
             'available_per_block':available,'complement_per_block':max(0,desired-state['total']) if state['total']<profile.min_block else 0,
-            'small_bank':state['total']<profile.min_block,'dose_kind':kind,'dose_reason':reasons[kind]}
+            'small_bank':state['total']<profile.min_block,'dose_kind':kind,'dose_reason':reasons[kind],
+            'strong_recent_transfer':taper,
+            'weak_recent_transfer':latest_weak and not stale,
+            'weak_recent_rate':latest['rate'] if latest_weak and not stale else None}
 
 
 def operational_contact_due(state,profile,entries,as_of):

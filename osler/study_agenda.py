@@ -13,6 +13,25 @@ def flexible_reservation(row):
         ('manual_date','daily_proposal','swap_return','return_unavailable','final_review','correction')))
 
 
+def measured_flexible_contact(row,sessions,profile,as_of):
+    """Reservas automáticas representam um contato, não uma dívida imutável.
+
+    Um bloco novo/misto com amostra exata suficiente, posterior à criação,
+    substitui a quantidade antiga pela decisão atual (boa ou ruim).
+    A evidência histórica permanece válida para esse fim mesmo se ficar antiga.
+    """
+    if profile.review_strategy!='balanced_v2' or not flexible_reservation(row) or row['remaining']>=row['questions']:
+        return False
+    key=tuple(normalize_path(row['path']))
+    eligible=[s['entry'] for s in sessions if s.get('first_event_id',s.get('id',0))>row['cutoff']
+              and row['created_day']<=s['entry']['day']<=as_of
+              and tuple(normalize_path(s['entry']['path']))==key
+              and s['entry']['kind']=='bloco' and not s['entry'].get('review_of')
+              and s['entry']['mode'] in {'novas','mistas'} and s['entry'].get('correct') is not None]
+    from .balanced_reviews import daily_evidence
+    return any(e['exact'] and e['n']>=profile.min_block for e in daily_evidence(eligible,as_of,profile.min_block))
+
+
 def effective_applies(records,as_of):
     eligible=[r for r in records if r.get('created_day','0001-01-01')<=as_of]
     canceled={r['plan_id'] for r in eligible if r.get('kind')=='reschedule.cancel'}
@@ -140,11 +159,11 @@ class StudyAgenda:
                 rows[key]={**item,'plan_id':booking,'cutoff':item.get('cutoff',swap['cutoff']),
                                                          'created_day':swap['created_day'],'swap_return':swap['slot_id']}
         correction_done_today=0
-        from .exam_practice import CORRECTION_POLICY
+        from .exam_practice import MANAGED_CORRECTION_POLICIES
         for key,item in rows.items():
             used=booking_completed(item,sessions)
             item['remaining']=max(0,item['questions']-used)
-            if used and item.get('reinforcement_policy')==CORRECTION_POLICY and not item.get('shared_reservation'):
+            if used and item.get('reinforcement_policy') in MANAGED_CORRECTION_POLICIES and not item.get('shared_reservation'):
                 previous=booking_completed(item,[s for s in sessions if s['entry']['day']<as_of])
                 correction_done_today+=max(0,min(used,item['questions'])-min(previous,item['questions']))
         from .planner_completion import active_completions

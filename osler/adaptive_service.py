@@ -295,16 +295,23 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         error_paths=ErrorStore(self.repository).adverse_paths(as_of)
         states=topic_states(topics,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
         from .study_allocation import fits_recovery_bank
-        from .study_agenda import flexible_reservation
+        from .study_agenda import flexible_reservation,measured_flexible_contact
         by_topic_id={t['topic_id']:t for t in states}
-        active_rows=[]
+        active_rows=[]; superseded_rows=[]
         for row in agenda['rows']:
             state=by_topic_id.get(row['topic_id'])
             if state and (not fits_recovery_bank(state,row,effective.min_block) or
                           flexible_reservation(row) and not (state.get('last_contact') or state.get('pending_reviews'))):
                 continue
+            # A reserva automática antiga não é uma dívida de questões.
+            # Um contato representativo posterior pode satisfazer o objetivo
+            # com menos questões, sem fechar manualmente a tarefa ou alterar
+            # o registro original. A próxima data vem da evidência atual.
+            if state and measured_flexible_contact(row,sessions,effective,as_of):
+                superseded_rows.append({**row,'reason':'Contato objetivo real substituiu a dose da reserva automática anterior pela recomendação recalculada.'})
+                continue
             active_rows.append(row)
-        agenda={**agenda,'rows':active_rows}
+        agenda={**agenda,'rows':active_rows,'superseded_flexible_rows':superseded_rows}
         from .topic_grouping import grouping_candidates,grouped_frontier,protect_group_evidence
         blocked={r['topic_id'] for r in agenda['rows']}
         blocked.update(t['topic_id'] for t in states if t.get('pending_reviews'))
