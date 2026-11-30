@@ -7,6 +7,23 @@ from .planning import _date, _number
 
 AREAS=('Clínica Médica','Clínica Cirúrgica','Pediatria','Ginecologia e Obstetrícia','Preventiva & Social')
 EXCLUSIVE={'final_review','final_rest','mock_day','mock_reserved'}
+MAX_DAILY_CORRECTION=30
+CORRECTION_POLICY='short-transfer-v1'
+
+
+def correction_sources(row):
+    """Proveniência compartilhada, inclusive eventos anteriores à política."""
+    return list(dict.fromkeys(row.get('source_exam_keys') or
+                              ([row['source_exam_key']] if row.get('source_exam_key') else [])))
+
+
+def correction_new_reserve(profile, target):
+    """Preserva orçamento para novos temas e pelo menos uma vaga quando viável."""
+    share=min(profile.new_share,profile.minimum_new_share)
+    if not share or not target:return 0,0
+    volume=round(target*share)
+    slots=min(max(0,profile.max_topics-1),max(1,round(profile.max_topics*share)))
+    return volume,slots
 
 
 def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=()):
@@ -35,9 +52,10 @@ def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,ove
     return rows
 
 
-def next_correction_day(exam_day, weekday=2):
-    _number(weekday,'Dia da semana',integer=True,maximum=6)
+def next_correction_day(exam_day, weekday=None):
     day=_date(exam_day)+timedelta(days=1)
+    if weekday is None:return day.isoformat()
+    _number(weekday,'Dia da semana',integer=True,maximum=6)
     return (day+timedelta(days=(weekday-day.weekday())%7)).isoformat()
 
 
@@ -106,43 +124,60 @@ def correction_doses(errors,states,minimum):
         performance=state.get('performance',{})
         estimate=performance.get('mean',observed)
         deficit=max(0,state.get('target_accuracy',90)/100-estimate) if estimate is not None else .3
-        weight=(.1+max(0,state.get('importance',0))/incidence_scale)*(1+deficit)*sqrt(row['errors'] or 1)
-        result.append({**row,'weight':weight,'cap':min(state['total'],state['recommended_questions'])})
+        weight=(.1+max(0,state.get('importance',0))/incidence_scale)*(1+deficit)*sqrt(row.get('weight_errors',row['errors']) or 1)
+        # Uma falha no exame indica necessidade de transferência, não uma
+        # medição representativa do domínio do tema. Primeiro contato curto.
+        result.append({**row,'weight':weight,'cap':min(state['total'],4)})
     peak=max((r['weight'] for r in result),default=1)
-    return sorted([{**r,'questions':min(r['cap'],max(1,round(min(minimum,r['cap'])+
-                    (r['cap']-min(minimum,r['cap']))*r['weight']/peak)))} for r in result],key=lambda r:(-r['weight'],r['path']))
+    return sorted([{**r,'questions':min(r['cap'],max(1,round(2+2*r['weight']/peak)))}
+                   for r in result],key=lambda r:(-r['weight'],r['path']))
 
 
 def schedule_corrections(doses,profile,start,limit,settings,agenda,usage):
     """Carga de correção e capacidade total são limites distintos, ambos reais."""
     from .study_replanning import effective_routine
+    from .study_agenda import flexible_reservation
+    limit=min(limit,MAX_DAILY_CORRECTION)
     capacity={}
     for n in range(90):
         day=(_date(start)+timedelta(days=n)).isoformat()
         if day>profile.exam_date: break
         cfg=settings.get(day,{'questions':profile.max_questions,'kind':'normal'})
         override=agenda['overrides'].get(day,{})
-        _,total=effective_routine(profile,cfg,override)
+        effective,total=effective_routine(profile,cfg,override)
         used=usage.get(day,{})
-        capacity[day]={'total':0 if cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE else max(0,total-used.get('total',0)),
-                       'slots':max(0,profile.max_topics-used.get('slots',0)),'batch':limit}
+        protected,slots=correction_new_reserve(effective,total)
+        protected=max(0,protected-used.get('new',0))
+        slots=max(0,slots-used.get('new_slots',0))
+        extra=sum(e['questions'] for e in cfg.get('extra_topics',[]) if not e.get('over_limit'))
+        extra_slots=len({e['topic_id'] for e in cfg.get('extra_topics',[]) if not e.get('over_limit')})
+        capacity[day]={'total':0 if cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE|{'external_day'} else max(0,total-used.get('total',0)-protected-extra),
+                       'slots':max(0,profile.max_topics-used.get('slots',0)-slots-extra_slots),
+                       'batch':max(0,limit-used.get('correction',0))}
     selected={r['topic_id'] for r in doses}
     for row in sorted(agenda['rows'],key=lambda r:r['date']):
-        if row['topic_id'] in selected: continue
+        # Reservas flexíveis continuam ativas no calendário, mas seguem a
+        # seleção diária por prioridade; não bloqueiam a fila de transferência.
+        if row['topic_id'] in selected or flexible_reservation(row): continue
         left=row['remaining']
         for day,cap in capacity.items():
             if day<row['date'] or not cap['slots'] or not cap['total']: continue
-            q=min(left,cap['total']);cap['total']-=q;cap['slots']-=1;left-=q
+            available=min(cap['total'],cap['batch']) if row.get('correction') else cap['total']
+            q=min(left,available)
+            if not q:continue
+            cap['total']-=q;cap['slots']-=1;left-=q
+            if row.get('correction'):cap['batch']-=q
             if not left: break
     rows=[]; unassigned=[]
     for row in doses:
         q=row['questions']
-        chosen=next((day for day,cap in capacity.items() if cap['slots'] and q<=min(cap['total'],cap['batch'])),None)
+        chosen=next((day for day,cap in capacity.items() if day>=row.get('not_before',start) and cap['slots'] and q<=min(cap['total'],cap['batch'])),None)
         if chosen is None:
             unassigned.append({**row,'reason':'Dose não cabe na carga, nas vagas ou no horizonte de 90 dias. Ajuste o início ou o limite de correção.'})
             continue
         cap=capacity[chosen];cap['total']-=q;cap['batch']-=q;cap['slots']-=1
-        rows.append({**row,'date':chosen,'original_due':start,'days_late':0,'new_topic':False})
+        due=row.get('original_due',start)
+        rows.append({**row,'date':chosen,'original_due':due,'days_late':max(0,(_date(chosen)-_date(due)).days),'new_topic':False})
     return rows,unassigned
 
 

@@ -200,7 +200,7 @@ def render_mock_correction(service):
     _notice()
     with st.container(key='bento-correction-intro'):
         st.subheader('Correção do simulado')
-        explain('Quarta-feira é apenas uma sugestão de organização. Os temas recebem quantidades diferentes conforme incidência disponível, dificuldade registrada e erros informados.')
+        explain('Corrija as questões originais primeiro. O reforço começa no próximo dia disponível, com 2–4 questões por tema quando o acervo permite. A mesma fila atende provas completas e treinos por área.')
     sources=service.exam_learning_agenda()
     if sources:
         with st.expander('Agenda de correção · ver ou mudar datas'):
@@ -271,26 +271,35 @@ def render_mock_correction(service):
         active=service.correction_schedule(selected)
         marker=next((r for r in sources if r['exam_key']==selected),{})
         start=st.date_input('Primeiro dia de prática',value=max(today_local(),date.fromisoformat((active or {}).get('start',marker.get('date',next_correction_day(exam['day']))))),min_value=today_local(),key='correction_start',format='DD/MM/YYYY')
-        budget=st.number_input('Até quantas questões de correção por dia?',min_value=1,max_value=1000,value=(active or {}).get('questions',40),key='correction_budget')
-        explain('Essa quantidade faz parte da meta diária. Os temas comuns usam o restante. Doses limitadas à recomendação atual; não aumentamos o bloco apenas para preencher espaço.')
+        budget=st.number_input('Até quantas questões de correção por dia?',min_value=1,max_value=30,value=min(30,(active or {}).get('questions',30)),key='correction_budget')
+        explain('É um teto compartilhado por provas e treinos, dentro da meta. A fila reúne reforços pendentes, sem duplicar temas, e preserva espaço para temas novos.')
         if st.button('Ver prévia da distribuição',key='correction_distribution_preview'):
             try: st.session_state['correction_apply_preview']=service.preview_mock_correction(selected,start.isoformat(),int(budget))
             except ValueError as exc: st.error(str(exc))
         preview=st.session_state.get('correction_apply_preview')
         if preview and preview['exam_key']==selected:
+            st.write(f"{len(preview['rows'])} temas · {sum(r['questions'] for r in preview['rows'])} questões na fila de reforço")
+            if preview.get('feedback_rows'):
+                with st.expander('Antes do reforço: conferir erros originais'):
+                    st.dataframe(pd.DataFrame([{'Prova ou treino':r['name'],'Tema':r['path'][-1],
+                        'Erros':r['errors'],'Data':_day(r['date'])} for r in preview['feedback_rows']]),hide_index=True,width='stretch')
+                    explain('Confira por que errou e o gabarito atualizado. Essa tarefa não registra questões inéditas nem inventa novos acertos.')
             st.dataframe(_rows(preview['rows']),hide_index=True,width='stretch')
             st.caption(preview['basis']+' Não é incidência específica da banca quando a fonte reúne instituições.')
             if preview['replaced']:
-                with st.expander('Reservas destes temas que serão substituídas'):
+                with st.expander('Reservas anteriores que serão reorganizadas'):
                     st.dataframe(_rows(preview['replaced']),hide_index=True,width='stretch')
-            if preview['unassigned']:
+            if preview['unassigned'] or preview.get('feedback_unassigned'):
                 st.warning('Alguns temas não cabem no período. Antecipe o início ou amplie a carga de correção. Nada será aplicado com temas sem vaga.')
-                st.dataframe(pd.DataFrame([{'Tema':r['path'][-1],'Questões':r['questions'],'Motivo':r['reason']} for r in preview['unassigned']]),hide_index=True,width='stretch')
+                if preview['unassigned']:st.dataframe(pd.DataFrame([{'Tema':r['path'][-1],'Questões':r['questions'],'Motivo':r['reason']} for r in preview['unassigned']]),hide_index=True,width='stretch')
+                if preview.get('feedback_unassigned'):st.caption(f"{len(preview['feedback_unassigned'])} temas sem data para conferência do gabarito.")
             else: _apply(service,preview,'correction_apply','apply_mock_correction','Reservar prática dos erros')
         if active:
             explain('Programação aplicada. Registre os blocos em Hoje; fazer o reforço não apaga os erros do simulado nem comprova domínio.')
-            st.dataframe(_rows(active['rows']),hide_index=True,width='stretch')
-            if confirm_button('Desfazer esta distribuição',key='correction_undo',action_key='exam_practice_ui_268'):
+            from .exam_practice import correction_sources
+            st.dataframe(_rows([r for r in active['rows'] if selected in correction_sources(r)]),hide_index=True,width='stretch')
+            label='Desfazer distribuição conjunta' if len(active.get('exam_keys',[]))>1 else 'Desfazer esta distribuição'
+            if confirm_button(label,key='correction_undo',action_key='exam_practice_ui_268'):
                 try: notify_success(service.cancel_replan(active['id']),'Agenda atualizada.');st.rerun()
                 except ValueError as exc: st.error(str(exc))
     with st.expander('Por que esse método?'):

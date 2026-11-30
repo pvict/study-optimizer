@@ -361,7 +361,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     return sorted(states,key=lambda t:review_order(t,as_of))
 
 
-def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None):
+def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0):
     profile.validate()
     not_started=bool(profile.start_date and as_of<profile.start_date)
     if not_started: kind='descanso'; extra_topics=None; reservations=None
@@ -467,22 +467,42 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         if t:
             group='new' if topic_is_new(t) else 'reviews'
             group_targets[group]=max(0,group_targets[group]-e['questions'])
-    for row in sorted(reservations or [],key=lambda r:r['date']):
+    from .exam_practice import CORRECTION_POLICY,MAX_DAILY_CORRECTION,correction_new_reserve
+    def short_correction(r):
+        return r.get('reinforcement_policy')==CORRECTION_POLICY and not r.get('shared_reservation')
+    correction_volume=correction_completed
+    day_reference=question_target if question_target is not None else target
+    correction_ids={r['topic_id'] for r in reservations if short_correction(r)}
+    new_candidates=any(topic_is_new(t) and not has_small_bank(t,profile.min_block)
+        and t['topic_id'] not in excluded|swapped_ids|correction_ids for t in states)
+    protected_new,protected_slots=correction_new_reserve(profile,day_reference) if new_candidates else (0,0)
+    for row in sorted(reservations or [],key=lambda r:(short_correction(r),r['date'],-r.get('weight',0))):
         if flexible_reservation(row):continue
         t=by_id.get(row['topic_id'])
         if not t or t['topic_id'] in excluded|swapped_ids or row['date']>as_of or len(recovered)+len(base_pins)>=profile.max_topics: continue
-        group='new' if topic_is_new(t) else 'reviews'
+        short=short_correction(row)
+        group='new' if topic_is_new(t) and not short else 'reviews'
         remaining_budget=max(0,budget-sum(r['questions'] for r in recovered))
         group_budget=remaining_budget if recovery_uses_total_capacity(row,profile,group) else group_targets[group]
+        if short:
+            done_new=round(day_reference*profile.new_share)-group_targets['new']
+            keep=max(0,protected_new-done_new)
+            keep_slots=protected_slots if keep else 0
+            if len(recovered)+len(base_pins)>=profile.max_topics-keep_slots:continue
+            group_budget=min(group_budget,max(0,remaining_budget-keep),
+                             max(0,min(MAX_DAILY_CORRECTION,row.get('correction_daily_limit',MAX_DAILY_CORRECTION))-correction_volume))
         q=min(row['remaining'],t['total'] if row.get('correction') else practice_capacity(t,profile),group_budget,remaining_budget)
         if q and (q>=recovery_floor or explicit_recovery(row)):
+            if short:correction_volume+=q
             group_targets[group]=max(0,group_targets[group]-q)
-            recovered.append({**t,'questions':q,'new_questions':min(q,t['available_new']),'repeat_questions':max(0,q-t['available_new']),
+            recovered.append({**t,**({'is_new_for_day':False} if short else {}),'questions':q,'new_questions':min(q,t['available_new']),'repeat_questions':max(0,q-t['available_new']),
                               'added_by_user':False,'rescheduled':not row.get('daily_proposal',False),'daily_proposal_preserved':bool(row.get('daily_proposal')),'reschedule_date':row['date'],'original_due':row['original_due'],
                               'swap_return':row.get('swap_return'),
                               'return_unavailable':bool(row.get('return_unavailable')),
                               'correction':bool(row.get('correction')),'source_exam_key':row.get('source_exam_key'),
-                              'reason':'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje; as questões excedentes não o substituem' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
+                              'source_exam_keys':row.get('source_exam_keys',[]),'reinforcement_policy':row.get('reinforcement_policy'),
+                              'shared_reservation':bool(row.get('shared_reservation')),
+                              'reason':'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje; as questões excedentes não o substituem' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
     budget-=sum(r['questions'] for r in recovered)
     recovery_ids={r['topic_id'] for r in recovered}
     extra_counts={t['topic_id']:t['questions'] for t in extras}
@@ -516,7 +536,8 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                (not t.get('allocation_due',t.get('next_review')) or t.get('allocation_due',t.get('next_review'))<=as_of) and
                t['total']>0 and t['total']-extra_counts.get(t['topic_id'],0)>=max(1,min(practice_minimum(t,minimum),t['recommended_questions']) if t.get('allow_small_lot') else practice_minimum(t,minimum))]
     available.sort(key=lambda t:review_order(t,as_of))
-    virtual=[{'path':r.get('swap_quota_path',r['path']),'questions':r['questions']} for r in recovered+base_pins]
+    virtual=[{'path':r.get('swap_quota_path',r['path']),'questions':r['questions'],
+              'force_review':short_correction(r)} for r in recovered+base_pins]
     selected,counts,distribution=category_allocation(available,states,replace(allocation_profile,max_topics=max(0,profile.max_topics-len(recovered)-len(base_pins))),budget,question_target if question_target is not None else target,allocation_today+virtual)
     for adjustment in quota_adjustments:
         source=next((t for t in states if t['path']==adjustment['source_path']),None)
@@ -529,7 +550,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     for row in recovered+base_pins:
         group='new' if topic_is_new(row) else 'reviews'
         source=next((s for s in states if s['path']==row.get('swap_quota_path',row['path'])),row)
-        source_group='new' if topic_is_new(source) else 'reviews'
+        source_group='new' if topic_is_new(source) and not short_correction(row) else 'reviews'
         distribution['done_'+source_group]-=row['questions']
         distribution['planned_'+group]+=row['questions']
         if group!=source_group: distribution['adjusted']=True
@@ -613,7 +634,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         def evaluate(trial):
             limits=[(q,trial.max_topics if slots else 0) for q,slots in capacity_limits] if capacity_limits else None
             return allocate_day(states,trial,minutes,kind,sessions,as_of,question_target,credit_batches,reservations,
-                                limits,capacity_states,swaps,allocation_credits,unavailable_ids,finalize_plan=finalize_plan,question_ceiling=question_ceiling)
+                                limits,capacity_states,swaps,allocation_credits,unavailable_ids,finalize_plan=finalize_plan,question_ceiling=question_ceiling,correction_completed=correction_completed)
         eligible_new=[t for t in states if
             topic_is_new(t) and not has_small_bank(t,profile.min_block) and t['topic_id'] not in excluded|swapped_ids|short_recoveries and
             (not t.get('reschedule_date') or t['reschedule_date']<=as_of) and

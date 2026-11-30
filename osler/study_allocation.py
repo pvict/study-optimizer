@@ -95,7 +95,7 @@ def category_allocation(available,states,profile,budget,day_target,today):
     for e in today:
         t=by_path.get(tuple(normalize_path(e['path'])))
         if not t: unknown+=e['questions']
-        elif topic_is_new(t): done_new+=e['questions']
+        elif topic_is_new(t) and not e.get('force_review'): done_new+=e['questions']
         else: done_reviews+=e['questions']
     new_target=round(day_target*profile.new_share)
     want_new=max(0,new_target-done_new-round(unknown*profile.new_share))

@@ -42,11 +42,12 @@ def planning_token(db):
 def booking_completed(item,sessions):
     """Mesmo crédito para saldo da reserva e conclusão parcial."""
     from .mock_exams import _prefix
-    source=_prefix(item['source_exam_key']) if item.get('source_exam_key') else None
+    from .exam_practice import correction_sources
+    sources=tuple(_prefix(k) for k in correction_sources(item))
     key=tuple(normalize_path(item['path']))
     return sum(s['entry']['questions'] for s in sessions if s['entry']['kind']=='bloco' and
-        (not source or not s['session_id'].startswith(source)) and
-        (not item.get('source_exam_key') or s['entry']['day']>=item['date']) and
+        (not sources or not s['session_id'].startswith(sources)) and
+        (not sources or s['entry']['day']>=item['date']) and
         s.get('first_event_id',s.get('id',0))>item['cutoff'] and s['entry']['day']>=item['created_day'] and
         tuple(normalize_path(s['entry']['path']))==key)
 
@@ -138,9 +139,14 @@ class StudyAgenda:
                 if key in rows and rows[key]['plan_id']>booking: continue
                 rows[key]={**item,'plan_id':booking,'cutoff':item.get('cutoff',swap['cutoff']),
                                                          'created_day':swap['created_day'],'swap_return':swap['slot_id']}
+        correction_done_today=0
+        from .exam_practice import CORRECTION_POLICY
         for key,item in rows.items():
             used=booking_completed(item,sessions)
             item['remaining']=max(0,item['questions']-used)
+            if used and item.get('reinforcement_policy')==CORRECTION_POLICY and not item.get('shared_reservation'):
+                previous=booking_completed(item,[s for s in sessions if s['entry']['day']<as_of])
+                correction_done_today+=max(0,min(used,item['questions'])-min(previous,item['questions']))
         from .planner_completion import active_completions
         completions=active_completions(records,sessions,as_of)
         for item in rows.values():
@@ -183,6 +189,7 @@ class StudyAgenda:
             end=self.store.profile()['profile']['exam_date']
             overrides,recovery=recovery_service.decorate(as_of,day_settings,overrides,end,rows.values(),card_context)
         return {'rows':[r for r in rows.values() if r['remaining']>0],'overrides':overrides,'active':applies,'policies':policies,'triage_policies':triage_policies,'swaps':swaps,
+                'correction_done_today':correction_done_today,
                 'quantity_recovery':recovery,
                 'return_deferrals':deferrals,'return_dates':return_dates,
                 **practice_agenda,

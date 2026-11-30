@@ -167,9 +167,9 @@ def test_correction_date_can_be_moved_before_result_without_fabricating_work(tmp
     service,topic=configured(tmp_path,sample_pdf)
     service.apply_mock_schedule(service.preview_mock_schedule('2026-10-18',7))
     source=next(r for r in service.exam_learning_agenda() if r['source_day']=='2026-10-18')
-    assert source['date']=='2026-10-21' and source['needs_details']
+    assert source['date']=='2026-10-19' and source['needs_details']
     preview=service.preview_correction_day(source['source_id'],'2026-10-22')
-    assert next(r for r in service.exam_learning_agenda() if r['source_id']==source['source_id'])['date']=='2026-10-21'
+    assert next(r for r in service.exam_learning_agenda() if r['source_id']==source['source_id'])['date']=='2026-10-19'
     service.apply_correction_day(preview)
     assert next(r for r in service.exam_learning_agenda() if r['source_id']==source['source_id'])['date']=='2026-10-22'
     assert not service.store.events()

@@ -19,6 +19,7 @@ from .study_models import AdaptiveProfile
 from .exam_goals import ExamGoals,principal_exam
 from .final_review_ui import render_approach
 from .weekly_review_ui import render_absence_notice,render_weekly_review
+from .home_priorities_ui import render_home_priorities
 
 
 def _import():
@@ -77,6 +78,8 @@ def _pause():
 
 def _block(service,view,item,day,go_record,go_review,hero=False):
     from .study_day_ui import _block_controls
+    home_priority=any(r.get('home_priority') and r['topic_id']==item['topic_id'] and r['date']<=day
+                      for r in view.get('agenda',{}).get('rows',[]))
     slug=area_slug(item['path'])
     with st.container(key='bento-hero-'+slug if hero else 'bento-block-'+item['topic_id']):
         label=AREA_LABELS[slug] or item['path'][0]
@@ -93,7 +96,7 @@ def _block(service,view,item,day,go_record,go_review,hero=False):
             elif state=='alerta' and not study_signal_labels(item,day):text+=chip('',state)
             text+='</div>'
             if st.session_state.get('show_explanations',False):
-                text+='<p class="o-reason">'+escape(item['reason'])+'</p>'
+                text+='<p class="o-reason">'+escape('Reforço escolhido nas prioridades para as provas' if home_priority else item['reason'])+'</p>'
         st.html(text)
         if item.get('is_new_for_day'):
             st.html(chip('Tema novo'))
@@ -119,6 +122,7 @@ def _block(service,view,item,day,go_record,go_review,hero=False):
         if item.get('swap_return'):notices.append('Tema remanejado após troca · reserva a partir de '+ '/'.join(reversed(item['reschedule_date'].split('-'))))
         elif (item.get('planner_supply') or {}).get('external_only'):notices.append('Complemento no banco completo')
         elif item.get('correction'):notices.append('Reforço dos erros do simulado · data reservada '+date_label(item['reschedule_date']))
+        elif home_priority:notices.append('Reforço escolhido para as provas · dentro da meta de hoje')
         elif item.get('rescheduled'):notices.append('Recuperação agendada · atraso original desde '+item['original_due'])
         if item['added_by_user']:notices.append(f"{item['extra_pending']} questões extras para hoje")
         if item.get('manual_pending') and item['questions']>item['total']:
@@ -207,9 +211,9 @@ def _open_mock_section(section):
     go_view('Plano de questões','Simulados')
 
 
-def _full_mocks_today(service,plan,day):
+def _full_mocks_today(service,plan,day,results=None):
     from .mock_exams import MockExams
-    results=[r for r in MockExams(service.repository).active()
+    results=[r for r in (MockExams(service.repository).active() if results is None else results)
              if r['exam']['day']==day and not r['exam'].get('practice_id')]
     scheduled=[r for r in (service.mock_schedule(day) or {}).get('occurrences',[])
                if r.get('date')==day and r.get('status')=='reserved']
@@ -230,6 +234,55 @@ def _render_full_mocks_today(service,expanded):
     from .mock_workflow_ui import render_mock_workflow
     with st.expander('Simulado de hoje',expanded=expanded):
         render_mock_workflow(service,'today_mock_flow')
+
+
+def _corrections_due_today(sources,day):
+    return [r for r in sources if r.get('exam_key') and r['source_day']<=day and r['date']<=day
+            and (r.get('needs_details') or r.get('stale'))]
+
+
+def _render_due_corrections(service,day,results):
+    if not any(r['exam']['day']<=day and r['exam']['correct']<r['exam']['questions'] for r in results):return
+    corrections=_corrections_due_today(service.exam_learning_agenda(),day)
+    if not corrections:return
+    with st.container(border=True,key='bento-correction-today'):
+        st.subheader('Correções de simulados e treinos')
+        for correction in corrections[:3]:
+            st.write(correction['name']+' · '+('prevista para hoje' if correction['date']==day else 'prevista em '+date_label(correction['date'])))
+            st.caption('Resultado atualizado: confira novamente os temas errados.' if correction.get('stale') else 'Confira os temas errados e organize a correção.')
+            st.button('Abrir correção',key=f"correction_today_{correction['exam_key']}",on_click=_open_correction,args=(correction['exam_key'],))
+        if len(corrections)>3:
+            st.button(f'Ver outras {len(corrections)-3} correções',key='correction_today_more',on_click=_open_mock_section,args=('Correção',))
+
+
+def _render_original_feedback(service,view,results):
+    from .mock_feedback import pending_feedback,FEEDBACK_DAILY_REFERENCE
+    from .action_feedback import confirm_button,notify_success
+    day=view['date']; plan=view['plan']
+    if plan['kind']=='descanso' or plan.get('routine_override',{}).get('mode') in {'mock_reserved','mock_day','final_rest','final_review','external_day'}:
+        return
+    due=[r for r in pending_feedback(service.agenda.records(),results,day) if r['date']<=day]
+    if not due:return
+    chosen=[];units=0
+    for row in due:
+        n=row['errors'] or 1
+        if chosen and units+n>FEEDBACK_DAILY_REFERENCE:continue
+        chosen.append(row);units+=n
+    known=sum(r['errors'] or 0 for r in chosen);unknown=sum(r['errors'] is None for r in chosen)
+    label=' · '.join(x for x in (f'{known} erros originais' if known else '',f'{unknown} temas sem contagem' if unknown else '') if x)
+    with st.container(border=True,key='bento_original_feedback'):
+        st.subheader('Conferir os erros originais')
+        st.write(label+' · antes do reforço em questões novas.')
+        with st.expander('Ver os temas e provas'):
+            st.dataframe([{'Prova ou treino':r['name'],'Tema':' › '.join(r['path']),'Erros':r['errors']} for r in chosen],
+                         hide_index=True,width='stretch')
+        if confirm_button('Marcar erros conferidos',key='original_feedback_done',action_key='original_feedback_done',
+            details='Confirme apenas depois de rever o comentário e entender o motivo do erro. Não serão registrados acertos ou questões novas.'):
+            try:
+                notify_success(service.complete_mock_feedback([r['feedback_id'] for r in chosen],view['planning_token']),'Conferência dos erros registrada.')
+                st.rerun()
+            except ValueError as exc:st.error(str(exc))
+        if len(due)>len(chosen):st.caption('O restante da fila de conferência permanece pendente.')
 
 
 def render_today(service,go_record,go_review,go_edit=None):
@@ -255,7 +308,9 @@ def render_today(service,go_record,go_review,go_edit=None):
     exam=exam['target'] if exam else None
     summary=week_summary(view,service.store.days(),service.guide.days(),exam,service.recorded_mock_days())
     from .today_replanning_ui import render_today_replanning
-    scheduled=_full_mocks_today(service,plan,day)
+    from .mock_exams import MockExams
+    mock_results=MockExams(service.repository).active()
+    scheduled=_full_mocks_today(service,plan,day,mock_results)
     mock_open=bool(scheduled or st.session_state.get('today_mock_flow_pending') or st.session_state.get('today_mock_flow_selected'))
     if plan.get('routine_override',{}).get('mode')=='external_day':
         from .action_feedback import confirm_button,notify_success
@@ -270,6 +325,8 @@ def render_today(service,go_record,go_review,go_edit=None):
                 record=next(r for r in view['agenda']['active'] if r.get('scope')=='external_day' and r['created_day']==day)
                 notify_success(service.cancel_replan(record['id'],view['planning_token']),'Plano de hoje retomado.')
                 st.rerun()
+        render_home_priorities(service,view,mock_results,go_record)
+        _render_due_corrections(service,day,mock_results)
         render_cards_summary(service.repository,view)
         render_today_replanning(service,view)
         render_approach(service)
@@ -279,6 +336,8 @@ def render_today(service,go_record,go_review,go_edit=None):
         if state=='study':_block(service,view,plan['items'][0],day,go_record,go_review,True)
         else:_hero_empty(state,plan)
         _today_progress(plan)
+    render_home_priorities(service,view,mock_results,go_record)
+    _render_original_feedback(service,view,mock_results)
     render_cards_summary(service.repository,view)
     if scheduled:
         _render_full_mocks_today(service,expanded=mock_open)
@@ -293,13 +352,7 @@ def render_today(service,go_record,go_review,go_edit=None):
             st.button('Ver resultado e corrigir' if task['completed'] else 'Registrar treino por área',key='area_today_'+task['id'],on_click=_open_area,args=(task,))
             if not task['completed']:
                 st.button('Reagendar treino',key='move_area_today_'+task['id'],on_click=_reschedule_area)
-    corrections=[r for r in service.exam_learning_agenda() if r['date']==day]
-    if corrections:
-        with st.container(border=True,key='bento-correction-today'):
-            st.subheader('Correções de simulados')
-            for correction in corrections:
-                st.write(correction['name']+' · '+('informe os temas errados em Simulados → Correção' if correction['needs_details'] else 'temas no plano'))
-                st.button('Abrir correção',key=f"correction_today_{corrections.index(correction)}_{correction['exam_key']}",on_click=_open_correction,args=(correction['exam_key'],))
+    _render_due_corrections(service,day,mock_results)
     with st.container(key='bento_body'):
         with st.container(key='bento_work'):
             st.subheader('Blocos de questões')

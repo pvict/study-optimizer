@@ -38,9 +38,9 @@ def test_doses_use_incidence_and_difficulty_without_inflation_or_unbounded_error
              'importance':i,'performance':{'observed':p}} for k,i,p in [('a',.9,.5),('b',.1,.9)]]
     errors=[{'topic_id':s['topic_id'],'path':s['path'],'errors':2} for s in states]
     doses=correction_doses(errors,states,10)
-    assert 10<=doses[1]['questions']<doses[0]['questions']<=25
+    assert 2<=doses[1]['questions']<doses[0]['questions']<=4
     assert doses[0]['weight']>doses[1]['weight']
-    assert all(r['questions']<=25 for r in correction_doses(errors,states,10))
+    assert all(r['questions']<=4 for r in correction_doses(errors,states,10))
 
 
 def test_correction_limit_is_not_total_day_capacity():
@@ -63,4 +63,4 @@ def test_correction_spills_and_respects_protected_days_area_load_and_actuals():
     agenda={'rows':[],'overrides':{'2026-10-15':{'mode':'mock_reserved'},'2026-10-16':{'area_reserved':30}}}
     rows,left=schedule_corrections(doses,p,'2026-10-15',40,{},agenda,{'2026-10-17':{'total':30,'slots':1}})
     assert not left
-    assert [r['date'] for r in rows]==['2026-10-18','2026-10-18','2026-10-19']
+    assert [r['date'] for r in rows]==['2026-10-18','2026-10-19','2026-10-20']
