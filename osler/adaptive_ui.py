@@ -15,7 +15,7 @@ from .study_models import AdaptiveProfile
 from .topic_picker_ui import reset_picker
 from .exam_goals import ExamGoals
 
-VIEWS=['Meu dia','Temas em atenção','Calendário','Evolução','Temas e estatísticas','Registrar resultados','Simulados','Ajustes','Agrupamentos']
+VIEWS=['Meu dia','Mentor','Temas em atenção','Calendário','Evolução','Temas e estatísticas','Registrar resultados','Simulados','Ajustes','Agrupamentos']
 
 
 def _go_record(topic_id,questions,mode=None):
@@ -59,8 +59,9 @@ def render_adaptive(repo):
     view=st.session_state['adaptive_view']
     current=st.session_state['adaptive_view']
     if current not in {'Meu dia','Registrar resultados'}: st.title({'Meu dia':'Seu plano de hoje','Calendário':'Calendário de estudos','Temas e estatísticas':'Temas e desempenho',
-              'Temas em atenção':'Temas em atenção','Registrar resultados':'Registrar resultado','Ajustes':'Ajustes do plano','Evolução':'Sua evolução','Simulados':'Seus simulados','Agrupamentos':'Divisão das revisões'}[current])
+              'Mentor':'Mentor','Temas em atenção':'Temas em atenção','Registrar resultados':'Registrar resultado','Ajustes':'Ajustes do plano','Evolução':'Sua evolução','Simulados':'Seus simulados','Agrupamentos':'Divisão das revisões'}[current])
     if current not in {'Meu dia','Registrar resultados'}: explain({'Meu dia':'Faça os blocos abaixo e registre o resultado para atualizar o plano.',
+                'Mentor':'Orientação baseada nos seus registros, não em promessas de aprovação.',
                 'Temas em atenção':'Veja os temas incidentes sem prática, as dificuldades e o tempo sem contato.',
                 'Calendário':'Consulte os próximos dias e abra espaço para suas revisões.',
                 'Temas e estatísticas':'Encontre o que precisa de atenção e acompanhe seu rendimento.',
@@ -80,6 +81,9 @@ def render_adaptive(repo):
         if view=='Meu dia':
             from .study_day_ui import render_study_day
             render_study_day(service,_go_record,_go_review,_edit)
+        elif view=='Mentor':
+            from .mentor_ui import render_mentor
+            render_mentor(service)
         elif view=='Temas em atenção':
             from .study_attention_ui import render_attention
             render_attention(service,service.overview(today_local().isoformat()),today_local().isoformat(),_go_record)

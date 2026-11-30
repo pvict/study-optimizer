@@ -31,10 +31,10 @@ def _evidence(row):
         if row['unknown_error_results']:
             n=row['unknown_error_results'];counts.append(f"{n} "+('resultado sem número de erros do tema' if n==1 else 'resultados sem número de erros do tema'))
         yield 'Erros registrados em '+' e '.join(labels)+' · '+'; '.join(counts)+'.'
-    if row['incidence_low_practice']:
+    if row['incidence_low_practice'] or row.get('incidence_gap'):
         sources=[f"{i['value']:g}"+('%' if i['unit']=='percentual' else ' questões')+' em '+', '.join(i['institutions'])
                  for i in row['incidences'] if i['exact'] and i['value']>0]
-        text='Alta incidência e '+('sem questões registradas' if row['never_practiced'] else 'pouca prática')
+        text=('Alta incidência' if row['incidence_low_practice'] else 'Incidência específica registrada')+' e '+('sem questões registradas' if row['never_practiced'] else 'pouca prática')
         if sources:text+=' · '+'; '.join(sources[:2])+(' (outras fontes em Temas em atenção)' if len(sources)>2 else '')
         yield text+'.'
 

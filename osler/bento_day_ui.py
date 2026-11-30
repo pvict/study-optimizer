@@ -20,6 +20,7 @@ from .exam_goals import ExamGoals,principal_exam
 from .final_review_ui import render_approach
 from .weekly_review_ui import render_absence_notice,render_weekly_review
 from .home_priorities_ui import render_home_priorities
+from .mentor_ui import render_mentor_home
 
 
 def _import():
@@ -325,6 +326,7 @@ def render_today(service,go_record,go_review,go_edit=None):
                 record=next(r for r in view['agenda']['active'] if r.get('scope')=='external_day' and r['created_day']==day)
                 notify_success(service.cancel_replan(record['id'],view['planning_token']),'Plano de hoje retomado.')
                 st.rerun()
+        render_mentor_home(view,mock_results)
         render_home_priorities(service,view,mock_results,go_record)
         _render_due_corrections(service,day,mock_results)
         render_cards_summary(service.repository,view)
@@ -336,6 +338,7 @@ def render_today(service,go_record,go_review,go_edit=None):
         if state=='study':_block(service,view,plan['items'][0],day,go_record,go_review,True)
         else:_hero_empty(state,plan)
         _today_progress(plan)
+    render_mentor_home(view,mock_results)
     render_home_priorities(service,view,mock_results,go_record)
     _render_original_feedback(service,view,mock_results)
     render_cards_summary(service.repository,view)

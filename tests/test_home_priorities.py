@@ -171,3 +171,13 @@ def test_home_correction_reminders_require_real_due_results_without_existing_pla
           {**base,'exam_key':'future-result','source_day':'2026-10-16'},
           {**base,'exam_key':None}]
     assert {r['exam_key'] for r in _corrections_due_today(rows,DAY)}=={'a','b','stale'}
+
+def test_incident_unseen_fallback_does_not_label_low_incidence_as_high():
+    v=view([state('a',A,question_exposure=0,incidence_strength=.2),
+            state('b',B,question_exposure=0,incidence_strength=.1)])
+    tables=[dataset([{'path':A,'value':12},{'path':B,'value':2}])]
+    a=home.priority_analysis(v,tables,[],[])
+    assert a['coverage']['high_incidence_low_practice']==0
+    assert a['coverage']['incident_unpracticed']==2
+    assert {r['topic_id'] for r in a['highlights']}=={'a','b'}
+    assert all(r['incidence_gap'] and not r['incidence_low_practice'] for r in a['highlights'])

@@ -2,7 +2,7 @@
 import streamlit as st
 import os
 
-STUDY=[('Hoje','today','Meu dia'),('Temas em atenção','attention','Temas em atenção'),('Calendário','calendar','Calendário'),
+STUDY=[('Hoje','today','Meu dia'),('Mentor','mentor','Mentor'),('Temas em atenção','attention','Temas em atenção'),('Calendário','calendar','Calendário'),
        ('Evolução','evolution','Evolução'),('Temas','topics','Temas e estatísticas'),
        ('Simulados','mocks','Simulados'),('Agrupamentos','grouping','Agrupamentos')]
 

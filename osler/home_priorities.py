@@ -3,7 +3,7 @@ from collections import defaultdict
 from math import sqrt
 
 from .models import normalize_path
-from .study_attention import attention_overview, attention_filter, HIGH_INCIDENCE_GROUP
+from .study_attention import attention_overview
 from .study_allocation import topic_is_new
 from .study_agenda import unavailable_return_ids
 
@@ -80,8 +80,10 @@ def priority_analysis(view,datasets,results,records):
         chosen.extend(r for r in ranked if r not in chosen and r['high_incidence_low_practice'])
         chosen=chosen[:2]
     selected={r['topic_id'] for r in chosen}
-    incidence=attention_filter(attention['rows'],HIGH_INCIDENCE_GROUP)
-    chosen.extend({**r,'full_results':0,'area_results':0,'known_errors':0,'unknown_error_results':0,'incidence_low_practice':True}
+    incidence=sorted((r for r in attention['rows'] if r['high_incidence_low_practice'] or r['incident_unpracticed']),
+                     key=lambda r:(not r['high_incidence_low_practice'],-r['importance'],r['_order']))
+    chosen.extend({**r,'full_results':0,'area_results':0,'known_errors':0,'unknown_error_results':0,
+                  'incidence_low_practice':r['high_incidence_low_practice'],'incidence_gap':r['incident_unpracticed']}
                   for r in [r for r in incidence if r['topic_id'] not in selected][:2])
     area_summary=defaultdict(lambda:{'questions':0,'correct':0,'exams':0})
     for exam in sorted(full,key=lambda e:e['day'],reverse=True)[:3]:
@@ -90,7 +92,12 @@ def priority_analysis(view,datasets,results,records):
             x['questions']+=area['questions'];x['correct']+=area['correct'];x['exams']+=1
     areas=sorted(({'area':a,**x} for a,x in area_summary.items() if x['questions']),
                  key=lambda x:(x['correct']/x['questions'],-x['questions'],x['area']))
-    return {'highlights':chosen,'errors':ranked,'areas':areas}
+    coverage={'high_incidence_low_practice':sum(r['high_incidence_low_practice'] for r in rows.values()),
+              'incident_unpracticed':attention['incident_unpracticed'],
+              'unknown_contact':attention['unknown_contact'],
+              'without_exact_incidence':sum(not any(i['exact'] for i in r['incidences']) for r in rows.values()),
+              'themes':len(rows)}
+    return {'highlights':chosen,'errors':ranked,'areas':areas,'coverage':coverage,'coverage_candidates':incidence[:5]}
 
 
 def priorities(view,datasets,results,records):
