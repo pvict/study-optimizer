@@ -8,7 +8,7 @@ from .reduction_storage import ReductionStore
 from .planner_service import valid_date
 from .planning import _date
 from .models import normalize_path
-from .reduction_recommendations import current_recommendations
+from .reduction_recommendations import current_recommendations, pause_followup, recent_exam_risks
 
 
 class PracticalReductionService:
@@ -42,15 +42,21 @@ class PracticalReductionService:
             for record in adaptive.guide.days():
                 if record['feedback'] == 'dificil' and 0 <= (_date(as_of) - _date(record['day'])).days <= 14:
                     difficult.setdefault(tuple(normalize_path(record['path'])), []).append(record['day'])
+            from .mock_exams import MockExams
+            records=adaptive.agenda.records()
+            risks=recent_exam_risks(view,MockExams(self.repository).active(),records,as_of)
             for state in view['states']:
-                state['manual_observations'] = by_path.get(tuple(normalize_path(state['path'])), [])
-                state['guide_difficulty_dates'] = difficult.get(tuple(normalize_path(state['path'])), [])
+                key=tuple(normalize_path(state['path']))
+                state['manual_observations'] = by_path.get(key, [])
+                state['guide_difficulty_dates'] = difficult.get(key, [])
+                state['exam_error_pending']=any(key[:len(r)]==r or r[:len(key)]==key for r in risks)
             result = current_recommendations(view['states'], view['sessions'], as_of, view['profile']['recent_days'])
             reports = {}
             for kind in ('qbank', 'flashcards'):
                 report = adaptive.guide._report(kind, as_of)
                 reports[kind] = {'sha256': report.file_sha256, 'report_date': report.report_date} if report else None
             sources = {'reports': reports, 'incidence': view['incidence'].get('contexts', []),
+                       'planner_date':max((s['planner_safety']['observed_date'] for s in view['states'] if s.get('planner_safety')),default=None),
                        'profile_id': view['profile_id'], 'policy_version': result['policy_version'],
                        'recent_days': result['recent_days'], 'warnings': view.get('warnings', [])}
             legacy_history = []
@@ -81,20 +87,26 @@ class PracticalReductionService:
                     # Data sem hora não distingue reaplicações no mesmo dia.
                     continue
                 latest[topic['topic_id']] = {'event_id': event['id'], 'kind': event['kind'], 'day': event['day'], 'topic': topic}
-        protected = {t['topic_id']: t for t in result['protected']}
-        reevaluate = []
+        current_rows={t['topic_id']:t for t in [*result['protected'],*result['conditional'],*result['all_suggestions']]}
+        reevaluate,active_pauses = [],[]
         for key, item in latest.items():
-            if item['kind'] != 'aplicado':
+            if item['kind'] not in {'aplicado','estender'}:
                 continue
-            review_on = item['topic'].get('review_on') or (_date(item['day']) + timedelta(days=7)).isoformat()
-            if key in protected or as_of >= review_on:
-                reevaluate.append({**item['topic'], 'review_on': review_on,
-                                   'reasons': protected[key]['reasons'] if key in protected else ['A pausa de sete dias chegou ao prazo de reavaliação.']})
+            current_row=current_rows.get(key)
+            row={**item['topic'],**pause_followup(item,current_row,view['sessions'],as_of)}
+            if row['decision']=='estender' and current_row:
+                row={**row,**{k:v for k,v in current_row.items() if k not in {'review_on','reasons'}}}
+            active_pauses.append(row)
+            if row['decision']!='acompanhar':reevaluate.append(row)
         all_suggestions = result['all_suggestions']
-        visible = [t for t in all_suggestions if latest.get(t['topic_id'], {}).get('kind') not in {'aplicado', 'manter'}]
+        excluded={'aplicado','estender','manter','reativado'}
+        visible = [t for t in all_suggestions if latest.get(t['topic_id'], {}).get('kind') not in excluded]
+        result['confirmation_candidates']=[t for t in result['confirmation_candidates'] if latest.get(t['topic_id'],{}).get('kind') not in excluded]
+        from .flashcard_load import load_report
         result.update({'all_suggestions': visible, 'suggestions': visible[:3], 'latest': latest, 'history': events,
                        'legacy_history': legacy_history,
-                       'reevaluate': reevaluate, 'sources': sources, 'evidence_token': token,
+                       'reevaluate': reevaluate,'active_pauses':active_pauses,'load':load_report(records,as_of),
+                       'planning_token':view['planning_token'],'sources': sources, 'evidence_token': token,
                        'signature': signature, 'date': as_of,
                        'event_id': events[-1]['id'] if events else 0})
         return result
@@ -102,7 +114,7 @@ class PracticalReductionService:
     def record_current(self, kind, topic_ids, day, signature, expected_id):
         """Declara somente uma ação manual já realizada; nunca executa na Osler."""
         valid_date(day, past=True)
-        if kind not in {'aplicado', 'manter', 'reabrir'} or not topic_ids or len(topic_ids) != len(set(topic_ids)):
+        if kind not in {'aplicado', 'manter', 'reabrir','estender','reativado'} or not topic_ids or len(topic_ids) != len(set(topic_ids)):
             raise ValueError('Selecione temas distintos e uma ação válida.')
         events = self.store.events()
         if events:
@@ -122,12 +134,17 @@ class PracticalReductionService:
                                            'revision': item['revision']}
         if kind == 'reabrir':
             topics = {key: item['topic'] for key, item in current['latest'].items()}
+        elif kind=='reativado':
+            topics={r['topic_id']:r for r in current['active_pauses']}
+        elif kind=='estender':
+            topics={r['topic_id']:{**r,'review_on':r['next_review_on']} for r in current['reevaluate'] if r['decision']=='estender'}
         if any(key not in topics for key in topic_ids):
             raise ValueError('Um tema não tem sugestão atual disponível. Atualize a lista.')
         payload = {'kind': kind, 'day': day, 'topics': [topics[key] for key in sorted(topic_ids)],
                    'sources': current['sources'], 'request_signature': signature, 'previous_event_id': expected_id,
                    'policy_version': current['policy_version'],
-                   'meaning': 'Ação seletiva declarada como realizada manualmente. Preserve High Yield e conceitos com erros; nenhuma suspensão do deck inteiro ou economia diária é inferida.'}
+                   'meaning': 'Prorrogação local de reavaliação; não altera cartões nem agenda.' if kind=='estender' else
+                   'Ação seletiva declarada como realizada manualmente. Preserve High Yield e conceitos com erros; nenhuma suspensão do deck inteiro ou economia diária é inferida.'}
         return self.store.append(payload, expected_id, current['evidence_token'])
 
     def overview(self, as_of, daily_limit=500, config=None, min_answers=30, min_accuracy=85, min_cards=20):
@@ -141,8 +158,8 @@ class PracticalReductionService:
         all_topics = result['triage']
         signature = hashlib.sha256(json.dumps({'sources': result['sources'], 'topics': all_topics}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         legacy_applied = {t['topic_id'] for t in all_topics if t['legacy_status'] == 'aplicado_manualmente'}
-        applied = (legacy_applied - set(latest)) | {key for key, value in latest.items() if value['kind'] == 'aplicado'}
-        result.update({'triage_all': all_topics, 'triage': [t for t in all_topics if latest.get(t['topic_id'], {}).get('kind') not in {'aplicado', 'manter'}
+        applied = (legacy_applied - set(latest)) | {key for key, value in latest.items() if value['kind'] in {'aplicado','estender'}}
+        result.update({'triage_all': all_topics, 'triage': [t for t in all_topics if latest.get(t['topic_id'], {}).get('kind') not in {'aplicado', 'estender','manter','reativado'}
                        and (t['topic_id'] not in legacy_applied or latest.get(t['topic_id'], {}).get('kind') == 'reabrir')],
                        'latest': latest, 'event_id': events[-1]['id'] if events else 0, 'signature': signature,
                        'applied_topics': len(applied),

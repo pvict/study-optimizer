@@ -28,7 +28,7 @@ class ReductionStore:
         # Contadores bastam para fontes aditivas; observações/dias também permitem UPDATE.
         extra = []
         for table in ('reduction_actions', 'study_profiles', 'study_plan_runs', 'guide_settings', 'algorithm_parameters',
-                      'algorithm_selections', 'exam_targets', 'audit_events'):
+                      'algorithm_selections', 'exam_targets', 'audit_events','mock_exams','mock_exam_areas','mock_exam_topics'):
             exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
             extra.append((table, db.execute('SELECT COALESCE(MAX(rowid),0) FROM '+table).fetchone()[0] if exists else 0))
         for table in ('observations', 'study_days'):

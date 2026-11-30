@@ -23,6 +23,48 @@ def _open_goals():
     go_view('Plano de questões','Ajustes')
 
 
+def _open_flashcard_manager():
+    st.session_state['ec_mode']='Reduzir outras revisões'
+    go_view('Diminuir revisões')
+
+
+def _flashcard_strategy(service,view,results,records,day):
+    from .flashcard_load import load_report
+    from .reduction_storage import ReductionStore
+    from .reduction_recommendations import pause_followup, recent_exam_risks
+    from .models import normalize_path
+    load=load_report(records,day)
+    latest={}
+    for event in ReductionStore(service.repository).events():
+        if event['day']<=day:
+            for topic in event['topics']:latest[topic['topic_id']]={'kind':event['kind'],'day':event['day'],'topic':topic}
+    active=[p for p in latest.values() if p['kind'] in {'aplicado','estender'}]
+    attention=0
+    if active:
+        risk_paths=recent_exam_risks(view,results,records,day)
+        states={s['topic_id']:s for s in view['states']}
+        for pause in active:
+            state=states.get(pause['topic']['topic_id'],{})
+            path=tuple(normalize_path(pause['topic']['path']))
+            adverse=any(state.get(k) for k in ('reported_difficulty','manual_adverse','registered_error','linked_adverse','open_error_count'))
+            adverse=adverse or state.get('dose_kind')=='reinforcement' or any(path[:len(r)]==r or r[:len(path)]==path for r in risk_paths)
+            decision=pause_followup(pause,{'classification':'dificuldade'} if adverse else None,view['sessions'],day)
+            attention+=decision['decision']!='acompanhar'
+    with st.container(border=True,key='mentor_flashcard_strategy'):
+        st.subheader('Liberar tempo para questões')
+        if load['total_scheduled'] is not None:
+            st.write(f"{load['total_scheduled']:.0f} revisões programadas/dia estimadas · referência {load['scheduled_limit']} + {load['return_reserve']} para retornos.")
+            if load['excess_daily']:
+                st.write(f"Reduza seletivamente cerca de {load['excess_daily']:.0f} revisões programadas/dia na média, sem retirar suas questões.")
+            elif load['peak_excess']:
+                st.write('A média cabe na referência, mas o pico diário informado exige atenção.')
+        else:
+            st.write('Meça a previsão e avalie suspensões por desempenho, incidência e erros recentes, sem criar dívida automática.')
+        if attention:
+            st.write(f"**{attention} pausas** precisam de reavaliação. Confira a orientação de reativação ou extensão.")
+        st.button('Gerenciar carga e suspensões',key='mentor_flashcard_manager',on_click=_open_flashcard_manager)
+
+
 def _pct(value):
     return '—' if value is None else f'{value:.1f}%'.replace('.',',')
 
@@ -215,6 +257,7 @@ def render_mentor(service):
     cards=ErrorCardsService(service.repository).overview(day,question_view=view)
     report=mentor_report(service,view,results,ExamGoals(service.repository).active(),records,cards)
     _recommendations(report)
+    _flashcard_strategy(service,view,results,records,day)
     _week(report)
     _practice(report)
     _coverage(report)

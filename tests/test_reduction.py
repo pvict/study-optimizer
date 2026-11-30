@@ -83,7 +83,7 @@ def test_main_screen_exposes_reduction_without_per_topic_forms(tmp_path, monkeyp
     assert not app.exception
     assert app.session_state['main_view'] == 'Diminuir revisões'
     assert len(app.text_input) == 0
-    assert len(app.number_input) == 0
+    assert all(w.key.startswith('fc_load_') for w in app.number_input)
     assert len(app.checkbox) == 0
     assert any('Cicatrização e Avaliação de Feridas' in str(frame.value.values) for frame in app.dataframe)
     assert not any(b.key and b.key.startswith('reduce_') for b in app.button)

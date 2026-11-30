@@ -422,4 +422,4 @@ def test_current_ui_shows_selective_evidence_and_records_real_manual_action(tmp_
     confirm_action(next(b for b in app.button if b.label == 'Já fiz essa redução seletiva na Osler').click().run())
     assert not app.exception
     assert service.store.events()[0]['kind'] == 'aplicado'
-    assert service.store.events()[0]['policy_version'] == 'current-reduction-v1'
+    assert service.store.events()[0]['policy_version'] == 'current-reduction-v2'

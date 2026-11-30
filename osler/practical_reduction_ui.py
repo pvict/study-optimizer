@@ -26,8 +26,19 @@ def _frame(topics):
 
 
 def _current_frame(topics):
+    labels={'dominio_consistente':'Domínio consistente','facilidade_provavel':'Facilidade provável',
+            'dominio_parcial':'Domínio parcial','dificuldade':'Dificuldade ou risco','desconhecido':'Desconhecido'}
     return pd.DataFrame([{'Tema': ' → '.join(t['path']),
+                          'Classificação':labels.get(t.get('classification'),'—'),
                           'Orientação': 'Manutenção seletiva' if t['recommendation'] == 'manutencao_seletiva' else 'Pausa seletiva por capacidade' if t['recommendation'] == 'pausa_capacidade' else 'Manter na revisão' if t['recommendation'] == 'proteger' else 'Evidência insuficiente',
+                          'Cards estudados':t.get('studied_cards'),
+                          'Incidência relativa (%)':round(100*t['incidence_strength'],1) if t.get('incidence_known') and t.get('incidence_strength') is not None else None,
+                          'Acerto em inéditas (%)':round(100*t['novel_correct']/t['novel_n'],1) if t.get('novel_n') else None,
+                          'Inéditas (n)':t.get('novel_n'),
+                          'Convicção em inéditas (%)':t.get('conviction_pct'),'Convicção em inéditas (n)':t.get('conviction_n'),
+                          'Inéditas mínimas adicionais':t.get('min_additional_n'),'Contatos mínimos adicionais':t.get('min_additional_days'),
+                          'Segurança Planner (%)':t.get('safety_pct'),'Segurança (n)':t.get('safety_n'),
+                          'Acerto histórico PDF (%)':t.get('historical_accuracy'),'Histórico (n)':t.get('historical_n'),
                           'Motivo': ' '.join(t['reasons']),
                           'Reavaliar em': t.get('review_on') if t['recommendation'] in {'manutencao_seletiva', 'pausa_capacidade'} else None,
                           'PDF': t['evidence_dates']['pdf'],
@@ -66,17 +77,20 @@ def render_practical(repo, open_tool):
         st.error(str(exc))
         return
     summary=reduction_summary(repo,view,day)
+    from .flashcard_load_ui import render_load
+    render_load(repo,view,day)
     with st.container(key='bento-reduction-summary'):
         a,b,c=st.columns(3)
-        a.metric('Cartões já estudados','—' if summary['studied'] is None else f"{summary['studied']:,}".replace(',','.'))
-        a.caption('Total declarado no PDF de '+_date_label(summary['studied_date']) if summary['studied_date'] else 'Sem total declarado no PDF.')
-        b.metric('Cartões para avaliar','—' if summary['review_cards'] is None else f"{summary['review_cards']:,}".replace(',','.'))
-        b.caption('Estudados nos temas sugeridos; não significa suspensão do deck inteiro.')
-        c.metric('Revisões por dia','—' if summary['reviews_per_day'] is None else f"{summary['reviews_per_day']:.1f}".replace('.',','))
-        workload=summary['workload']
-        c.caption(f"{'Consulta aproximada' if workload.get('approximate') else 'Consulta'} de {_date_label(workload['observed_date'])}: {workload['count']} em {workload['horizon_days']} dias. Fonte: {workload['source']}. Não inclui erros futuros." if workload else 'Sem contagem de revisões por período informada.')
+        a.metric('Sugestões de pausa seletiva',len(view['all_suggestions']))
+        b.metric('Facilidade a confirmar',len(view['confirmation_candidates']))
+        c.metric('Pausas acompanhadas',len(view['active_pauses']))
     st.subheader('Sugestões com os dados atuais')
     st.caption('Preserve High Yield e os conceitos em que ainda erra. A indicação é seletiva; os dados não identificam quais cartões são High Yield nem comprovam que o deck inteiro pode ser suspenso.')
+    snapshot=view['sources'].get('planner_date')
+    if not snapshot or (date.fromisoformat(day)-date.fromisoformat(snapshot)).days>14:
+        st.caption('Retrato do Planner: '+(_date_label(snapshot) if snapshot else 'indisponível')+'. Atualize a fonte para confirmar outras facilidades.')
+        from .study_navigation_ui import go_view
+        st.button('Atualizar dados',key='fc_update_sources',on_click=go_view,args=('Atualizar dados',))
     topics = view['suggestions']
     if topics:
         for topic in topics:
@@ -85,12 +99,13 @@ def render_practical(repo, open_tool):
                 st.caption(' › '.join(topic['path'][:-1]))
                 st.write('**Manutenção seletiva**' if topic['recommendation'] == 'manutencao_seletiva' else '**Pausa seletiva por capacidade · 7 dias**')
                 if topic['evidence_kind'] == 'objetiva':
-                    st.write(f"{_pct(topic['exact_accuracy_pct'])} de acerto em {topic['objective_n']} questões com contagem exata, em pelo menos dois dias.")
+                    st.write(f"{_pct(topic['exact_accuracy_pct'])} de acerto em {topic['objective_n']} questões inéditas, em pelo menos dois dias.")
                     st.caption(f"Limite inferior Wilson 95%: {_pct(topic['wilson_lower_pct'])}. Não é probabilidade de aprovação.")
                 else:
                     st.write(f"Segurança acumulada de {_pct(topic['safety_pct'])} em {topic['safety_n']} questões distintas. É um indício indireto para aliviar a carga; não é taxa de acerto nem domínio comprovado.")
-                st.caption(f"Incidência relativa: {_pct(topic['incidence_strength']*100)} do maior sinal conhecido. Reavalie em {_date_label(topic['review_on'])} ou antes se surgirem erros.")
-        with st.expander('Registrar uma ação que já fiz (opcional)'):
+                st.caption(f"{topic['studied_cards']} cards estudados · incidência relativa: {_pct(topic['incidence_strength']*100)}. Reavalie em {_date_label(topic['review_on'])} ou antes se surgirem erros.")
+        with st.expander(f"Todas as {len(view['all_suggestions'])} sugestões e registro manual"):
+            st.dataframe(_current_frame(view['all_suggestions']),hide_index=True,width='stretch')
             lookup = {t['topic_id']: t for t in view['all_suggestions']}
             selected = st.multiselect('Temas em que você já fez a mudança', list(lookup),
                                       format_func=lambda key: ' → '.join(lookup[key]['path']), key='current_reduction_selection')
@@ -101,11 +116,36 @@ def render_practical(repo, open_tool):
                 _record_current(service, 'manter', selected, day, view)
     else:
         st.info('Sem nova sugestão justificável agora. Faltam evidências atuais suficientes ou há sinais que pedem manter a revisão. PDF e percentual revisado, sozinhos, não autorizam uma pausa.')
+    if view['confirmation_candidates']:
+        with st.expander(f"Confirmar facilidade · {len(view['confirmation_candidates'])}",expanded=not topics):
+            st.write('Bom sinal histórico, sem evidência suficiente para suspender. Aproveite a próxima revisão prevista para confirmar com questões inéditas; não é necessário criar uma lista extra agora.')
+            st.caption('A quantidade adicional é um mínimo para avaliar a precisão; atingir esse volume sozinho não comprova domínio.')
+            candidates=view['confirmation_candidates']
+            st.dataframe(_current_frame(candidates),hide_index=True,width='stretch')
+            lookup={t['topic_id']:t for t in candidates}
+            key=st.selectbox('Tema para consultar',list(lookup),format_func=lambda k:' → '.join(lookup[k]['path']),key='fc_confirmation_topic')
+            from .study_attention_ui import _open_topic
+            st.button('Abrir tema',key='fc_confirm_topic_open',on_click=_open_topic,args=(lookup[key]['path'],))
     if view['reevaluate']:
         st.subheader('Reavaliar pausas anteriores')
-        st.write('O prazo chegou ou surgiu um sinal de atenção. Confira esses temas e reabra a revisão na Osler quando necessário; não há reativação automática.')
+        labels={'reativar':'Reativar seletivamente','estender':'Pode estender a pausa','confirmar':'Confirmar com questões'}
         for topic in view['reevaluate']:
-            st.write(f"**{' → '.join(topic['path'])}**: {' '.join(topic['reasons'])}")
+            st.write(f"**{' → '.join(topic['path'])} · {labels[topic['decision']]}**")
+            st.caption(' '.join(topic['reasons']))
+        extensions={r['topic_id']:r for r in view['reevaluate'] if r['decision']=='estender'}
+        if extensions:
+            selected=st.multiselect('Pausas que deseja prolongar',list(extensions),format_func=lambda k:' → '.join(extensions[k]['path']),key='fc_extend_selection')
+            if confirm_button('Prolongar pausas selecionadas',disabled=not selected,action_key='fc_extend_action'):
+                _record_current(service,'estender',selected,day,view)
+    if view['active_pauses']:
+        with st.expander(f"Pausas em acompanhamento · {len(view['active_pauses'])}",expanded=bool(view['reevaluate'])):
+            lookup={r['topic_id']:r for r in view['active_pauses']}
+            st.dataframe([{'Tema':' → '.join(r['path']),'Reavaliar em':_date_label(r['review_on']),
+                           'Orientação':{'reativar':'Reativar seletivamente','estender':'Pode estender','confirmar':'Confirmar com questões','acompanhar':'Acompanhar'}[r['decision']]}
+                          for r in lookup.values()],hide_index=True,width='stretch')
+            selected=st.multiselect('Temas cujos cards já reativou manualmente',list(lookup),format_func=lambda k:' → '.join(lookup[k]['path']),key='fc_reactivated_selection')
+            if confirm_button('Registrar reativação na Osler',disabled=not selected,action_key='fc_reactivate_action'):
+                _record_current(service,'reativado',selected,day,view)
     with st.expander(f"Temas protegidos · {len(view['protected'])}"):
         if view['protected']:
             st.dataframe(_current_frame(view['protected']).drop(columns=['Reavaliar em']), hide_index=True, width='stretch')
@@ -121,13 +161,17 @@ def render_practical(repo, open_tool):
         else:
             st.write('Os demais temas estão protegidos ou já têm uma escolha registrada.')
     with st.expander('Fontes, critérios e histórico'):
+        st.write(f"Cartões estudados no relatório: {summary['studied'] if summary['studied'] is not None else 'não informado'}. Não corresponde à carga de revisão diária.")
+        if summary['workload']:
+            st.caption(f"Medição anterior de revisões: {summary['reviews_per_day']:.1f}/dia, em {summary['workload']['observed_date']}.")
         st.write(f"Leitura de {view['date']}; janela recente de {view['recent_days']} dias. Cards criados nos últimos 14 dias protegem o tema.")
         for kind, label in [('qbank', 'PDF de questões'), ('flashcards', 'PDF de cartões')]:
             source = view['sources']['reports'][kind]
             st.caption(f"{label}: {source['report_date']} · {source['sha256'][:12]}" if source else f'{label}: não recebido.')
         for source in view['sources']['incidence']:
             st.caption(f"Incidência: {' / '.join(source['institutions'])} · {source['observed_date']}")
-        st.caption('Baixa incidência significa até 15% do maior sinal conhecido. Este corte e a pausa de sete dias são regras operacionais, não limites científicos universais. Não calculamos revisões por dia economizadas.')
+        st.caption('Para incidência mais elevada, exigimos 50 inéditas, pelo menos 2 dias, 90% de acerto, limite inferior Wilson ≥80% e convicção medida ≥85%. Para baixa incidência há uma pausa seletiva de 7 dias; extensão requer desempenho posterior. Esses cortes são regras operacionais conservadoras, não limites científicos universais.')
+        st.caption('A confirmação usa questões inéditas; a suspensão é sempre seletiva e manual. Nenhum tema sai do calendário.')
         st.caption('Segurança acumulada e convicção ficam separadas do acerto objetivo. A data do PDF não é data de contato.')
         for topic in topics:
             dates = topic['evidence_dates']
@@ -139,7 +183,8 @@ def render_practical(repo, open_tool):
                                         'Reavaliar em': item['review_on'], 'Lote anterior': item['planner_batch_id']}
                                        for item in view['legacy_history']]), hide_index=True, width='stretch')
         if view['history'] or view['legacy_history']:
-            labels = {'aplicado': 'redução seletiva declarada', 'manter': 'manter na revisão', 'reabrir': 'voltar para a lista'}
+            labels = {'aplicado': 'redução seletiva declarada', 'manter': 'manter na revisão', 'reabrir': 'voltar para a lista',
+                      'estender':'pausa prolongada','reativado':'reativação declarada'}
             for event in reversed(view['history']):
                 st.write(f"{event['day']} · {labels[event['kind']]} · {len(event['topics'])} tema(s)")
             latest = view['latest']
@@ -160,6 +205,8 @@ def _record_current(service, kind, selected, day, view):
         notify_success(service.record_current(kind, selected, day, view['signature'], view['event_id']),'Alterações salvas.')
         st.session_state.pop('current_reduction_selection', None)
         st.session_state.pop('current_reduction_reopen', None)
+        st.session_state.pop('fc_extend_selection',None)
+        st.session_state.pop('fc_reactivated_selection',None)
         st.session_state['practical_notice'] = 'Registro salvo. A avaliação atual e o histórico foram atualizados.'
         st.rerun()
     except (ValueError, sqlite3.Error) as exc:
