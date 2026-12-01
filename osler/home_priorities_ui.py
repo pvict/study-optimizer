@@ -47,6 +47,10 @@ def _planned_action(view,row,go_record):
                   args=(item['topic_id'],item['questions'],mode))
 
 
+def _set_details(expanded):
+    st.session_state['home_priority_expanded']=expanded
+
+
 def render_home_priorities(service,view,results,go_record):
     stamp=(view['date'],view['planning_token'])
     cached=st.session_state.get('home_priority_cache',{})
@@ -56,10 +60,27 @@ def render_home_priorities(service,view,results,go_record):
     analysis=cached['analysis'];rows=analysis['highlights']
     if not rows and not analysis['areas'] and not analysis['errors']:return
     with st.container(border=True,key='bento_home_priorities'):
-        st.subheader('Prioridades para melhorar nas provas')
+        expanded=st.session_state.get('home_priority_expanded',False)
+        with st.container(key='bento_home_priorities_summary'):
+            summary,control=st.columns([5,2],gap='medium',vertical_alignment='center')
+            with summary:
+                st.subheader('Prioridades para melhorar nas provas')
+                if analysis['areas']:
+                    area=analysis['areas'][0]
+                    st.caption(f"Foco: {area['area']} · {area['correct']}/{area['questions']} acertos ({area['correct']/area['questions']:.0%})")
+                elif rows:
+                    st.caption(f"{len(rows)} {'tema em destaque' if len(rows)==1 else 'temas em destaque'} para reforçar.")
+                else:
+                    st.caption('Veja os erros registrados nas provas e nos treinos.')
+            with control:
+                st.button('Mostrar menos' if expanded else 'Mostrar mais',key='home_priority_toggle',
+                          icon=':material/expand_less:' if expanded else ':material/expand_more:',width='stretch',
+                          on_click=_set_details,args=(not expanded,))
+        if not expanded:return
+        st.divider()
         if analysis['areas']:
-            area=analysis['areas'][0]
-            st.write(f"**Foco nas provas completas: {area['area']}** · {area['correct']}/{area['questions']} acertos ({area['correct']/area['questions']:.0%}) nas {area['exams']} provas com dados.")
+            exams=analysis['areas'][0]['exams']
+            st.caption(f"Foco calculado a partir de {exams} {'prova completa' if exams==1 else 'provas completas'} com dados.")
         st.caption('Erros recorrentes e temas incidentes com pouca prática. Use os resultados para escolher o próximo treino.')
         for row in rows:
             path=row['path'];key=row['topic_id'];offer=block_offer(view,row)

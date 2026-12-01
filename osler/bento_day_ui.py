@@ -311,6 +311,7 @@ def render_today(service,go_record,go_review,go_edit=None):
     from .today_replanning_ui import render_today_replanning
     from .mock_exams import MockExams
     mock_results=MockExams(service.repository).active()
+    render_home_priorities(service,view,mock_results,go_record)
     scheduled=_full_mocks_today(service,plan,day,mock_results)
     mock_open=bool(scheduled or st.session_state.get('today_mock_flow_pending') or st.session_state.get('today_mock_flow_selected'))
     if plan.get('routine_override',{}).get('mode')=='external_day':
@@ -327,7 +328,6 @@ def render_today(service,go_record,go_review,go_edit=None):
                 notify_success(service.cancel_replan(record['id'],view['planning_token']),'Plano de hoje retomado.')
                 st.rerun()
         render_mentor_home(view,mock_results)
-        render_home_priorities(service,view,mock_results,go_record)
         _render_due_corrections(service,day,mock_results)
         render_cards_summary(service.repository,view)
         render_today_replanning(service,view)
@@ -339,7 +339,6 @@ def render_today(service,go_record,go_review,go_edit=None):
         else:_hero_empty(state,plan)
         _today_progress(plan)
     render_mentor_home(view,mock_results)
-    render_home_priorities(service,view,mock_results,go_record)
     _render_original_feedback(service,view,mock_results)
     render_cards_summary(service.repository,view)
     if scheduled:
