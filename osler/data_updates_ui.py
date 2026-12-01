@@ -13,7 +13,7 @@ from .planner_service import today_local
 SCOPES={'pending':'Somente não estudados ou pendentes',
         'inventory':'Todos os criados, inclusive já revisados',
         'pass':'Nova passagem por todos os cards do arquivo'}
-DRAFTS={'planner':('updates_planner_paste','updates_planner_day','updates_planner_incidence','updates_planner_institutions'),
+DRAFTS={'planner':('updates_planner_paste','updates_planner_day','updates_planner_incidence','updates_planner_institutions','updates_planner_preserve_incidence'),
         'cards':('updates_cards_paste','updates_cards_day','updates_cards_scope','updates_cards_complete')}
 
 
@@ -125,19 +125,24 @@ def _planner(repo):
         data,filename=_source('planner','Tabela do Planner (HTML ou TXT)')
         day=_capture_day('Data em que você copiou a tabela','planner')
         incidence=st.checkbox('Atualizar também a incidência desta consulta',key='updates_planner_incidence')
+        preserve_missing=False
         institutions=[]
         if incidence:
             defaults=next((d['institutions'] for d in reversed(datasets) if d.get('incidence_included') is not False),[])
             text=st.text_input('Instituições selecionadas na Osler',value='; '.join(defaults),
                                placeholder='Separe por ponto e vírgula',key='updates_planner_institutions')
             institutions=[s.strip() for s in text.split(';') if s.strip()]
+            preserve_missing=st.checkbox('Preservar incidência anterior dos temas ausentes nesta cópia',key='updates_planner_preserve_incidence')
         _help('planner')
-        options={'day':day,'incidence':incidence,'institutions':institutions}
-        preview=_preview('planner',data,options,lambda:service.preview(data,filename,day,include_incidence=incidence,institutions=institutions))
+        options={'day':day,'incidence':incidence,'institutions':institutions,'preserve_missing':preserve_missing}
+        preview=_preview('planner',data,options,lambda:service.preview(data,filename,day,include_incidence=incidence,institutions=institutions,
+                    preserve_missing_incidence=preserve_missing))
         if preview:
             st.subheader('Confira o que será atualizado')
             st.write(f"**{preview['received_rows']} temas recebidos · {preview['matched_rows']} reconhecidos**")
             if preview['preserved_topics']:st.info(f"{preview['preserved_topics']} temas ausentes neste arquivo manterão os dados anteriores.")
+            if preview.get('preserved_incidence_count'):
+                st.info(f"{preview['preserved_incidence_count']} incidências anteriores serão preservadas com sua data original.")
             unmatched=preview['received_rows']-preview['matched_rows']
             if unmatched:st.warning(f'{unmatched} temas não correspondem ao acervo atual. O arquivo será preservado; esses temas não terão dados atribuídos a outro assunto.')
             frame=pd.DataFrame(preview['comparison']).rename(columns={'Questões novas':'Questões agora','Convicção nova (%)':'Convicção agora (%)','Contato novo':'Último contato agora'})

@@ -279,5 +279,5 @@ def incidence_for_topic(path, datasets, targets, as_of, prepared=None):
         if selected is None:
             continue
         result.append({**selected, "institutions": dataset["institutions"], "unit": dataset["unit"],
-                       "observed_date": dataset["observed_date"], "exact": len(selected["path"]) == len(path)})
+                       "observed_date": selected.get("source_observed_date",dataset["observed_date"]), "exact": len(selected["path"]) == len(path)})
     return result

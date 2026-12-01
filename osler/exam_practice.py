@@ -9,9 +9,15 @@ AREAS=('Clínica Médica','Clínica Cirúrgica','Pediatria','Ginecologia e Obste
 EXCLUSIVE={'final_review','final_rest','mock_day','mock_reserved'}
 MAX_DAILY_CORRECTION=30
 CORRECTION_POLICY='adaptive-transfer-v2'
-MANAGED_CORRECTION_POLICIES=frozenset({'short-transfer-v1',CORRECTION_POLICY})
+COVERAGE_CORRECTION_POLICY='adaptive-transfer-v3-coverage'
+MANAGED_CORRECTION_POLICIES=frozenset({'short-transfer-v1',CORRECTION_POLICY,COVERAGE_CORRECTION_POLICY})
 CORRECTION_MIN=8
 CORRECTION_MAX=14
+
+
+def broad_coverage(profile):
+    """Modo operacional de amplitude escolhido via mínimo e vagas da rotina."""
+    return profile.review_strategy=='balanced_v2' and profile.min_block<=8 and profile.max_topics>=6
 
 
 def correction_sources(row):
@@ -127,7 +133,7 @@ def validate_errors(rows,catalog,total_errors):
     return found
 
 
-def correction_doses(errors,states,minimum):
+def correction_doses(errors,states,minimum,*,compact=False):
     by_id={t['topic_id']:t for t in states}; result=[]
     incidence_scale=max((t.get('importance',0) for t in states),default=0) or 1
     for row in errors:
@@ -148,9 +154,23 @@ def correction_doses(errors,states,minimum):
         # uma contagem de erros em domínio ou taxa de erro do tema.
         result.append({**row,'weight':weight,'cap':min(state['total'],CORRECTION_MAX)})
     peak=max(1,max((r['weight'] for r in result),default=1))
-    return sorted([{**r,'questions':min(r['cap'],round(CORRECTION_MIN+
+    ordered=sorted([{**r,'questions':min(r['cap'],round(CORRECTION_MIN+
                        (CORRECTION_MAX-CORRECTION_MIN)*(r['weight']/peak)**.65))}
                    for r in result],key=lambda r:(-r['weight'],r['path']))
+    if not compact:return ordered
+    # Primeiro contato de transferência, não demonstração de domínio.
+    # A severidade recente governa a ordem, não multiplica a dose.
+    for r in ordered:
+        r['questions']=min(r['cap'],max(minimum,6,min(10,round(r['questions']*.70))))
+    recent=[r for r in ordered if r.get('fresh_severe')]
+    other=[r for r in ordered if not r.get('fresh_severe')]
+    # Duas lacunas novas graves, depois uma da fila anterior. Isso evita
+    # que uma prova recente espere semanas e impede que a fila antiga pare.
+    combined=[]
+    while recent or other:
+        combined.extend(recent[:2]);recent=recent[2:]
+        if other:combined.append(other.pop(0))
+    return combined
 
 
 def schedule_corrections(doses,profile,start,limit,settings,agenda,usage):

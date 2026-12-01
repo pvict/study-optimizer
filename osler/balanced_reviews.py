@@ -253,6 +253,17 @@ def balanced_dose(state,profile,entries,as_of):
         # indefinidamente a dose só porque um bloco recente foi grande.
         ceiling=max(profile.min_block,p.diagnostic_dose+ceil(profile.min_block/2))
         desired=max(desired,min(ceiling,latest['n']+ceil(.4*profile.min_block)))
+    from .exam_practice import broad_coverage
+    if broad_coverage(profile):
+        # Uma rodada curta cobre mais lacunas. Não altera os critérios de
+        # domínio, nem o intervalo calculado com a evidência longitudinal.
+        new=state.get('is_new_for_day',state.get('status')=='sem_registro')
+        if new:ceiling=max(12,profile.min_block+6+ceil(4*strength))
+        elif critical or linked_severe or latest_weak or kind=='reinforcement':
+            ceiling=max(10,profile.min_block+4+ceil(4*strength))
+        elif kind=='diagnostic':ceiling=max(10,profile.min_block+4+ceil(3*strength))
+        else:ceiling=profile.min_block+4+ceil(2*strength)
+        desired=min(desired,ceiling)
     desired=max(profile.min_block,desired); available=min(state['total'],desired)
     reasons={'diagnostic':'Medir o tema com questões representativas; o histórico disponível não comprova retenção atual.',
              'reinforcement':'Reforçar dificuldades objetivas ou erros registrados; a dose considera amostra e incidência.',

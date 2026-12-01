@@ -21,7 +21,7 @@ def _incidences(path, prepared):
         if selected is not None:
             result.append({'value':selected['value'],'unit':dataset['unit'],
                            'institutions':list(dataset['institutions']),
-                           'observed_date':dataset['observed_date'],'dataset_id':dataset['id'],
+                           'observed_date':selected.get('source_observed_date',dataset['observed_date']),'dataset_id':dataset['id'],
                            'path':list(selected['path']),
                            'exact':len(selected['path'])==len(path)})
     return result

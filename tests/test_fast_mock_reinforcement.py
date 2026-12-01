@@ -194,3 +194,30 @@ def test_weak_measured_contact_recalculates_instead_of_resurrecting_old_balance(
     assert not any(r['topic_id']==tid for r in v['agenda']['rows'])
     t=next(t for t in v['states'] if t['topic_id']==tid)
     assert t['review_interval_days']<=3 and t['theme_recommended_questions']>20
+
+def test_compact_reinforcement_interleaves_recent_severe_and_old_without_losing_sources():
+    states=[{'topic_id':str(i),'path':['Área',str(i)],'total':80,'importance':.01 if i<4 else .8,
+             'performance':{'mean':.5},'target_accuracy':90} for i in range(8)]
+    errors=[{'topic_id':s['topic_id'],'path':s['path'],'errors':1,'fresh_severe':i<4,
+             'source_exam_keys':['recent'] if i<4 else ['old']} for i,s in enumerate(states)]
+    doses=correction_doses(errors,states,6,compact=True)
+    assert len(doses)==8 and all(6<=r['questions']<=10 for r in doses)
+    assert [r['fresh_severe'] for r in doses[:3]]==[True,True,False]
+    assert {r['topic_id'] for r in doses}=={s['topic_id'] for s in states}
+    assert sum(r['questions'] for r in doses)<sum(r['questions'] for r in correction_doses(errors,states,10))
+
+def test_compact_profile_uses_managed_policy_for_both_full_exams_and_area_training(tmp_path,sample_pdf):
+    from osler.study_models import AdaptiveProfile
+    from osler.exam_practice import COVERAGE_CORRECTION_POLICY
+    service,topic=configured(tmp_path,sample_pdf)
+    profile=service.store.profile()
+    p=replace(AdaptiveProfile(**profile['configured_profile']),review_strategy='balanced_v2',min_block=6,max_topics=8)
+    service.store.save_profile(p,profile['id'])
+    result=MockExams(service.repository).save(MockExam('2026-10-14',20,8,name='Treino diagnóstico'))
+    service.save_mock_errors(result['exam_key'],1,[{'path':topic.qbank.path,'errors':2}],0,service.agenda.token())
+    preview=service.preview_mock_correction(result['exam_key'],'2026-10-16',30)
+    assert preview['policy']==COVERAGE_CORRECTION_POLICY
+    assert preview['rows'][0]['fresh_severe']
+    assert preview['rows'][0]['questions']<=10
+    service.apply_mock_correction(preview)
+    assert service.correction_schedule(result['exam_key'])['policy']==COVERAGE_CORRECTION_POLICY

@@ -30,6 +30,15 @@ def parse_planner_html(data):
     except UnicodeDecodeError: raise ValueError('Salve o HTML em UTF-8 e envie novamente.') from None
     if len(table['rows'])>10000: raise ValueError('A tabela excede 10.000 temas.')
     headers=[_text(h) for h in table['headers']]
+    # A cópia do tbody da Osler omite o thead, mas conserva as marcas
+    # de título/caminho e a coluna de incidência em questões. Só aceitar
+    # esse layout específico; cada valor continua validado abaixo.
+    if (re.match(rb'\s*<tbody(?:\s|>)',data.lstrip(b'\xef\xbb\xbf'),re.I)
+            and len(headers)==8 and table['theme_column']==1
+            and table['institution_count_column']==6 and headers[0]=='coluna 1'
+            and all(not r[0] for r in table['rows'])):
+        headers=[_text(h) for h in ('Seleção','Tema','Revisões pendentes','Acertos c/ segurança',
+                                   'Dias sem contato','Incidência geral','Incidência instituições','Ações')]
     def column(words, optional=False):
         matches=[i for i,h in enumerate(headers) if all(w in h for w in words)]
         if len(matches)==1:return matches[0]
@@ -88,10 +97,11 @@ class PlannerImportService:
         self.adaptive=AdaptiveService(repo)
         self.guide=self.adaptive.guide
 
-    def preview(self,data,filename,day,*,include_incidence=False,institutions=()):
+    def preview(self,data,filename,day,*,include_incidence=False,institutions=(),preserve_missing_incidence=False):
         valid_date(day,past=True)
         rows=parse_planner_html(data)
-        if type(include_incidence) is not bool:raise ValueError('Escolha se deseja atualizar a incidência.')
+        if type(include_incidence) is not bool or type(preserve_missing_incidence) is not bool or preserve_missing_incidence and not include_incidence:
+            raise ValueError('Escolha se deseja atualizar a incidência.')
         if not isinstance(institutions,(list,tuple)) or any(not isinstance(s,str) or not s.strip() for s in institutions):
             raise ValueError('Informe as instituições selecionadas nesta consulta.')
         institutions=list(dict.fromkeys(s.strip() for s in institutions))
@@ -104,15 +114,20 @@ class PlannerImportService:
         for record in report.records:by_path[tuple(normalize_path(record.path))].append(record)
         datasets=self.guide.datasets()
         previous,warnings=load_planner_contexts(self.repo,datasets,report.file_sha256,day)
-        prior_incidence={}
+        prior_incidence={};preserved_incidence=[]
         if include_incidence:
             group=set(normalize_path(institutions))
             relevant=[d for d in prepare_incidence(datasets,institutions,day) if set(normalize_path(d['institutions']))==group]
             for dataset in relevant:
-                if dataset['unit']=='questoes':prior_incidence.update(dataset['_index'])
+                if dataset['unit']=='questoes':
+                    prior_incidence.update({k:{**r,'source_observed_date':r.get('source_observed_date',dataset['observed_date']),
+                                               'source_dataset_id':r.get('source_dataset_id',dataset['id'])}
+                                            for k,r in dataset['_index'].items()})
             received={tuple(normalize_path(r['path'])) for r in rows}
             if set(prior_incidence)-received:
-                raise ValueError('A tabela é parcial em relação à incidência atual. Desmarque a atualização de incidência para atualizar só o progresso, ou envie a tabela completa.')
+                if not preserve_missing_incidence:
+                    raise ValueError('A tabela é parcial em relação à incidência atual. Desmarque a atualização de incidência para atualizar só o progresso, ou envie a tabela completa.')
+                preserved_incidence=[prior_incidence[k] for k in sorted(set(prior_incidence)-received)]
         comparison=[];matched=0;incidence_rows=[];included=set()
         positive=sorted({r['institution_incidence_questions'] for r in rows if (r['institution_incidence_questions'] or 0)>0},reverse=True)
         for row in rows:
@@ -134,20 +149,23 @@ class PlannerImportService:
                                        'Incidência agora (questões)':value})
                 incidence_rows.append({'path':row['path'] if recognized else None,'topic':' → '.join(row['path']),
                     'value':value,'band':'alta' if rank<1/3 else 'media' if rank<2/3 else 'baixa','reason':'associação exata' if recognized else 'não reconhecido'})
+        incidence_rows.extend({**r,'reason':'Incidência anterior preservada: tema ausente na nova cópia.'} for r in preserved_incidence)
         if not matched:raise ValueError('Nenhum tema corresponde ao acervo atual. Confira a hierarquia ou importe o PDF atualizado.')
         source_sha=hashlib.sha256(data).hexdigest()
         identity={'source_sha256':source_sha,'observed_date':day,'qbank_report_id':report.file_sha256,
                   'incidence_included':include_incidence,'institutions':institutions if include_incidence else []}
+        if preserve_missing_incidence:identity['preserve_missing_incidence']=True
         key=_digest(identity)
         if token!=self.adaptive.agenda.token():raise ValueError('O plano mudou. Atualize a prévia.')
         return {**identity,'import_key':key,'token':token,'filename':str(filename)[:200],
                 'rows':rows,'incidence_rows':incidence_rows,'received_rows':len(rows),'matched_rows':matched,
-                'preserved_topics':len(set(previous)-included),'comparison':comparison,'warnings':warnings,
+                'preserved_topics':len(set(previous)-included),'preserved_incidence_count':len(preserved_incidence),'comparison':comparison,'warnings':warnings,
                 'duplicate_id':next((d['id'] for d in datasets if d.get('import_key')==key),None)}
 
     def apply(self,preview,data):
         fresh=self.preview(data,preview['filename'],preview['observed_date'],
-                           include_incidence=preview['incidence_included'],institutions=preview['institutions'])
+                           include_incidence=preview['incidence_included'],institutions=preview['institutions'],
+                           preserve_missing_incidence=preview.get('preserve_missing_incidence',False))
         if fresh['import_key']!=preview['import_key']:raise ValueError('O arquivo ou as opções mudaram. Gere outra prévia.')
         if fresh['duplicate_id']:return fresh['duplicate_id']
         if fresh['token']!=preview['token']:raise ValueError('O plano mudou. Atualize a prévia antes de importar.')
@@ -156,6 +174,8 @@ class PlannerImportService:
         raw=json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode('utf-8')
         write_immutable(folder/'origem.html',data);write_immutable(folder/'snapshot.json',raw)
         payload={k:fresh[k] for k in ['import_key','source_sha256','observed_date','qbank_report_id','incidence_included','institutions','filename','received_rows','matched_rows']}
+        if fresh.get('preserve_missing_incidence'):
+            payload.update(preserve_missing_incidence=True,preserved_incidence_count=fresh['preserved_incidence_count'])
         payload.update(source_kind='manual_osler_planner_export',planner_semantics=SEMANTICS,
                        planner_snapshot='snapshot.json',snapshot_sha256=hashlib.sha256(raw).hexdigest(),
                        source_path=folder.relative_to(self.repo.root).as_posix(),unit='questoes',rows=fresh['incidence_rows'])

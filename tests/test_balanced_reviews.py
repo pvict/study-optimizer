@@ -356,3 +356,13 @@ def test_old_adequate_contact_gets_measured_retention_check_not_full_diagnostic(
     assert 10<=t['theme_recommended_questions']<=15
     assert t['dose_kind']=='diagnostic' and not t['strong_recent_transfer']
     assert t['learning_state']!='dominado'
+
+def test_broad_coverage_caps_ordinary_doses_without_claiming_mastery():
+    p=profile(min_block=6,max_topics=8)
+    good=state([block(n=8,correct=8,confident=8)],p=p)
+    bad=state([block(n=8,correct=3,confident=3)],p=p)
+    assert 6<=good['theme_recommended_questions']<=10
+    assert 8<=bad['theme_recommended_questions']<=14
+    assert bad['theme_recommended_questions']>=good['theme_recommended_questions']
+    assert bad['learning_state']!='dominado' and good['learning_state']!='dominado'
+    assert bad['review_interval_days']<=good['review_interval_days']

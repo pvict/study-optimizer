@@ -107,3 +107,24 @@ def test_partial_progress_cannot_silently_replace_a_complete_incidence_dataset(t
         service.preview(partial,'two.html','2026-10-15',include_incidence=True,institutions=['Teste'])
     preview=service.preview(partial,'two.html','2026-10-15')
     assert preview['preserved_topics']==1
+
+def test_detached_planner_body_with_verified_columns():
+    row=html_row(['Pediatria','Tema']).replace('<tr>','<tr><td></td>',1)
+    raw=('<tbody>'+row+'</tbody>').encode()
+    result=parse_planner_html(raw)[0]
+    assert result['path']==['Pediatria','Tema'] and result['institution_incidence_questions']==36
+    assert result['days_since_contact']==5 and result['confident_accuracy_pct']==73.5
+    # Do not silently infer a different layout or a headerless arbitrary table.
+    with pytest.raises(ValueError):parse_planner_html(b'<tbody><tr><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td><td>F</td><td>G</td><td>H</td></tr></tbody>')
+
+def test_partial_incidence_explicit_merge_preserves_prior_rows_with_date(tmp_path,sample_pdf):
+    service,paths=configured(tmp_path,sample_pdf)
+    first=table(*(html_row(path,incidence='10 questões') for path in paths[:2]))
+    service.apply(service.preview(first,'one.html','2026-10-14',include_incidence=True,institutions=['Teste']),first)
+    partial=table(html_row(paths[0],incidence='20 questões'))
+    preview=service.preview(partial,'two.html','2026-10-15',include_incidence=True,institutions=['Teste'],preserve_missing_incidence=True)
+    assert preview['preserved_incidence_count']==1
+    service.apply(preview,partial)
+    prepared=prepare_incidence(service.guide.datasets(),['Teste'],'2026-10-15')[0]
+    assert sorted(r['value'] for r in prepared['rows'])==[10,20]
+    assert next(r for r in prepared['rows'] if r['value']==10)['source_observed_date']=='2026-10-14'

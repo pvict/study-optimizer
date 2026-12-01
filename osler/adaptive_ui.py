@@ -231,6 +231,7 @@ def _settings(service):
             max_topics=st.number_input('Máximo de temas por dia',min_value=1,max_value=10,value=p.max_topics)
             recent=st.number_input('Janela recente em dias',min_value=1,max_value=730,value=p.recent_days)
             minimum=st.number_input('Mínimo de questões por bloco automático',min_value=1,max_value=100,value=p.min_block)
+            explain('Com mínimo de até 8 e pelo menos 6 vagas, a estratégia balanceada prioriza cobertura em blocos curtos. O domínio continua dependente de amostras e contatos espaçados.')
             gap=st.number_input('Máximo de dias entre contatos',min_value=1,max_value=90,value=p.max_contact_gap)
         save=confirm_submit('Salvar planejamento',type='primary',action_key='adaptive_ui_204',details=f'Meta: {count} questões/dia · Novos: {share_percent}% · Prova: {exam:%d/%m/%Y}. O calendário será recalculado.')
     if save:

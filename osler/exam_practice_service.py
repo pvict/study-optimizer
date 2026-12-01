@@ -251,7 +251,7 @@ class ExamPracticeServiceMixin:
         Somente erros informados e pendências reais entram nela. Reservas
         flexíveis cedem prioridade sem perder histórico; a prévia é reversível.
         """
-        from .exam_practice import (CORRECTION_POLICY,MAX_DAILY_CORRECTION,
+        from .exam_practice import (CORRECTION_POLICY,COVERAGE_CORRECTION_POLICY,broad_coverage,MAX_DAILY_CORRECTION,
                                     correction_sources,schedule_corrections,priority_regular_review)
         from .study_agenda import flexible_reservation
         from .study_allocation import topic_is_new
@@ -332,15 +332,21 @@ class ExamPracticeServiceMixin:
             if incidence['contexts']:
                 states=[{**t,'importance':incidence['weights'][t['topic_id']]} for t in states]
                 basis=f'Incidência específica de {institution}; dificuldade observada e recorrência dos erros. Pesos operacionais.'
+        compact=broad_coverage(p)
+        policy=COVERAGE_CORRECTION_POLICY if compact else CORRECTION_POLICY
         errors=[]
         for item in grouped.values():
             counts=item['source_counts']
             known=sum(n for n in counts.values() if n is not None)
             unknown=sum(n is None for n in counts.values())
+            fresh_severe=any(0<=(_date(current)-_date(contexts[k]['exam']['exam']['day'])).days<=14
+                             and contexts[k]['exam']['exam']['correct']/contexts[k]['exam']['exam']['questions']<=.60
+                             for k in counts)
             errors.append({**item,'errors':None if unknown else known,'known_errors':known,'unknown_error_results':unknown,
                            'weight_errors':known+unknown,
+                           **({'fresh_severe':fresh_severe} if compact else {}),
                            'source_exam_keys':list(counts),'source_exam_key':next(iter(counts))})
-        doses=correction_doses(errors,states,p.min_block)
+        doses=correction_doses(errors,states,p.min_block,compact=compact)
         selected=set(grouped)
         # Remover reservas antigas de erros retirados da anotação, desde que
         # não sejam compartilhadas com outra fonte válida.
@@ -382,7 +388,7 @@ class ExamPracticeServiceMixin:
                        [{**r,'remaining':r['questions']} for r in shared]}
         first=min([start]+[r['not_before'] for r in adjusted])
         planned,unassigned=schedule_corrections(adjusted,p,first,questions,self.store.days(),schedule_base,usage)
-        rows=[{**r,'correction':True,'reinforcement_policy':CORRECTION_POLICY,
+        rows=[{**r,'correction':True,'reinforcement_policy':policy,
                'correction_daily_limit':min(questions,MAX_DAILY_CORRECTION)} for r in planned+shared]
         rows.sort(key=lambda r:(r['date'],-r['weight'],r['path']))
         from .mock_feedback import pending_feedback,feedback_id,schedule_feedback
@@ -409,7 +415,7 @@ class ExamPracticeServiceMixin:
                 'start':start,'questions':questions,'daily_limit':min(questions,MAX_DAILY_CORRECTION),
                 'rows':rows,'selected':sorted(selected),'replaced':replaced,'unassigned':unassigned,'token':token,
                 'created_day':current,'overrides':{},'replaces_plan_id':None,'basis':basis,
-                'policy':CORRECTION_POLICY}
+                'policy':policy}
 
     def apply_mock_correction(self,preview):
         self._practice_preview_current(preview)
