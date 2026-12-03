@@ -81,6 +81,9 @@ def _day_summary(day,plan,context,today):
         if e['date']==day.isoformat(): st.caption(e['label']+' · '+e['institution'])
     for e in context.get('correction_days',[]):
         if e['date']==day.isoformat(): st.caption('Correção · '+e['name']+(' · informar temas' if e['needs_details'] else ' · reforço programado'))
+    rplus=context.get('rplus_preview',{}).get(day.isoformat())
+    if rplus:st.caption(f"R+ · {rplus['questions']} questões extras")
+    if day.isoformat() in context.get('rplus_results',{}):st.caption(f"R+ · {context['rplus_results'][day.isoformat()]} questões feitas")
     if plan is None:
         st.caption('Fora do período disponível')
         return
@@ -139,6 +142,11 @@ def render_calendar(service,go_record,go_review=None):
     context['mock_result_days']=service.recorded_mock_days()
     context['exam_dates']=service.exam_dates()
     context['correction_days']=service.exam_learning_agenda()
+    from .rplus import RPlusService
+    rplus=RPlusService(service)
+    context['rplus_preview']={r['date']:r for r in rplus.plan(today_view)}
+    context['rplus_results']={}
+    for r in rplus.results():context['rplus_results'][r['day']]=context['rplus_results'].get(r['day'],0)+r['questions']
     initial=min(max(today,date.fromisoformat(start_date)),today+timedelta(days=547)) if start_date else today
     minimum,maximum=today-timedelta(days=90),today+timedelta(days=547)
     if start_date and date.fromisoformat(start_date)>maximum: st.caption('O início está além do horizonte atual de 18 meses. O calendário ainda não programa blocos nesse período.')
@@ -216,6 +224,8 @@ def render_calendar(service,go_record,go_review=None):
 def _render_selected_day(service,go_record,go_review,today,start_date,selected,plan,current_view):
     strategy=service.store.profile()['profile'].get('review_strategy')
     st.subheader('Blocos de '+ '/'.join(reversed(selected.split('-'))))
+    from .rplus_ui import render_rplus_calendar
+    render_rplus_calendar(service,current_view,selected)
     for correction in service.exam_learning_agenda():
         if correction['date']==selected:
             st.info('Correção de '+correction['name']+'. '+('Informe os temas errados na aba Simulados → Correção para distribuir a prática.' if correction['needs_details'] else 'Os temas de reforço usam parte da meta normal deste dia.'))

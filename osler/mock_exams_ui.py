@@ -148,11 +148,12 @@ def render_mock_exams(service):
         if key.startswith('correction_draft_') and key.endswith('_editor'):
             preserve_editor_draft(key,st.session_state.get('mock_sections')=='Correção')
     from .mock_workflow_ui import render_mock_workflow
-    with st.container(border=True,key='mock-main-workflow'):
-        render_mock_workflow(service,'sim_mock_flow')
+    if active!='Treino R+':
+        with st.container(border=True,key='mock-main-workflow'):
+            render_mock_workflow(service,'sim_mock_flow')
     from .mock_schedule_ui import render_mock_schedule
     from .exam_practice_ui import render_area_practice,render_mock_correction
-    programming,results,practice,correction=st.tabs(['Programação','Resultados','Treinos por área','Correção'],key='mock_sections',on_change='rerun')
+    programming,results,practice,correction,rplus=st.tabs(['Programação','Resultados','Treinos por área','Correção','Treino R+'],key='mock_sections',on_change='rerun')
     if programming.open:
         with programming: render_mock_schedule(service)
     if results.open:
@@ -161,6 +162,9 @@ def render_mock_exams(service):
         with practice: render_area_practice(service)
     if correction.open:
         with correction: render_mock_correction(service)
+    if rplus.open:
+        from .rplus_ui import render_rplus
+        with rplus:render_rplus(service)
     if st.session_state.get('mock_error_prompt') and not st.session_state.get('_action_pending'):
         from .mock_result_followup_ui import render_error_prompt
         render_error_prompt(service)

@@ -341,6 +341,8 @@ def render_today(service,go_record,go_review,go_edit=None):
     render_mentor_home(view,mock_results)
     _render_original_feedback(service,view,mock_results)
     render_cards_summary(service.repository,view)
+    from .rplus_ui import render_rplus_today
+    render_rplus_today(service,view)
     if scheduled:
         _render_full_mocks_today(service,expanded=mock_open)
     from .new_floor_ui import render_new_floor_notice
