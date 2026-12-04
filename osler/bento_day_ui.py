@@ -99,6 +99,8 @@ def _block(service,view,item,day,go_record,go_review,hero=False):
             if st.session_state.get('show_explanations',False):
                 text+='<p class="o-reason">'+escape('Reforço escolhido nas prioridades para as provas' if home_priority else item['reason'])+'</p>'
         st.html(text)
+        from .daily_optional_ui import render_optional_balance
+        render_optional_balance(item)
         if item.get('is_new_for_day'):
             st.html(chip('Tema novo'))
         elif item.get('theme_continuation'):
@@ -373,7 +375,10 @@ def render_today(service,go_record,go_review,go_edit=None):
                 if plan.get('excess_done_questions'):st.write(f"{plan['excess_done_questions']} questões além dos blocos previstos. Elas contam na meta e no desempenho.")
                 items=plan['items'][1:] if state=='study' else plan['items']
                 for item in items:_block(service,view,item,day,go_record,go_review)
-                if not items:st.caption('O próximo bloco está destacado acima.' if state=='study' else 'Nenhum outro bloco para hoje.')
+                if not items:st.caption('O próximo bloco está destacado acima.' if state=='study' else
+                    'Nenhum bloco obrigatório restante.' if plan.get('optional_items') else 'Nenhum outro bloco para hoje.')
+                from .daily_optional_ui import render_optional_blocks
+                render_optional_blocks(view,go_record,go_review)
                 freed=sum(r['skipped_questions'] for r in plan.get('planner_completions',[]))
                 if plan['kind']!='descanso' and view['states'] and plan['questions']<max(0,plan['target_questions']-plan['done_questions']-freed):
                     if plan.get('daily_anchor_id'):

@@ -418,8 +418,12 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen))
         if completion:
             plan.update(excess_done_questions=completion['excess'],allocation_credits=completion['credits'])
+        plan.update(optional_items=[],optional_questions=0)
         if frozen:
             plan['daily_anchor_id']=frozen['id']
+            if override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved','external_day'} and not plan.get('not_started'):
+                from .daily_optional import add_optional_balance
+                add_optional_balance(plan,reservations,disjoint,swaps,unavailable_returns)
             if diagnose_new_floor:
                 plan['capacity']['new_floor'].update(options=[],reason='daily_frozen')
         warnings=list(incidence['warnings'])+sources.get('planner_warnings',[])
@@ -513,6 +517,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             raise ValueError('O plano mudou. Atualize a agenda antes de continuar.')
         start_date=view['profile'].get('start_date')
         saved=[r for r in self.agenda.daily_plans() if view['agenda']['overrides'].get(r['plan']['date'],{}).get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}]
+        from .daily_optional import reconcile_past_capacity
+        saved=reconcile_past_capacity(saved,view['sessions'],self.store.days(),view['agenda'],view['states']+view['planning_states'],as_of)
         backlog=collect_backlog(view['planning_states'],view['sessions'],saved,as_of,start_date=start_date,completions=view['agenda'].get('planner_completions',[]))
         by_id={t['topic_id']:t for t in view['planning_states']}
         known={r['topic_id'] for r in backlog}

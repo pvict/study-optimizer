@@ -50,6 +50,17 @@ def _detach_review():
     st.session_state['study_mode']='mistas'
 
 
+def _updated_day_capture(service,view=None):
+    """Atualize só uma proposta já mostrada, sem criar um plano novo na tela de registro."""
+    view=view or service.overview(today_local().isoformat())
+    if view['plan'].get('daily_anchor_id'):
+        # O resultado foi guardado antes da captura. Uma corrida de outra
+        # tela não pode transformar um salvamento bem-sucedido em erro.
+        try:service.agenda.remember(view)
+        except ValueError:pass
+    return view
+
+
 def render_registration(service,go_record,go_review,back_to_plan,edit_entry):
     if 'study_mode' not in st.session_state:
         previous=[r for r in service.store.active(today_local().isoformat()) if r['entry']['kind']=='bloco']
@@ -59,7 +70,7 @@ def render_registration(service,go_record,go_review,back_to_plan,edit_entry):
     if saved:
         st.subheader('Registro concluído')
         st.write(saved['topic'])
-        question_view=service.overview(today_local().isoformat())
+        question_view=_updated_day_capture(service)
         plan=question_view['plan']
         summary=f"Salvo. Hoje: {plan['done_questions']} de {plan['target_questions']}." if plan['target_questions'] else f"Salvo. Hoje: {plan['done_questions']} questões · sem meta de blocos."
         st.html('<div class="o-record-saved"><strong>'+summary+'</strong></div>')
@@ -67,6 +78,8 @@ def render_registration(service,go_record,go_review,back_to_plan,edit_entry):
         if plan['items']:
             action=first_block_action(plan['items'][0],question_view['date'],question_view['profile']['review_strategy'])
             st.button('Próximo bloco',key='study_next_block',type='primary',on_click=_next,args=(action,go_record,go_review),width='stretch')
+        elif plan.get('optional_items'):
+            st.caption('Não há outros blocos obrigatórios. Os temas opcionais continuam disponíveis no plano de hoje.')
         else:st.caption('Sem outros blocos hoje.')
         st.button('Voltar ao plano',key='study_back_to_plan',type='secondary' if plan['items'] else 'primary',on_click=back_to_plan,width='stretch')
         render_result_feedback(question_view,saved.get('session_id'))
@@ -198,6 +211,7 @@ def render_registration(service,go_record,go_review,back_to_plan,edit_entry):
         if confirm_button('Importar resultados',disabled=not upload and not pasted.strip(),action_key='study_registration_ui_154'):
             text=upload.getvalue().decode('utf-8-sig') if upload else pasted
             count=notify_success(service.import_text(text),'Importação processada.')
+            _updated_day_capture(service)
             st.session_state['adaptive_notice']=f'{count} lançamentos processados. Reenvios idênticos foram reconhecidos.'
             st.rerun()
     with st.expander('Corrigir ou desconsiderar um lançamento'):
@@ -210,5 +224,6 @@ def render_registration(service,go_record,go_review,back_to_plan,edit_entry):
             st.button('Editar este lançamento',on_click=edit_entry,args=(event,))
             if confirm_button('Desconsiderar este lançamento',action_key='study_registration_ui_167'):
                 notify_success(service.store.void(chosen,event['version']),'Alterações salvas.')
+                _updated_day_capture(service)
                 st.session_state['adaptive_notice']='Lançamento desconsiderado. O histórico foi preservado.'
                 st.rerun()

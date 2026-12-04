@@ -113,7 +113,8 @@ class StudyAgenda:
             latest_ids={r['plan']['date']:r['id'] for r in captures}
             return [{'id':latest_ids[day],'plan':plan} for day,plan in
                     completed_daily_plans([{'data':r} for r in captures],done).items()]
-        return [{'id':r['id'],'plan':r['plan']} for r in captures]
+        return [{k:r[k] for k in ('id','plan','base_questions','event_cutoff','day_policy',
+                                  'ordinary_target_questions','manual_extra_questions') if k in r} for r in captures]
 
     def remember(self,view):
         if view['plan'].get('not_started'): return None
@@ -135,7 +136,9 @@ class StudyAgenda:
         from .daily_excess import day_policy
         if view.get('day',{}).get('settings'):
             payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{}),view.get('agenda',{}).get('quantity_recovery')),
-                base_questions=view['plan']['base_questions'])
+                base_questions=view['plan']['base_questions'],
+                ordinary_target_questions=view['plan'].get('ordinary_target_questions',view['plan']['target_questions']),
+                manual_extra_questions=view['plan'].get('manual_extra_questions',0))
         if view['plan'].get('daily_anchor_id'):
             payload['daily_anchor_id']=view['plan']['daily_anchor_id']
         payload.update(event_cutoff=max((s['id'] for s in view['sessions']),default=0),
@@ -144,7 +147,7 @@ class StudyAgenda:
             agenda_revision=sorted(r['id'] for r in view.get('agenda',{}).get('active',[])),
             profile_id=view.get('profile_id',0),day_revision=view.get('day',{}).get('revision',0))
         previous=next((r for r in reversed(self.records()) if r.get('kind')=='daily_schedule' and r['plan']['date']==view['date']),None)
-        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions']) and (
+        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions']) and (
                 previous.get('daily_anchor_id',previous['id'])==payload.get('daily_anchor_id',previous['id'])): return previous['id']
         payload['previous_daily_id']=previous['id'] if previous else 0
         return self.store.save_plan(payload,expected_planning_token=view.get('planning_token'))

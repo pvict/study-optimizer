@@ -96,6 +96,8 @@ def render_home_priorities(service,view,results,go_record):
             elif status=='planejado':
                 st.caption('Já nos blocos de hoje'+(' (tema agrupado).' if normalize_path(path)!=normalize_path(offer['existing']) else '.'))
                 _planned_action(view,row,go_record)
+            elif status=='opcional':
+                st.caption('Já nos blocos opcionais do plano de hoje.')
             elif status=='reservado':
                 st.caption('Já tem reserva para '+ '/'.join(reversed(offer['date'].split('-')))+'.')
                 st.button('Ver agenda',key='home_priority_calendar_'+key,on_click=go_view,args=('Plano de questões','Calendário'))

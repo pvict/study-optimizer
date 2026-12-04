@@ -72,7 +72,15 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         if not match:
             credited_by_path[key]=credited_by_path.get(key,0)+s['entry']['questions']; continue
         proposal,item=match
-        allowance=max(0,planned_total(proposal,item)-credited_by_path.get(key,0))
+        limit=planned_total(proposal,item)
+        # A dose migrada para os opcionais continua sendo parte da proposta
+        # original. Não rotular como excesso apenas porque a meta reservada
+        # para aquele tema foi reduzida durante o dia.
+        reference=next((p for p in proposals if p['id']==proposal.get('daily_anchor_id')),None)
+        if reference:
+            original=next((i for i in reference['plan']['items'] if _key(i['path'])==key),None)
+            if original:limit=max(limit,planned_total(reference,original))
+        allowance=max(0,limit-credited_by_path.get(key,0))
         credits[s['session_id']]=min(s['entry']['questions'],allowance)
         credited_by_path[key]=credited_by_path.get(key,0)+credits[s['session_id']]
     excess=sum(s['entry']['questions']-credits.get(s['session_id'],s['entry']['questions']) for s in current)

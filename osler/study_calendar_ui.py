@@ -289,6 +289,8 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
             elif (item.get('planner_supply') or {}).get('external_only'): left.caption('Complemento no banco completo')
             elif item.get('rescheduled'): left.caption('Recuperação · vencimento original '+item['original_due'])
             with left:
+                from .daily_optional_ui import render_optional_balance
+                render_optional_balance(item)
                 render_planner_supply(item)
                 render_bank_scope(item,current_view['profile']['min_block'])
             if selected==today.isoformat():
@@ -306,7 +308,9 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
     if selected==today.isoformat():
         from .planner_completion_ui import render_completions
         render_completions(service,current_view)
-    if not plan['items']:
+        from .daily_optional_ui import render_optional_blocks
+        render_optional_blocks(current_view,go_record,go_review,prefix='calendar')
+    if not plan['items'] and not plan.get('optional_items'):
         st.info('Descanso programado.' if plan['kind']=='descanso' else 'Os blocos deste dia serão recalculados após os próximos resultados. A ausência de uma previsão não significa que o dia esteja livre.' if plan.get('forecast_mode')=='next_contact' and selected>today.isoformat() else 'Dia sem blocos previstos. Pode ser descanso ou intervalo entre revisões.')
     with st.expander('Programar quantidade ou descanso deste dia'):
         from .day_goal_ui import render_day_goal

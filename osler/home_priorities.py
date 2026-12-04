@@ -112,6 +112,8 @@ def block_offer(view,row):
     def stop(status,**context):return {'status':status,'questions':0,**context}
     for item in plan['items']:
         if _overlap(path,item['path']):return stop('planejado',existing=item['path'])
+    for item in plan.get('optional_items',[]):
+        if _overlap(path,item['path']):return stop('opcional',existing=item['path'])
     for s in view.get('sessions',[]):
         e=s['entry']
         if e['day']==day and e['kind']=='bloco' and _overlap(path,e['path']):return stop('feito')

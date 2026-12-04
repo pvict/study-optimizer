@@ -95,7 +95,7 @@ class DailySwapServiceMixin:
         original=next((t for t in view['plan']['items'] if t['topic_id']==topic_id),None)
         if original is None: raise ValueError('Esse bloco não está mais no plano. Atualize a página.')
         if original.get('manual_pending'): raise ValueError('Retire as questões livres antes de trocar este bloco.')
-        excluded={t['topic_id'] for t in view['plan']['items']}
+        excluded={t['topic_id'] for t in view['plan']['items']+view['plan'].get('optional_items',[])}
         done={tuple(normalize_path(s['entry']['path'])) for s in view['sessions'] if s['entry']['day']==day and s['entry']['kind']=='bloco'}
         excluded.update(t['topic_id'] for t in view['planning_states'] if tuple(normalize_path(t['path'])) in done)
         excluded.update(r['topic_id'] for r in view['agenda']['rows'])
