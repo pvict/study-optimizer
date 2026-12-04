@@ -1,5 +1,6 @@
 """Consultas de eventos sem inicializar stores ou executar migrações."""
 import json
+from .models import normalize_path
 
 
 def read_events(repo,table):
@@ -17,6 +18,34 @@ def latest_active(rows,key):
     latest={}
     for r in rows: latest[r[key]]=r
     return [r for r in latest.values() if r.get('action','save')=='save']
+
+
+def completed_daily_plans(plans,done):
+    """Keep genuinely completed blocks visible after a frozen list is emptied.
+
+    Latest pending items remain authoritative. Only blocks with enough real
+    attempts are restored from earlier captures; displaced/waived tasks do
+    not become new obligations, and historical legacy days are unchanged.
+    """
+    grouped={}
+    for row in plans:
+        data=row['data']
+        if data.get('kind')=='daily_schedule':
+            grouped.setdefault(data['plan']['date'],[]).append(data)
+    result={}
+    for day,captures in grouped.items():
+        latest=captures[-1]
+        plan=latest['plan']
+        if 'day_policy' not in latest and 'daily_anchor_id' not in latest:
+            result[day]=plan;continue
+        items={tuple(normalize_path(i['path'])):i for i in plan['items']}
+        for capture in reversed(captures[:-1]):
+            for item in capture['plan']['items']:
+                path=tuple(normalize_path(item['path']))
+                if path not in items and item['questions']<=done.get((day,path),0):
+                    items[path]=item
+        result[day]={**plan,'items':list(items.values())}
+    return result
 
 
 def waived_days(plans,as_of):

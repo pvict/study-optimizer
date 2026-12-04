@@ -84,7 +84,7 @@ class ErrorCardsService:
         snapshot=expanded_snapshot([r for r in events if r['kind']!='error_cards.snapshot' or r['observed_day']<=day])
         return events,snapshot,creation_queue(snapshot,study,day),token
 
-    def _append(self,payload,token,validate=None):
+    def _append(self,payload,token,validate=None,*,expected_planning_token=None):
         encoded=_encoded(payload); digest=hashlib.sha256(encoded.encode()).hexdigest()
         with self.repo._connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -92,6 +92,9 @@ class ErrorCardsService:
             if duplicate:return duplicate['id']
             events=self._events(db)
             if self._token(db)!=token:raise ValueError('Os cards ou os blocos de questões foram atualizados em outra tela. Atualize a página antes de salvar.')
+            if expected_planning_token is not None:
+                from .study_agenda import planning_token
+                if planning_token(db)!=expected_planning_token:raise ValueError('O plano mudou. Atualize a página antes de guardar os cards do dia.')
             if validate:validate(events)
             return db.execute('INSERT INTO study_plan_runs(payload,digest,created_at) VALUES(?,?,?)',(encoded,digest,utc_now())).lastrowid
 
@@ -278,16 +281,52 @@ class ErrorCardsService:
         ranked=plan_error_cards(queue['topics'],progress,question_view.get('states',[]),day,max(0,budget-done),
             related,queue['queue_start'],reference_budget=budget,completed_today=done,
             max_total=max(0,budget-done) if day in settings['days'] else None) if active else []
-        if reserved is not None:
-            chosen={t['topic_id']:t['count'] for t in reserved['decks']}
+        from .daily_cards import daily_cards_plan
+        recovery_id=recovery['config'].get('id') if reserved is not None else None
+        pinned=daily_cards_plan(events,day,queue['snapshot_id'],settings.get('id',0),recovery_id,progress)
+        if reserved is not None or pinned is not None:
+            chosen={t['topic_id']:t['count'] for t in reserved['decks']} if reserved is not None else (pinned if budget else {})
             for item in ranked:
                 item['planned']=min(item['remaining'],chosen.get(item['topic_id'],0))
                 item['blocks']=[item['planned']] if item['planned'] else []
         remaining=sum(max(0,n-progress[key]['covered']) for key,n in counts.items())
+        items=[t for t in ranked if t['planned']]
+        if pinned is not None:
+            original_order={topic_id:index for index,topic_id in enumerate(pinned)}
+            items.sort(key=lambda t:original_order.get(t['topic_id'],len(original_order)))
         return {**queue,'snapshot':snapshot,'settings':settings,'budget':budget,'budget_reason':reason,'done_today':done,'covered':covered,
                 'remaining':remaining,'unreconciled_covered':unreconciled,
-                'items':[t for t in ranked if t['planned']],'ranked':ranked,'progress':dict(progress),'history':history,
-                'active':active,'token':token,'routine':routine,'question_view':question_view,'recovery_deck_dates':recovery_deck_dates}
+                'items':items,'ranked':ranked,'progress':dict(progress),'history':history,
+                'active':active,'token':token,'routine':routine,'question_view':question_view,'recovery_deck_dates':recovery_deck_dates,
+                'day':day,'daily_pinned':pinned is not None,'daily_recovery_id':recovery_id}
+
+    def remember_question_day(self,question_view,expected_planning_token):
+        """Fast path: don't rank all decks again on every question rerun."""
+        day=question_view['date']
+        events=self._events()
+        snapshot=next((e for e in reversed(events) if e['kind']=='error_cards.snapshot' and e['observed_day']<=day),{})
+        settings=next((e for e in reversed(events) if e['kind']=='error_cards.settings'),{})
+        recovery=question_view.get('agenda',{}).get('quantity_recovery') or {}
+        config=recovery.get('config',{})
+        recovery_id=config.get('id') if config.get('snapshot_id')==snapshot.get('id',0) else None
+        from .daily_cards import daily_cards_plan
+        if daily_cards_plan(events,day,snapshot.get('id',0),settings.get('id',0),recovery_id,{}) is not None:
+            return None
+        return self.remember_day(self.overview(day,question_view=question_view),expected_planning_token=expected_planning_token)
+
+    def remember_day(self,view,*,expected_planning_token=None):
+        if view['day']!=today_local().isoformat() or view['daily_pinned']:
+            return None
+        if not view['active'] and not view.get('question_view',{}).get('states'):return None
+        qp=view.get('question_view',{}).get('plan',{})
+        if qp.get('not_started') or qp.get('kind')=='descanso' and not view['budget']:return None
+        payload={'kind':'error_cards.daily_plan','day':view['day'],'snapshot_id':view['snapshot_id'],
+                 'settings_id':view['settings'].get('id',0),'recovery_id':view['daily_recovery_id'],
+                 'items':[{'topic_id':i['topic_id'],'planned':i['planned'],
+                           'covered':view['progress'].get(i['topic_id'],{}).get('covered',0)} for i in view['items']]}
+        if expected_planning_token is None:
+            expected_planning_token=view.get('question_view',{}).get('planning_token')
+        return self._append(payload,view['token'],expected_planning_token=expected_planning_token)
 
     def forecast(self,view,horizon=120):
         if not view['active']:return {'days':[],'completion':None,'remaining':view['remaining']}
@@ -309,7 +348,7 @@ class ErrorCardsService:
             if current==today_local():capacity=max(0,capacity-view['done_today'])
             question_ids=[i['topic_id'] for i in view['question_view'].get('plan',{}).get('items',[])] if current==today_local() else []
             ranked=plan_error_cards(view['topics'],progress,view['question_view'].get('states',[]),day,capacity,question_ids=question_ids,snapshot_day=view['queue_start'],reference_budget=reference,completed_today=view['done_today'] if current==today_local() else 0,max_total=capacity if day in view['settings']['days'] else None)
-            items=[t for t in ranked if t['planned']]
+            items=view['items'] if current==today_local() and view.get('daily_pinned') else [t for t in ranked if t['planned']]
             for t in items:
                 p=progress.setdefault(t['topic_id'],{'covered':0,'last_day':None});p['covered']+=t['planned'];p['last_day']=day
             remaining=sum(max(0,t['count']-progress.get(t['topic_id'],{}).get('covered',0)) for t in view['topics'])

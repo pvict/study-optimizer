@@ -8,6 +8,9 @@ def render_new_floor_notice(service,view):
     with st.expander(f"Faltam {info['missing']} questões para o mínimo em temas novos",key='new_floor_details',on_change='rerun') as details:
         if not details.open:return
         st.write(f"Mínimo de hoje: **{info['required']}** · Já feitas: **{info['done']}** · No plano: **{info['planned']}** · Faltam incluir: **{info['missing']}**.")
+        if view['plan'].get('daily_anchor_id'):
+            st.caption('A lista de hoje permanece estável. Se quiser incluir mais temas novos, use Adicionar tema ao dia.')
+            return
         st.caption('Contagem dos blocos em temas novos do app. As questões em temas já estudados seguem na parte de revisões.')
         with st.spinner('Calculando ajustes dentro da mesma carga…'):
             diagnostic=service.overview(view['date'],diagnose_new_floor=True)

@@ -370,13 +370,16 @@ def render_today(service,go_record,go_review,go_edit=None):
                 with completed:render_day_activity(view,go_edit)
             if remaining.open:
               with remaining:
-                if plan.get('excess_done_questions'):st.write(f"{plan['excess_done_questions']} questões além dos blocos previstos. Elas contam no seu total e no desempenho, sem substituir os outros temas de hoje.")
+                if plan.get('excess_done_questions'):st.write(f"{plan['excess_done_questions']} questões além dos blocos previstos. Elas contam na meta e no desempenho.")
                 items=plan['items'][1:] if state=='study' else plan['items']
                 for item in items:_block(service,view,item,day,go_record,go_review)
                 if not items:st.caption('O próximo bloco está destacado acima.' if state=='study' else 'Nenhum outro bloco para hoje.')
                 freed=sum(r['skipped_questions'] for r in plan.get('planner_completions',[]))
                 if plan['kind']!='descanso' and view['states'] and plan['questions']<max(0,plan['target_questions']-plan['done_questions']-freed):
-                    st.info('Parte da meta não pôde ser distribuída com os temas e limites atuais. Adicione outro tema ao dia ou ajuste o número de temas em Ajustes.')
+                    if plan.get('daily_anchor_id'):
+                        st.caption('O plano do dia não recebe novos blocos automaticamente. Se quiser usar a carga livre, adicione um tema.')
+                    else:
+                        st.info('Parte da meta não pôde ser distribuída com os temas e limites atuais. Adicione outro tema ao dia ou ajuste o número de temas em Ajustes.')
             from .planner_completion_ui import render_completions
             render_completions(service,view)
         with st.container(key='bento-tools'):
@@ -413,7 +416,7 @@ def render_today(service,go_record,go_review,go_edit=None):
             for item in due[:4]:
                 st.markdown('**'+item['path'][-1]+f" · {item['questions']} pendentes**")
                 st.button('Revisar este lote',key='queue_'+item['session_id'],on_click=go_review,args=(item,),width='stretch')
-        for key,label in [('extra_questions','Questões extras adicionadas'),('overrun_questions','Questões acima da meta anterior preservadas'),('excess_done_questions','Questões além dos blocos previstos, sem substituir outros temas')]:
+        for key,label in [('extra_questions','Questões extras adicionadas'),('overrun_questions','Questões acima da meta anterior preservadas'),('excess_done_questions','Questões além dos blocos previstos')]:
             if plan.get(key):st.caption(f'{label}: {plan[key]}')
         capacity=plan.get('capacity',{})
         if capacity.get('mode')=='adaptive' and capacity['effective_share']<capacity['reference_share']:st.caption('Hoje, mais espaço para revisões. Sua divisão de referência continua salva; o ajuste é recalculado a cada dia.')

@@ -6,7 +6,7 @@ from .models import normalize_path
 from .planning import _date
 from .planner_service import today_local
 from .storage import utc_now
-from .study_read_model import read_events,latest_active,waived_days
+from .study_read_model import read_events,latest_active,waived_days,completed_daily_plans
 
 
 def validate_weekly(week_key,payload):
@@ -73,7 +73,7 @@ def weekly_summary(service,as_of):
             for area in mock.get('areas',[]):
                 v=values[(area['area'],'simulado',context)]; v[0]+=area['questions']; v[1]+=area['correct']
         for key,(n,s) in values.items(): series[key][name]={'questions':n,'correct':s,'accuracy':s/n if n else None}
-        saved={r['data']['plan']['date']:r['data']['plan'] for r in plans if r['data'].get('kind')=='daily_schedule'}
+        saved=completed_daily_plans(plans,done)
         expected=[(d,i) for d,p in saved.items() if first<=d<=last and d not in waived for i in p['items']]
         done_count=sum(done[(d,tuple(normalize_path(i['path'])))]>=i['questions'] for d,i in expected)
         stats[name]={'start':first,'end':last,'adhesion':{'planned_blocks':len(expected),'done_blocks':done_count,'rate':done_count/len(expected) if expected else None},

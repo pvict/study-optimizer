@@ -395,18 +395,33 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             extras=[]; swaps=[]
         elif override.get('mode') in {'final_rest','mock_day','mock_reserved','external_day'}: extras=[]; swaps=[]
         completion=None
+        frozen=None
         from .exam_practice import practice_context,decorate_practice_plan
         allocation_sessions=practice_context(agenda,as_of,sessions)['ordinary_sessions'] if override.get('area_reserved') else sessions
         if question_target is not None and as_of==today_local().isoformat() and kind!='descanso' and override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}:
-            from .daily_excess import daily_completion_context
-            completion=daily_completion_context(self.repository,as_of,allocation_sessions,record['id'],day['revision'],sorted(r['id'] for r in agenda.get('active',[])))
-            if _profile_override is None and _agenda_override is None:
-                unavailable={r['topic_id'] for r in reservations}|{e['topic_id'] for e in extras}|{r['topic_id'] for r in swaps}
-                unavailable.update(key for r in swaps for key in r['excluded_ids'])
-                reservations=[*reservations,*[{**i,'date':as_of,'original_due':as_of,'daily_proposal':True} for i in completion['preserve'] if i['topic_id'] not in unavailable]]
+            from .daily_excess import daily_completion_context,day_policy
+            from .study_allocation import extra_credits
+            policy=day_policy(day['settings'],override,agenda.get('quantity_recovery'))
+            explicit_credits={}
+            extra_credits(extras,allocation_sessions,as_of,swaps,all_by_session=explicit_credits)
+            completion=daily_completion_context(self.repository,as_of,allocation_sessions,record['id'],day['revision'],sorted(r['id'] for r in agenda.get('active',[])),policy,explicit_credits)
+            if _profile_override is None and _agenda_override is None and questions is None and minutes is None:
+                frozen=completion.get('anchor')
+                if frozen:
+                    question_target=min(question_target,frozen['base_questions'])
+                    by_reservation={r['topic_id']:r for r in reservations if r['date']<=as_of}
+                    reservations=[{**by_reservation.get(i['topic_id'],{}),**i,'date':as_of,
+                        'original_due':by_reservation.get(i['topic_id'],{}).get('original_due',as_of),
+                        'daily_proposal':True} for i in frozen['rows']]
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
-        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,allocation_credits=completion['credits'] if completion else None,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0))
+        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen))
+        if completion:
+            plan.update(excess_done_questions=completion['excess'],allocation_credits=completion['credits'])
+        if frozen:
+            plan['daily_anchor_id']=frozen['id']
+            if diagnose_new_floor:
+                plan['capacity']['new_floor'].update(options=[],reason='daily_frozen')
         warnings=list(incidence['warnings'])+sources.get('planner_warnings',[])
         if len(extras)!=len(day_settings.extra_topics) and 'recovery_limit' not in override: warnings.append('Uma revisão adicional antiga é ampla ou não existe no catálogo atual. Sua configuração foi preservada; escolha um tema específico para agendar.')
         if any(t['last_contact'] is None and t['answered_pdf'] for t in states): warnings.append('PDF não registra a última data de estudo. Esses temas entram como diagnóstico, sem atraso inventado.')
@@ -475,7 +490,11 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
 
     def remember_day(self,view):
         if view['date']!=today_local().isoformat(): raise ValueError('Somente o plano de hoje pode ser guardado como proposta diária.')
-        return self.agenda.remember(view)
+        saved=self.agenda.remember(view)
+        from .error_cards_service import ErrorCardsService
+        cards=ErrorCardsService(self.repository)
+        cards.remember_question_day(view,self.agenda.token())
+        return saved
 
     def skip_planner_complement(self,day,topic_id,expected_token):
         from .planner_completion import skip_complement

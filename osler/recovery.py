@@ -22,12 +22,22 @@ def project_questions(remaining,daily,start,end,settings,overrides):
     return rows
 
 
-def project_decks(topics,covered,start,end,settings,overrides,target=50,ceiling=70,done_today=0):
+def project_decks(topics,covered,start,end,settings,overrides,target=50,ceiling=70,done_today=0,today_pinned=None):
     pending=[{**t,'count':max(0,t['count']-covered.get(t['topic_id'],0))} for t in topics]
     pending=[t for t in pending if t['count']];rows=[];current=date.fromisoformat(start)
     while pending and current<=date.fromisoformat(end):
         day=current.isoformat()
-        if available(day,settings,overrides) and not (day==start and done_today>=target):
+        if available(day,settings,overrides) and day==start and today_pinned is not None:
+            chosen=[{**t,'count':min(t['count'],today_pinned.get(t['topic_id'],0))}
+                    for t in pending if today_pinned.get(t['topic_id'],0)>0]
+            order={topic_id:index for index,topic_id in enumerate(today_pinned)}
+            chosen.sort(key=lambda t:order[t['topic_id']])
+            if chosen:
+                rows.append({'date':day,'cards':sum(t['count'] for t in chosen),'decks':chosen})
+                used={t['topic_id']:t['count'] for t in chosen}
+                pending=[{**t,'count':t['count']-used.get(t['topic_id'],0)} for t in pending
+                         if t['count']>used.get(t['topic_id'],0)]
+        elif available(day,settings,overrides) and not (day==start and done_today>=target):
             daily_target=max(0,target-done_today) if day==start else target
             daily_ceiling=max(0,ceiling-done_today) if day==start else ceiling
             big=[t for t in pending if t['count']>ceiling]
@@ -187,7 +197,10 @@ class RecoveryService:
         topics=config['topics']
         if topics:
             topics,related=self._rank_decks(topics,progress,anchor,queue_start,sessions,reservations,card_context)
-        decks=project_decks(topics,covered,anchor,end,settings,overrides,config['card_target'],config['card_ceiling'],cards_done)
+        from .daily_cards import daily_cards_plan
+        card_settings=next((e for e in reversed(card_events) if e['kind']=='error_cards.settings'),{})
+        pinned=daily_cards_plan(card_events,anchor,config['snapshot_id'],card_settings.get('id',0),config.get('id'),progress)
+        decks=project_decks(topics,covered,anchor,end,settings,overrides,config['card_target'],config['card_ceiling'],cards_done,pinned)
         # Capacidade externa depende também de treinos e dos dias de deck grande.
         large={r['date'] for r in decks if r['cards']>config['card_ceiling']}|large_studied
         ordinary=sum(r['entry']['questions'] for r in sessions

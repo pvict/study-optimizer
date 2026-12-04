@@ -170,7 +170,7 @@ def render_calendar(service,go_record,go_review=None):
     end=min(today+timedelta(days=547),reference.replace(day=calendar.monthrange(reference.year,reference.month)[1])+timedelta(days=7))
     plans=service.calendar(max(1,(end-today).days+1),view=context['view'])
     by_date={p['date']:p for p in plans}
-    by_date.update(past_calendar(context['view']['planning_states'],context['view']['sessions'],service.agenda.daily_plans(),(today-timedelta(days=96)).isoformat(),today.isoformat(),context['backlog']))
+    by_date.update(past_calendar(context['view']['planning_states'],context['view']['sessions'],service.agenda.daily_plans(historical_sessions=context['view']['sessions']),(today-timedelta(days=96)).isoformat(),today.isoformat(),context['backlog']))
     from .exam_practice import decorate_practice_plan
     for key,plan in by_date.items():
         if plan.get('historical'): decorate_practice_plan(plan,context['view']['agenda'],key,context['view']['sessions'])

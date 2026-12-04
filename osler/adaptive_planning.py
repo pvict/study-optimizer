@@ -375,7 +375,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     return sorted(states,key=lambda t:review_order(t,as_of))
 
 
-def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0):
+def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0,freeze_daily=False):
     profile.validate()
     not_started=bool(profile.start_date and as_of<profile.start_date)
     if not_started: kind='descanso'; extra_topics=None; reservations=None
@@ -391,7 +391,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     from .study_allocation import explicit_recovery,fits_recovery_bank,has_small_bank,recovery_uses_total_capacity
     state_by_id={t['topic_id']:t for t in states}
     reservations=[r for r in reservations or [] if r['topic_id'] in state_by_id and
-                  fits_recovery_bank(state_by_id[r['topic_id']],r,profile.min_block)]
+                  (freeze_daily or fits_recovery_bank(state_by_id[r['topic_id']],r,profile.min_block))]
     automatic={r['topic_id']:r for r in reservations or [] if flexible_reservation(r) and r['date']<=as_of and r['remaining']>0}
     def recovery_context(t):
         row=automatic.get(t['topic_id'])
@@ -494,7 +494,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     urgent_regular_ids={t['topic_id'] for t in states if priority_regular_review(t,as_of,correction_ids|excluded|swapped_ids)}
     due_corrections=any(short_correction(r) and r['date']<=as_of for r in reservations)
     regular_reserve,regular_slots=correction_regular_reserve(profile,day_reference,protected_new,protected_slots) if urgent_regular_ids and due_corrections else (0,0)
-    for row in sorted(reservations or [],key=lambda r:(short_correction(r),r['date'],-r.get('weight',0))):
+    for row in sorted(reservations or [],key=lambda r:(r.get('frozen_order',0),short_correction(r),r['date'],-r.get('weight',0))):
         if flexible_reservation(row):continue
         t=by_id.get(row['topic_id'])
         if not t or t['topic_id'] in excluded|swapped_ids or row['date']>as_of or len(recovered)+len(base_pins)>=profile.max_topics: continue
@@ -502,7 +502,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         group='new' if topic_is_new(t) and not short else 'reviews'
         remaining_budget=max(0,budget-sum(r['questions'] for r in recovered))
         group_budget=remaining_budget if recovery_uses_total_capacity(row,profile,group) else group_targets[group]
-        if short:
+        if short and not freeze_daily:
             done_new=round(day_reference*profile.new_share)-group_targets['new']
             keep=max(0,protected_new-done_new)
             regular_done=any(r['topic_id'] in urgent_regular_ids for r in recovered+base_pins)
@@ -519,13 +519,13 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
             if short:correction_volume+=q
             group_targets[group]=max(0,group_targets[group]-q)
             recovered.append({**t,**({'is_new_for_day':False} if short else {}),'questions':q,'new_questions':min(q,t['available_new']),'repeat_questions':max(0,q-t['available_new']),
-                              'added_by_user':False,'rescheduled':not row.get('daily_proposal',False),'daily_proposal_preserved':bool(row.get('daily_proposal')),'reschedule_date':row['date'],'original_due':row['original_due'],
+                              'added_by_user':False,'rescheduled':not row.get('daily_proposal',False) or bool(row.get('plan_id')),'daily_proposal_preserved':bool(row.get('daily_proposal')),'reschedule_date':row['date'],'original_due':row['original_due'],
                               'swap_return':row.get('swap_return'),
                               'return_unavailable':bool(row.get('return_unavailable')),
                               'correction':bool(row.get('correction')),'source_exam_key':row.get('source_exam_key'),
                               'source_exam_keys':row.get('source_exam_keys',[]),'reinforcement_policy':row.get('reinforcement_policy'),
                               'shared_reservation':bool(row.get('shared_reservation')),
-                              'reason':'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje; as questões excedentes não o substituem' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
+                              'reason':'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
     budget-=sum(r['questions'] for r in recovered)
     recovery_ids={r['topic_id'] for r in recovered}
     extra_counts={t['topic_id']:t['questions'] for t in extras}
@@ -536,7 +536,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         allocated_questions[item['topic_id']]=allocated_questions.get(item['topic_id'],0)+item['questions']
     automatic_capacity_states=[recovery_context(t) for t in (capacity_states if capacity_states is not None else states)
                      if not has_small_bank(t,profile.min_block) and t['topic_id'] not in short_recoveries]
-    candidates,allocation_profile,capacity=capacity_policy(automatic_capacity_states,profile,as_of,budget,question_target if question_target is not None else target,capacity_limits,
+    candidates,allocation_profile,capacity=capacity_policy(automatic_capacity_states,profile,as_of,0 if freeze_daily else budget,question_target if question_target is not None else target,capacity_limits,
         eligible_ids={t['topic_id'] for t in states if t['topic_id'] not in recovery_ids|excluded|swapped_ids|short_recoveries and
                       not has_small_bank(t,profile.min_block) and
                       (not t.get('reschedule_date') or t['reschedule_date']<=as_of)},
@@ -558,6 +558,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                (not t.get('reschedule_date') or t['reschedule_date']<=as_of) and
                (not t.get('allocation_due',t.get('next_review')) or t.get('allocation_due',t.get('next_review'))<=as_of) and
                t['total']>0 and t['total']-extra_counts.get(t['topic_id'],0)>=max(1,min(practice_minimum(t,minimum),t['recommended_questions']) if t.get('allow_small_lot') else practice_minimum(t,minimum))]
+    if freeze_daily:available=[]
     available.sort(key=lambda t:(not (regular_reserve and t['topic_id'] in urgent_regular_ids),*review_order(t,as_of)))
     virtual=[{'path':r.get('swap_quota_path',r['path']),'questions':r['questions'],
               'force_review':short_correction(r)} for r in recovered+base_pins]
@@ -631,9 +632,15 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         required=item['questions']+completed
         if row and 'questions' in row and not item.get('manual_pending'):
             required=row['questions'];completed=max(0,required-row['remaining'])
+            if 'frozen_supply_required' in row:
+                required=row['frozen_supply_required'];completed=row['frozen_supply_completed']
         item['planner_supply']=planner_supply(item,required,completed,as_of)
     order={'urgente':0,'alta':1,'normal':2}
-    items.sort(key=lambda t:(not t.get('rescheduled',False),*review_order(t,as_of)))
+    if freeze_daily:
+        original_order={r['topic_id']:r.get('frozen_order',len(reservations)) for r in reservations}
+        items.sort(key=lambda t:original_order.get(t.get('day_swap_origin_id',t['topic_id']),len(original_order)))
+    else:
+        items.sort(key=lambda t:(not t.get('rescheduled',False),*review_order(t,as_of)))
     capacity['unused_questions']=max(0,target-done-total)
     plan={'items':items,'questions':total,'capacity':capacity,'done_questions':done,'spent_minutes':spent,'reserves_minutes':reserves,
             'planned_minutes':spent+reserves+total*profile.minutes_per_question,'budget':budget,'minutes_per_question':profile.minutes_per_question,

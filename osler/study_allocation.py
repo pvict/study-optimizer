@@ -2,7 +2,7 @@
 from .models import normalize_path
 
 
-def extra_credits(batches,sessions,day,swaps=(),manual_by_session=None):
+def extra_credits(batches,sessions,day,swaps=(),manual_by_session=None,all_by_session=None):
     """Mesmo crédito por evento para alocação, prévia e reserva externa."""
     credits={b['extra_id']:0 for b in batches}
     dated=[s for s in sessions if s['entry']['day']==day and s['entry']['kind']=='bloco']
@@ -15,6 +15,9 @@ def extra_credits(batches,sessions,day,swaps=(),manual_by_session=None):
             if not direct and not exchanged:continue
             used=min(left,batch['requested']-credits[batch['extra_id']],left if direct else exchanged)
             credits[batch['extra_id']]+=used;left-=used
+            if all_by_session is not None and used:
+                sid=event['session_id']
+                all_by_session[sid]=all_by_session.get(sid,0)+used
             if manual_by_session is not None and batch.get('over_limit') and used:
                 sid=event['session_id']
                 manual_by_session[sid]=manual_by_session.get(sid,0)+used

@@ -7,7 +7,18 @@ from .study_models import AdaptiveProfile
 def _key(path): return tuple(normalize_path(path))
 
 
-def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_revision=()):
+def day_policy(settings,override,recovery=None):
+    # Adding/removing an explicit extra is not a request to regenerate the
+    # ordinary list. An actual change of goal, kind or recovery is.
+    q=settings['questions']
+    if settings.get('effective_goal'):
+        q-=sum(e['questions'] for e in settings.get('extra_topics',[]) if not e.get('over_limit'))
+    return {'questions':q,'kind':settings['kind'],'effective_goal':settings.get('effective_goal',False),
+            'mode':override.get('mode'),
+            'recovery_id':(recovery or {}).get('config',{}).get('id')}
+
+
+def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_revision=(),policy=None,extra_credits=None):
     with repo._connection() as db:
         rows=db.execute("SELECT id,payload,created_at FROM study_plan_runs WHERE json_extract(payload,'$.kind')='daily_schedule' AND json_extract(payload,'$.plan.date')=? ORDER BY id",(day,)).fetchall()
         events=[{**dict(r),'entry':json.loads(r['payload'])} for r in db.execute('SELECT * FROM study_events ORDER BY id')]
@@ -15,7 +26,7 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         d=db.execute('SELECT updated_at FROM study_days WHERE day=?',(day,)).fetchone()
         config_times={r['id']:r['created_at'] for r in db.execute('SELECT id,created_at FROM study_plan_runs')}
     proposals=[{'id':r['id'],'at':r['created_at'],**json.loads(r['payload'])} for r in rows]
-    if not proposals: return {'credits':{},'excess':0,'preserve':[]}
+    if not proposals: return {'credits':{},'excess':0,'anchor':None}
     event_by_id={e['id']:e for e in events}
     current=sorted([s for s in sessions if s['entry']['day']==day and s['entry']['kind']=='bloco'],key=lambda s:s.get('first_event_id',s['id']))
     actual_cache={}
@@ -50,7 +61,7 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
                 value=max(0,item['questions']-inherited)
             planned_cache[key]=value
         return planned_cache[key]
-    credits={}; exceeded=[]; credited_by_path={}
+    credits={}; credited_by_path={}
     for s in current:
         s={**s,'first_event_id':s.get('first_event_id',s['id'])}; key=_key(s['entry']['path'])
         match=None
@@ -64,22 +75,47 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         allowance=max(0,planned_total(proposal,item)-credited_by_path.get(key,0))
         credits[s['session_id']]=min(s['entry']['questions'],allowance)
         credited_by_path[key]=credited_by_path.get(key,0)+credits[s['session_id']]
-        if s['entry']['questions']>allowance: exceeded.append((s,proposal))
     excess=sum(s['entry']['questions']-credits.get(s['session_id'],s['entry']['questions']) for s in current)
-    preserve=[]
     def settings(profile): return {k:v for k,v in AdaptiveProfile(**profile).to_dict().items() if k!='review_strategy'}
     current_profile=next((p['profile'] for p in profiles if p['id']==profile_id),AdaptiveProfile().to_dict())
     legacy_cutoff=d['updated_at'] if d else ''
     legacy_cutoff=max(legacy_cutoff,max((config_times.get(i,'') for i in agenda_revision),default=''))
-    for _,proposal in reversed(exceeded):
+    def compatible(proposal):
         old_profile=next((p['profile'] for p in reversed(profiles) if p['id']==proposal['profile_id']),None) if 'profile_id' in proposal else next((p['profile'] for p in reversed(profiles) if p['created_at']<=proposal['at']),AdaptiveProfile().to_dict())
         compatible=old_profile is not None and settings(old_profile)==settings(current_profile)
-        compatible=compatible and (proposal.get('day_revision')==day_revision if 'day_revision' in proposal else proposal['at']>=legacy_cutoff)
+        compatible=compatible and (proposal['day_policy']==policy if policy is not None and 'day_policy' in proposal else
+            proposal.get('day_revision')==day_revision if 'day_revision' in proposal else proposal['at']>=legacy_cutoff)
         compatible=compatible and (proposal.get('agenda_revision')==list(agenda_revision) if 'agenda_revision' in proposal else proposal['at']>=legacy_cutoff)
-        if not compatible: continue
-        for item in proposal['plan']['items']:
-            done=credited_by_path.get(_key(item['path']),0)
-            remaining=max(0,planned_total(proposal,item)-done)
-            if remaining: preserve.append({**item,'remaining':remaining})
-        if preserve: break
-    return {'credits':credits,'excess':excess,'preserve':preserve}
+        return compatible
+    anchor=None
+    if policy is not None:
+        # Only the current uninterrupted configuration era. New captures
+        # keep a pointer to its first proposal, including after manual extras.
+        for p in reversed(proposals):
+            if not compatible(p):break
+            anchor=next((a for a in proposals if a['id']==p.get('daily_anchor_id')),p)
+        if anchor:
+            at=actual_at(anchor)
+            now={}
+            for s in current:
+                key=_key(s['entry']['path'])
+                extra=(extra_credits or {}).get(s['session_id'],0) if before(anchor,{**s,'first_event_id':s.get('first_event_id',s['id'])}) else 0
+                now[key]=now.get(key,0)+s['entry']['questions']-extra
+            rows=[]
+            for order,item in enumerate(anchor['plan']['items']):
+                key=_key(item['path'])
+                captured=anchor.get('actual_at_capture',{}).get(item['topic_id'],at.get(key,0))
+                pending=max(0,item['questions']-captured-item.get('extra_pending',item.get('manual_pending',0)))
+                remaining=max(0,pending+captured-now.get(key,0))
+                if remaining:
+                    row={**item,'questions':pending+captured,'remaining':remaining,'frozen_order':order}
+                    supply=item.get('planner_supply')
+                    if supply:
+                        row.update(frozen_supply_required=supply['recommended'],
+                                   frozen_supply_completed=max(0,supply['completed']+now.get(key,0)-captured))
+                    rows.append(row)
+            base=anchor.get('base_questions',sum(at.values())+sum(
+                max(0,i['questions']-at.get(_key(i['path']),0)-i.get('extra_pending',i.get('manual_pending',0)))
+                for i in anchor['plan']['items']))
+            anchor={'id':anchor['id'],'base_questions':base,'rows':rows}
+    return {'credits':credits,'excess':excess,'anchor':anchor}

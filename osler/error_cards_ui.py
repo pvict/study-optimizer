@@ -273,6 +273,8 @@ def render_error_cards(repo):
     if st.session_state.get('ec_tabs')!='Importar e ajustar':
         preserve_drafts('ec_pasted','ec_scope','ec_observed','ec_daily','ec_day_override','ec_day_amount','ec_day_reset')
     service=ErrorCardsService(repo);view=service.overview()
+    if service.remember_day(view) is not None:
+        view=service.overview()
     st.title('Seus cards de erros')
     if 'ec_notice' in st.session_state:st.success(st.session_state.pop('ec_notice'))
     show_queue=bool(view['snapshot'] or view['has_queue'] or view['history'])

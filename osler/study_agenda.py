@@ -92,7 +92,7 @@ class StudyAgenda:
             db.execute('INSERT OR IGNORE INTO study_plan_runs(payload,digest,created_at) VALUES(?,?,?)',(encoded,digest,utc_now()))
             return db.execute('SELECT id FROM study_plan_runs WHERE digest=?',(digest,)).fetchone()[0]
 
-    def daily_plans(self):
+    def daily_plans(self,*,historical_sessions=None):
         from .planner_service import today_local
         records=self.records()
         unavailable={}
@@ -100,12 +100,24 @@ class StudyAgenda:
             if r.get('scope')=='return_unavailable':
                 unavailable.setdefault(r['created_day'],set()).update(r['selected'])
         # Capturas originais ficam intactas. Indisponibilidade declarada não é falta.
-        return [{'id':r['id'],'plan':{**r['plan'],'items':[i for i in r['plan']['items']
+        captures=[{**r,'plan':{**r['plan'],'items':[i for i in r['plan']['items']
                 if i['topic_id'] not in unavailable.get(r['plan']['date'],set())]}}
                 for r in records if r.get('kind')=='daily_schedule']
+        if historical_sessions is not None:
+            from collections import defaultdict
+            from .study_read_model import completed_daily_plans
+            done=defaultdict(int)
+            for s in historical_sessions:
+                e=s['entry']
+                if e['kind']=='bloco':done[(e['day'],tuple(normalize_path(e['path'])))]+=e['questions']
+            latest_ids={r['plan']['date']:r['id'] for r in captures}
+            return [{'id':latest_ids[day],'plan':plan} for day,plan in
+                    completed_daily_plans([{'data':r} for r in captures],done).items()]
+        return [{'id':r['id'],'plan':r['plan']} for r in captures]
 
     def remember(self,view):
         if view['plan'].get('not_started'): return None
+        if 'states' in view and not view['states']: return None
         if view['plan'].get('routine_override',{}).get('mode') in {'final_review','final_rest','mock_day','mock_reserved'}: return None
         actual={}; credited={}
         from .exam_practice import practice_context
@@ -118,14 +130,22 @@ class StudyAgenda:
         payload={'kind':'daily_schedule','plan':{'date':view['date'],'items':[
             {'topic_id':i['topic_id'],'path':i['path'],'questions':i['questions']+actual.get(tuple(normalize_path(i['path'])),0),
              **({'manual_pending':i['manual_pending']} if i.get('manual_pending') else {}),
+             **({'extra_pending':i['extra_pending']} if i.get('extra_pending') else {}),
              **({'planner_supply':i['planner_supply']} if i.get('planner_supply') else {})} for i in view['plan']['items']]}}
+        from .daily_excess import day_policy
+        if view.get('day',{}).get('settings'):
+            payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{}),view.get('agenda',{}).get('quantity_recovery')),
+                base_questions=view['plan']['base_questions'])
+        if view['plan'].get('daily_anchor_id'):
+            payload['daily_anchor_id']=view['plan']['daily_anchor_id']
         payload.update(event_cutoff=max((s['id'] for s in view['sessions']),default=0),
             actual_at_capture={i['topic_id']:actual.get(tuple(normalize_path(i['path'])),0) for i in view['plan']['items']},
             planned_totals={i['topic_id']:i['questions']+credited.get(tuple(normalize_path(i['path'])),0) for i in view['plan']['items']},
             agenda_revision=sorted(r['id'] for r in view.get('agenda',{}).get('active',[])),
             profile_id=view.get('profile_id',0),day_revision=view.get('day',{}).get('revision',0))
         previous=next((r for r in reversed(self.records()) if r.get('kind')=='daily_schedule' and r['plan']['date']==view['date']),None)
-        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision']): return previous['id']
+        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions']) and (
+                previous.get('daily_anchor_id',previous['id'])==payload.get('daily_anchor_id',previous['id'])): return previous['id']
         payload['previous_daily_id']=previous['id'] if previous else 0
         return self.store.save_plan(payload,expected_planning_token=view.get('planning_token'))
 

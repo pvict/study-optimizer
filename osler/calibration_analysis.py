@@ -9,7 +9,7 @@ from .classification import wilson_interval
 from .planning import _date
 from .models import normalize_path
 from .exports import _safe_cell
-from .study_read_model import waived_days
+from .study_read_model import waived_days,completed_daily_plans
 
 
 REPEAT_LAG_RANGES = ((2, 4), (5, 9), (10, 18), (19, 25), (26, 35))
@@ -85,11 +85,11 @@ def analyze_database(db_path,as_of):
                      'n_attempts':n,'n_sessions':len(entries),'n_topicdays':len({(tuple(normalize_path(e['path'])),e['day']) for e in entries}),
                      'warning':'Média ponderada pelos blocos com duração informada'})
     waived=waived_days(plans,as_of)
-    saved={r['data']['plan']['date']:r['data']['plan'] for r in plans if r['data'].get('kind')=='daily_schedule' and r['data']['plan']['date']<=as_of}
     done=defaultdict(int)
     for record in active.values():
         e=record['entry']
         if e['kind']=='bloco': done[(e['day'],tuple(normalize_path(e['path'])))]+=e['questions']
+    saved={day:plan for day,plan in completed_daily_plans(plans,done).items() if day<=as_of}
     planned=actual=blocks=completed=0
     for day,p in saved.items():
         if day in waived: continue
