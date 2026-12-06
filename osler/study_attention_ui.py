@@ -5,6 +5,7 @@ import json
 
 import streamlit as st
 
+from .attention_priority import FOCUS_LIMIT,HALF_LIFE_DAYS,RECENT_DAYS,rank_attention
 from .study_attention import GROUPS,HIGH_INCIDENCE,attention_overview,attention_filter,attention_table
 from .ui_help import explain
 
@@ -23,12 +24,53 @@ def _open_topic(path):
     go_view('Plano de questões','Temas e estatísticas')
 
 
-def render_attention(service,view,day,go_record):
+def _render_focus(rows, view, go_record):
+    focus = [row for row in rows[:FOCUS_LIMIT] if row['study_rank'] is not None]
+    st.subheader('Estude primeiro')
+    if not focus:
+        st.caption('Registre resultados por tema para receber sugestões com base no seu desempenho.')
+        return
+    today_topics = {item['topic_id'] for item in view.get('plan', {}).get('items', [])}
+    reservations = {row['topic_id']: row['date'] for row in view.get('agenda', {}).get('rows', [])
+                    if row.get('remaining', 0) > 0}
+    for row in focus:
+        topic = row['topic_id']
+        with st.container(border=True, key='attention_focus_'+topic):
+            reason, action = st.columns([4, 2], gap='medium', vertical_alignment='center')
+            with reason:
+                st.markdown(f"**{row['study_rank']}. {row['path'][-1]}**")
+                exact = [i for i in row['incidences'] if i['exact']]
+                evidence = []
+                if exact:
+                    source = exact[0]
+                    value = f"{source['value']:g}" + ('%' if source['unit'] == 'percentual' else ' questões')
+                    evidence.append(value + ' em ' + ', '.join(source['institutions']))
+                evidence.extend(row['priority_reasons'])
+                st.caption(' · '.join(evidence))
+                if topic in today_topics:
+                    st.caption('Já no plano de hoje')
+                elif topic in reservations:
+                    st.caption('Reserva em ' + '/'.join(reversed(reservations[topic].split('-'))))
+            with action:
+                st.button('Registrar prática', key='attention_focus_record_'+topic, on_click=go_record,
+                          args=(topic, row['questions']), width='stretch')
+
+
+def render_attention(service,view,day,go_record,*,results=(),records=()):
     model=attention_overview(view,service.guide.datasets(),day)
     with st.container(key='bento-attention'):
         if not model['rows']:
             st.caption('Importe um relatório com temas específicos para cruzar incidência, resultados e contatos.')
             return
+        model['rows']=rank_attention(model['rows'],view,day,results,records)
+        model['counts']['Atenção']=sum(row['attention'] for row in model['rows'])
+        _render_focus(model['rows'],view,go_record)
+        with st.expander('Consultar lista completa'):
+            _render_attention_catalog(model,go_record)
+
+
+def _render_attention_catalog(model,go_record):
+    with st.container():
         counts=model['counts']
         st.write(f"**{counts['Atenção']} temas em atenção** · {model['incident_unpracticed']} incidentes sem prática")
         if model['max_gap'] is not None:
@@ -42,7 +84,6 @@ def render_attention(service,view,day,go_record):
                 summary+=f" · {model['unknown_contact']} sem data de contato"
             st.markdown(summary)
         explain('Sem prática significa sem questões registradas nesta base.')
-        explain('Sugestões de estudo com os dados locais. A ordem segue a política atual do plano; não é previsão de aprovação.')
         explain('Próxima revisão mostra o prazo atual por tema; consultar ou abrir um tema não reserva outro bloco hoje.')
         filters,search=st.columns([1,2])
         group=filters.selectbox('Ver temas',GROUPS,key='attention_group')
@@ -51,8 +92,10 @@ def render_attention(service,view,day,go_record):
         rows=attention_filter(model['rows'],group,query)
         st.caption(f'{len(rows)} de {counts[group]} temas')
         if rows:
-            table=attention_table(rows)
-            config={'Dias sem contato':st.column_config.NumberColumn(format='%d dias'),
+            table=[{'Ordem de estudo':row['study_rank'],**details}
+                   for row,details in zip(rows,attention_table(rows))]
+            config={'Ordem de estudo':st.column_config.NumberColumn(format='%d'),
+                    'Dias sem contato':st.column_config.NumberColumn(format='%d dias'),
                     'Fonte da incidência':None,'Por que olhar':None}
             for column in table[0]:
                 if column.startswith('Incidência'):
@@ -61,7 +104,7 @@ def render_attention(service,view,day,go_record):
                         help='Valor específico do tema. — indica ausência de contagem individual; consulte a fonte nos detalhes do tema.')
             fingerprint=hashlib.sha256(json.dumps([r['topic_id'] for r in rows]).encode()).hexdigest()[:16]
             selected=st.dataframe(table,hide_index=True,width='stretch',height=min(350,72+35*len(rows)),
-                         column_order=['Tema',*[c for c in table[0] if c.startswith('Incidência')],
+                         column_order=['Ordem de estudo','Tema',*[c for c in table[0] if c.startswith('Incidência')],
                                        'Dias sem contato','Próxima revisão','Acerto','Convicção','Último contato','Caminho'],
                          column_config=config,key='attention_table_'+fingerprint,on_select='rerun',selection_mode='single-row',
                          **TABLE_OPTIONS)
@@ -82,6 +125,7 @@ def render_attention(service,view,day,go_record):
         else:
             st.info('Nenhum tema neste recorte. Limpe a busca ou escolha Todos para consultar os demais.')
         with st.expander('Como ler os dados e a ordem'):
+            st.write(f'A ordem cruza incidência individual nas bancas e dificuldade nos últimos {RECENT_DAYS} dias. O peso de um resultado cai pela metade a cada {HALF_LIFE_DAYS} dias. Erros em dias ou avaliações diferentes ganham peso. Uma amostra pequena tem menos influência. Temas incidentes com pouca prática também podem aparecer.')
             st.write('Fora do intervalo conta subtemas cujo último contato documentado passou do limite da rotina. A parcela de incidência usa as linhas específicas desses subtemas em relação às linhas de todos os subtemas mapeados, ponderadas pelos pesos das fontes ativas. Temas sem data conhecida ficam fora da contagem de atraso.')
             st.write(f'Pouca prática e alta incidência usa o critério de prática do plano e requer incidência específica, com peso de pelo menos {HIGH_INCIDENCE:.0%} do maior peso entre os temas.')
             st.write('Atenção reúne sinais do plano: dificuldade, revisões previstas, afastamento, temas incidentes sem questões registradas e medições ausentes. Sem contato inclui datas desconhecidas, identificadas sem atraso inventado.')
@@ -89,5 +133,5 @@ def render_attention(service,view,day,go_record):
             st.write('Acerto mostra a base selecionada pelo plano e sua modalidade; novas, mistas, repetidas e acumulados permanecem separados. Percentuais informados sem contagens exatas aparecem como aproximados. Convicção acumulada da Osler não mede acerto de primeira tentativa.')
             st.write('Incidência mostra a quantidade de questões do tema na tabela local. Instituições, data e valores de grupos ficam em Fonte da incidência deste tema. Fontes diferentes aparecem em colunas separadas, sem soma; percentuais mantêm sua unidade. Uma linha de grupo não vira incidência individual. Tabelas conjuntas não são separadas por instituição. Ausência não significa zero; data de PDF ou retrato não é data de estudo.')
             st.write('Recuperar de memória e distribuir contatos no tempo têm apoio experimental; estes intervalos e pesos são uma política operacional, sem calibração pessoal. Amostras pequenas e questões repetidas limitam a interpretação. A meta de 90% não é garantia de aprovação.')
-            st.markdown('[Prática de recuperação](https://learninglab.psych.purdue.edu/downloads/2007/2007_Karpicke_Roediger_JML.pdf) · [Prática distribuída](https://escholarship.org/uc/item/3rr6q10c) · [Incerteza amostral (NIST)](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)')
+            st.markdown('[Ensaio sobre retenção em educação médica](https://pubmed.ncbi.nlm.nih.gov/19930508/) · [Prática distribuída](https://escholarship.org/uc/item/3rr6q10c) · [Incerteza amostral (NIST)](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)')
             st.caption('Os parâmetros do app são uma política de planejamento, não coeficientes científicos calibrados para sua aprovação. Consultar o painel não muda as datas nem registra estudo.')

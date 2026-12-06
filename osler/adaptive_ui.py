@@ -85,8 +85,11 @@ def render_adaptive(repo):
             from .mentor_ui import render_mentor
             render_mentor(service)
         elif view=='Temas em atenção':
+            from .mock_exams import MockExams
             from .study_attention_ui import render_attention
-            render_attention(service,service.overview(today_local().isoformat()),today_local().isoformat(),_go_record)
+            day=today_local().isoformat()
+            render_attention(service,service.overview(day),day,_go_record,
+                             results=MockExams(repo).active(),records=service.agenda.records())
         elif view=='Calendário':
             from .study_calendar_ui import render_calendar
             render_calendar(service,_go_record,_go_review)

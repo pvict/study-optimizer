@@ -6,6 +6,7 @@ from .models import normalize_path
 from .study_attention import attention_overview
 from .study_allocation import topic_is_new
 from .study_agenda import unavailable_return_ids
+from .exam_error_evidence import exam_errors
 
 PROTECTED={'mock_day','mock_reserved','final_review','final_rest','external_day'}
 
@@ -29,23 +30,10 @@ def priority_analysis(view,datasets,results,records):
     day=view['date']
     attention=attention_overview(view,datasets,day)
     rows={_key(r['path']):r for r in attention['rows']}
-    notes={}
-    for record in records:
-        if record.get('kind')=='mock.errors' and record.get('created_day','0001-01-01')<=day:
-            notes[record['exam_key']]=record
-    latest={r['exam_key']:r for r in results}
     evidence=defaultdict(lambda:dict(full_results=0,area_results=0,known_errors=0,unknown_error_results=0,last_error=None))
     full=[]
-    for key,result in latest.items():
-        exam=result['exam']
-        if result.get('action','save')!='save' or exam['day']>day:
-            continue
+    for exam,errors in exam_errors(results,records,day):
         if not exam.get('practice_id') and exam.get('areas'):full.append(exam)
-        if exam['correct']>=exam['questions']:continue
-        errors={_key(r['path']):r['questions']-r['correct'] for r in exam.get('topics',[]) if r['questions']>r['correct']}
-        note=notes.get(key)
-        if note and note.get('exam_version')==result['version']:
-            errors={_key(r['path']):r['errors'] for r in note['errors']}
         for path,n in errors.items():
             if path not in rows or n==0:continue
             e=evidence[path]

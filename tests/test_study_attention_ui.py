@@ -96,3 +96,17 @@ def test_empty_catalog_and_empty_search_have_actionable_honest_messages():
     test=app(); test.text_input(key='attention_search').set_value('sem resultado').run()
     assert not test.exception and not test.dataframe
     assert 'Limpe a busca' in test.info[0].value
+
+
+def test_top_five_and_collapsed_full_list_keep_registration_action():
+    topics=[state(str(i),path=PATH[:-1]+['Tema '+str(i)]) for i in range(8)]
+    guide=dataset(rows=[{'path':topic['path'],'value':i+1} for i,topic in enumerate(topics)])
+    test=app(topics,[guide])
+    assert not test.exception
+    assert test.subheader[0].value=='Estude primeiro'
+    assert [b.key for b in test.button if b.key.startswith('attention_focus_record_')]==[
+        'attention_focus_record_'+str(i) for i in range(7,2,-1)]
+    assert not next(e for e in test.expander if e.label=='Consultar lista completa').proto.expanded
+    assert test.dataframe[0].value['Ordem de estudo'].tolist()==list(range(1,9))
+    test.button(key='attention_focus_record_7').click().run()
+    assert test.session_state['record_target']==('7',20)
