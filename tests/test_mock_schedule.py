@@ -187,3 +187,34 @@ def test_manual_reservation_collision_preview_matches_the_applied_calendar(tmp_p
         for item in day['items']: actual.setdefault(item['topic_id'],day['date'])
     for row in preview['topic_changes']:
         assert row['after_date']==actual.get(row['topic_id'])
+
+@pytest.mark.parametrize('recorded',[False,True])
+def test_mock_day_keeps_manual_exercises_separate(tmp_path,sample_pdf,recorded):
+    from osler.mock_exams import MockExams,MockExam,convert_to_entries
+    service,topic=configured(tmp_path,sample_pdf)
+    day='2026-10-15'
+    service.apply_mock_schedule(service.preview_mock_schedule(day,7))
+    if recorded:
+        exam=MockExams(service.repository).save(MockExam(day,100,75,unseen_questions=True,topics=[
+            {'path':topic.qbank.path,'questions':20,'correct':15}
+        ]))
+        service.mark_mock_day(exam['exam_key'],exam['version'],service.preview_mock_day(exam['exam_key'],exam['version']))
+    with pytest.raises(ValueError,match='programação reservada'):
+        service.add_topic(day,topic.qbank.topic_id,12,0)
+    service.add_topic(day,topic.qbank.topic_id,12,0,over_limit=True)
+    if recorded:
+        convert_to_entries(service,exam['exam_key'],exam['version'])
+    plan=service.overview(day)['plan']
+    assert plan['routine_override']['mode']==('mock_day' if recorded else 'mock_reserved')
+    assert plan['kind']=='descanso' and plan['target_questions']==0
+    assert [(i['topic_id'],i['questions']) for i in plan['items']]==[(topic.qbank.topic_id,12)]
+    assert plan['done_questions']==0 and plan['manual_extra_done']==0
+    assert service.calendar(2)[0]['questions']==12
+
+    service.save_entry(StudyEntry(topic.qbank.path,day,5,4),'extra-partial')
+    plan=service.overview(day)['plan']
+    assert plan['done_questions']==plan['manual_extra_done']==5
+    assert [i['questions'] for i in plan['items']]==[7]
+    service.remove_added_topic(day,topic.qbank.topic_id,1)
+    assert not service.overview(day)['plan']['items']
+    assert service.overview(day)['plan']['manual_extra_done']==5

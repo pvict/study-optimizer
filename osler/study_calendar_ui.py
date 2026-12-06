@@ -245,7 +245,7 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
             import pandas as pd
             st.dataframe(pd.DataFrame([{'Tema':r['path'][-1],'Nova data prevista':r['after_date'] or 'Sem vaga no horizonte da prévia'} for r in moved]),hide_index=True,width='stretch')
             explain('Fotografia da prévia aplicada. As datas atuais dos próximos blocos acompanham seus resultados e ajustes de rotina.')
-        return
+        if selected!=today.isoformat() or not plan['items']:return
     elif override.get('mode')=='final_rest': st.info('Véspera da prova · descanso reservado.')
     elif override.get('mode')=='final_review': st.caption('Programação temporária de revisão final.')
     if plan.get('not_started'):
@@ -294,7 +294,7 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
                 render_planner_supply(item)
                 render_bank_scope(item,current_view['profile']['min_block'])
             if selected==today.isoformat():
-                mode='mistas' if item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
+                mode='mistas' if item.get('manual_pending') or item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
                 if strategy=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'} and go_review:
                     with right: render_review_parts(item,selected,go_record,go_review,'calendar')
                 elif item.get('review_kind')=='lot_only' and go_review:
@@ -302,7 +302,8 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
                         if lot['due_date']<=selected: right.button('Revisar lote',key='calendar_lot_'+lot['session_id'],on_click=go_review,args=(lot,))
                     left.caption('O complemento do bloco pode ser registrado na tela Hoje.')
                 else: right.button('Registrar',key='calendar_record_'+item['topic_id'],on_click=go_record,args=(item['topic_id'],item['questions'],mode))
-                render_swap_controls(service,selected,item,'calendar')
+                if not item.get('manual_pending'):
+                    render_swap_controls(service,selected,item,'calendar')
                 from .planner_completion_ui import render_completion_choice
                 render_completion_choice(service,current_view,item,'calendar_')
     if selected==today.isoformat():

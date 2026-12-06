@@ -9,6 +9,7 @@ from .study_trajectory_ui import trajectory_detail
 from .study_swap_ui import render_swap_controls
 from .study_errors_ui import render_error_context
 from .review_parts_ui import render_review_parts
+from .final_review import MOCK_DAY_MODES
 
 
 def _change_extra(service,day,topic_id,questions,revision,remove=False,topic_name=None,over_limit=False):
@@ -90,28 +91,32 @@ def _block_controls(service,view,item,day,go_record,go_review,hero=False):
 def _extra_controls(service,view,day,advance=False):
     _day_settings(service,view,day)
     plan=view['plan']
-    if view['states'] and plan['kind']!='descanso':
+    override=plan['routine_override']
+    mock_day=override.get('mode') in MOCK_DAY_MODES
+    if view['states'] and not plan.get('not_started') and (plan['kind']!='descanso' or mock_day):
         with st.expander('Adicionar tema ao dia',expanded=advance or bool(st.session_state.get('extra_topic'))):
             catalog,_=service.catalog(day)
             catalog=list({t['topic_id']:t for t in [*catalog,*[t for t in view['planning_states'] if t.get('group_members')]]}.values())
             chosen=pick_topic(catalog,'extra',st.session_state.get('extra_topic'))
             if chosen:
                 selected=chosen['topic_id']
-                over_limit=st.checkbox('Acrescentar além dos limites do plano',value=False,key='extra_over_limit')
+                over_limit=mock_day or st.checkbox('Acrescentar além dos limites do plano',value=False,key='extra_over_limit')
                 already=sum(e['questions'] for e in view['day']['settings']['extra_topics'] if e['topic_id']==selected and not e.get('over_limit'))
                 maximum=1000000 if over_limit else min(1000,chosen['total']-already)
                 if maximum>0:
                     q=st.number_input('Questões extras',min_value=1,max_value=maximum,value=min(10,maximum),key=f'extra_count_{selected}_{maximum}')
-                    override=plan['routine_override']
                     capped='recovery_limit' in override and not view['day']['settings'].get('effective_goal')
                     details=f"Adicionar {q} questões de {chosen['path'][-1]} aos blocos de hoje."
-                    if over_limit:
+                    if mock_day:
+                        details+=' A lista ficará disponível junto com o simulado.'
+                    elif over_limit:
                         details+=' São adicionais à meta e às atividades já previstas.'
                         total=plan['target_questions']+override.get('recovery_reserved',0)+q
                         st.caption(f"Total do dia com retornos externos: {total} questões.")
-                        if q>chosen['total']:st.caption(f"Acervo conhecido: {chosen['total']} questões. Use o banco completo ou questões repetidas para complementar.")
                     elif capped:
                         details+=' Elas entram na carga da retomada e podem reduzir as revisões externas previstas para hoje.'
+                    if over_limit and q>chosen['total']:
+                        st.caption(f"Acervo conhecido: {chosen['total']} questões. Use o banco completo ou questões repetidas para complementar.")
                     confirm_button('Adicionar ao meu dia',on_click=_change_extra,
                                    args=(service,day,selected,int(q),view['day']['revision']),kwargs={'topic_name':chosen['path'][-1],'over_limit':over_limit},
                                    details=details,width='stretch',action_key='study_day_ui_104')

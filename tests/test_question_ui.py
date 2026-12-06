@@ -94,3 +94,21 @@ def test_table_filter_resets_row_selection_before_actions_change_topic(tmp_path,
     app.text_input(key='statistics_search').set_value('Feridas').run()
     assert not app.exception
     assert not any(b.label=='Registrar resultado deste tema' for b in app.button)
+
+def test_full_mock_today_offers_manual_extra_from_hero(tmp_path,monkeypatch,project_root,sample_pdf):
+    repo,app=start(tmp_path,monkeypatch,project_root,sample_pdf)
+    service=AdaptiveService(repo)
+    day='2026-10-15'
+    service.apply_mock_schedule(service.preview_mock_schedule(day,7))
+    app.run()
+    app.button(key='bento_advance').click().run()
+    assert next(e for e in app.expander if e.label=='Adicionar tema ao dia').proto.expanded
+    topic=service.catalog(day)[0][0]
+    app.text_input(key='extra_search').set_value(topic['path'][-1]).run()
+    field=next(n for n in app.number_input if n.key.startswith('extra_count_'))
+    field.set_value(12).run()
+    confirm_action(next(b for b in app.button if b.label=='Adicionar ao meu dia').click().run())
+    assert not app.exception
+    assert any(h.value=='Hoje é dia de simulado' for h in app.subheader)
+    assert any(b.label=='Registrar este bloco' for b in app.button)
+    assert service.overview(day)['plan']['manual_extra_questions']==12

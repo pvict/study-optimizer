@@ -375,14 +375,15 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     return sorted(states,key=lambda t:review_order(t,as_of))
 
 
-def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0,freeze_daily=False):
+def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0,freeze_daily=False,allow_manual_on_rest=False):
     profile.validate()
     not_started=bool(profile.start_date and as_of<profile.start_date)
     if not_started: kind='descanso'; extra_topics=None; reservations=None
     swaps=[] if not_started else swaps
     unavailable_ids=set(unavailable_ids)
+    manual_allowed=kind!='descanso' or allow_manual_on_rest
     credit_batches=[e for e in extra_topics or [] if
-                    (kind!='descanso' if e.get('over_limit') else e['topic_id'] not in unavailable_ids)]
+                    (manual_allowed if e.get('over_limit') else e['topic_id'] not in unavailable_ids)]
     manual_batches=[e for e in credit_batches if e.get('over_limit')]
     extra_topics=[e for e in credit_batches if not e.get('over_limit')]
     excluded={topic_id for row in swaps for topic_id in row['excluded_ids']}|unavailable_ids

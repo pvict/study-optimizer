@@ -35,7 +35,7 @@ from .review_policy import POLICY_VERSION
 from .capacity_service import CapacityServiceMixin
 from .evolution_service import EvolutionServiceMixin
 from .swap_service import DailySwapServiceMixin
-from .final_review import FinalReviewServiceMixin,special_config,final_reservations
+from .final_review import FinalReviewServiceMixin,special_config,final_reservations,MOCK_DAY_MODES
 from .triage_service import TriageServiceMixin
 from .study_triage_policy import apply_triage
 from .mock_schedule_service import MockScheduleServiceMixin
@@ -190,7 +190,6 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         profile=self.store.profile()['profile']
         current=self.store.day(day,profile['max_questions'])
         settings=StudyDay(**current['settings'])
-        if settings.kind=='descanso': raise ValueError('Retome o estudo do dia antes de adicionar revisões.')
         if profile.get('start_date') and day<profile['start_date']:
             raise ValueError('O cronograma ainda não começou. Confira a data de início em Ajustes.')
         paths={t['topic_id']:tuple(normalize_path(t['path'])) for t in topics}
@@ -209,7 +208,10 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         from .recovery import EXCLUSIVE
         from .study_agenda import unavailable_return_ids
         from .study_swaps import swap_rows
-        if override.get('mode') in EXCLUSIVE:
+        manual_mock_extra=over_limit and override.get('mode') in MOCK_DAY_MODES
+        if settings.kind=='descanso' and not manual_mock_extra:
+            raise ValueError('Retome o estudo do dia antes de adicionar revisões.')
+        if override.get('mode') in EXCLUSIVE and not manual_mock_extra:
             raise ValueError('Hoje tem uma programação reservada. Ajuste-a antes de adiantar uma revisão.')
         if not over_limit and topic_id in unavailable_return_ids(agenda,day):
             raise ValueError('O retorno deste tema foi adiado. Desfaça o adiamento antes de adicioná-lo hoje.')
@@ -250,10 +252,20 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             topics,_=self.catalog(day)
             sessions=self.store.active(day)
             agenda=self.agenda.active(sessions,day)
-            credits=extra_credits(configured_extra_batches(current['settings'],topics),
-                practice_context(agenda,day,sessions)['ordinary_sessions'],day,swap_rows(agenda.get('swaps',[]),sessions,day))
-            extras=[{**e,'questions':credits[e['extra_id']]} if e['topic_id']==topic_id else e for e in settings.extra_topics
-                    if e['topic_id']!=topic_id or e.get('over_limit') and credits[e['extra_id']]>0]
+            ordinary=practice_context(agenda,day,sessions)['ordinary_sessions']
+            batches=configured_extra_batches(current['settings'],topics)
+            only_manual=agenda['overrides'].get(day,{}).get('mode') in MOCK_DAY_MODES
+            if only_manual:
+                ordinary=[s for s in ordinary if not s['session_id'].startswith('mock-')]
+                batches=[e for e in batches if e.get('over_limit')]
+                removed=0
+            credits=extra_credits(batches,ordinary,day,swap_rows(agenda.get('swaps',[]),sessions,day))
+            extras=[]
+            for extra in settings.extra_topics:
+                if extra['topic_id']!=topic_id or only_manual and not extra.get('over_limit'):
+                    extras.append(extra)
+                elif extra.get('over_limit') and credits[extra['extra_id']]>0:
+                    extras.append({**extra,'questions':credits[extra['extra_id']]})
         return self.store.save_day(day,replace(settings,extra_topics=extras,
             questions=max(1,settings.questions-removed) if settings.effective_goal else settings.questions),expected_revision,expected_planning_token=token)
 
@@ -286,7 +298,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 reservation['original_due']=max(reservation['original_due'],profile.start_date)
         override=agenda['overrides'].get(as_of,{})
         config=special_config(day_settings.to_dict(),override)
-        if override.get('mode') in {'final_rest','mock_day','mock_reserved'}: kind='descanso'
+        mock_day=override.get('mode') in MOCK_DAY_MODES
+        if mock_day or override.get('mode')=='final_rest': kind='descanso'
         effective,routine_questions=effective_routine(effective,config,override)
         contexts,_,_=active_incidence_sources(datasets,effective.institution_weights,as_of)
         all_topics=classify_theme_context(all_topics,[dataset['_index'] for dataset,_ in contexts],as_of,sessions,contacts)
@@ -393,11 +406,16 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             allowed={r['topic_id'] for r in reservations}
             disjoint=[t for t in disjoint if t['topic_id'] in allowed]
             extras=[]; swaps=[]
-        elif override.get('mode') in {'final_rest','mock_day','mock_reserved','external_day'}: extras=[]; swaps=[]
+        elif mock_day:
+            extras=[e for e in extras if e.get('over_limit')]
+            reservations=[]; swaps=[]; question_target=0
+        elif override.get('mode') in {'final_rest','external_day'}: extras=[]; swaps=[]
         completion=None
         frozen=None
         from .exam_practice import practice_context,decorate_practice_plan
         allocation_sessions=practice_context(agenda,as_of,sessions)['ordinary_sessions'] if override.get('area_reserved') else sessions
+        if mock_day:
+            allocation_sessions=[s for s in allocation_sessions if not s['session_id'].startswith('mock-')]
         if question_target is not None and as_of==today_local().isoformat() and kind!='descanso' and override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}:
             from .daily_excess import daily_completion_context,day_policy
             from .study_allocation import extra_credits
@@ -415,7 +433,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                         'daily_proposal':True} for i in frozen['rows']]
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
-        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen))
+        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)
         if completion:
             plan.update(excess_done_questions=completion['excess'],allocation_credits=completion['credits'])
         plan.update(optional_items=[],optional_questions=0)

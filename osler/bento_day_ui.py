@@ -148,6 +148,7 @@ def _hero_empty(state,plan):
             st.subheader('Hoje é dia de simulado')
             st.write('Os blocos normais estão dispensados. Registre o resultado ou altere a data em Simulados.')
             if plan['routine_override'].get('mock_questions'):st.caption(f"{plan['routine_override']['mock_questions']} questões no simulado · resultado separado dos blocos.")
+            st.button('Adicionar lista extra',key='bento_advance',on_click=_advance)
         elif state=='not_started':
             st.subheader('Cronograma não iniciado')
             st.info('Seu cronograma começa em '+ '/'.join(reversed(plan['start_date'].split('-')))+'. Até lá, não há meta diária nem faltas no aplicativo.')
@@ -164,6 +165,8 @@ def _today_progress(plan):
     with st.container(key='today-progress'):
         if not target:
             st.caption(f'{done} questões registradas · sem meta de blocos hoje')
+            if plan.get('manual_extra_questions'):
+                st.caption(f"Lista extra · {plan['manual_extra_done']} de {plan['manual_extra_questions']} questões feitas")
             return
         label=f'{done} de {target} questões'
         st.markdown(f'**{label}** · Restam {plan["questions"]} no plano')

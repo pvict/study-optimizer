@@ -6,6 +6,8 @@ from .planning import _date,_number
 from .planner_service import today_local,valid_date
 from .exam_goals import active_exams
 
+MOCK_DAY_MODES = {'mock_day', 'mock_reserved'}
+
 
 def special_config(config,override):
     if override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}: return config
