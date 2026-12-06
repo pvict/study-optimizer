@@ -95,19 +95,18 @@ def rank_attention(rows, view, day, results=(), records=()):
         incidence_weight = .10 if known_incidence is None else .04 + .96 * known_incidence
         score = incidence_weight * max(difficulty, gap)
         reasons = []
-        if difficulty and attempted:
-            reasons.append(f'{correct}/{attempted} acertos em questões novas ou mistas')
         if weak_days >= 2:
             reasons.append(f'{weak_days} dias abaixo da meta')
         if exams:
             reasons.append('Erro em 1 treino ou simulado' if len(exams) == 1 else f'Erros em {len(exams)} treinos ou simulados')
-        if gap:
-            reasons.append('Sem questões registradas' if row['never_practiced'] else 'Pouca prática registrada')
+        if gap and not row['never_practiced']:
+            reasons.append('Pouca prática registrada')
         if known_incidence is None and score:
             reasons.append('Incidência individual indisponível')
         ranked.append({
             **row, 'attention': row['attention'] or score > 0,
             'priority_score': score, 'priority_reasons': reasons,
+            'recent_attempts': attempted, 'recent_correct': correct,
             'study_rank': None,
         })
     ranked.sort(key=lambda row: (-row['priority_score'], row['_order']))

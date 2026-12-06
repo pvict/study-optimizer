@@ -143,6 +143,7 @@ def attention_overview(view,datasets,day):
                            else f"Amostra pequena nesta modalidade (n={accuracy['n']}); ampliar a medição")
         if not reasons: reasons.append(state.get('reason') or 'Manter os contatos previstos no plano')
         rows.append({'topic_id':state['topic_id'],'path':list(path),'incidences':incidence,
+                     'recorded_attempts':state.get('recorded_attempts',0),
                      'accuracy':accuracy,'conviction':_conviction(state,day),
                      'last_contact':last,'days_without_contact':age,'next_review':due,
                      'small_bank':bool(state.get('small_bank')),
@@ -197,6 +198,7 @@ def attention_table(rows):
             if i['exact']:incidence[columns[i['dataset_id']]]=i['value']
             sources.append(f"{institutions}: {value} · {scope} · {i['observed_date']} · tabela #{i['dataset_id']}")
         result.append({'Tema':row['path'][-1],'Caminho':' → '.join(row['path']),
+                       'Questões no app':row['recorded_attempts'],
                        **incidence,
                        'Fonte da incidência':' | '.join(sources) or 'Sem tabela aplicável',
                        'Acerto':(f"{100*a['rate']:.1f}% · n={a['n']} · {a['mode']}"+

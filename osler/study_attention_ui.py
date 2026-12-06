@@ -1,5 +1,6 @@
 """Painel de atenção e lacunas de cobertura."""
 import hashlib
+from html import escape
 from inspect import signature
 import json
 
@@ -24,36 +25,56 @@ def _open_topic(path):
     go_view('Plano de questões','Temas e estatísticas')
 
 
+def _focus_card(row, today_topics, reservations, go_record):
+    topic = row['topic_id']
+    rank = row['study_rank']
+    first = rank == 1
+    source = next((i for i in row['incidences'] if i['exact']), None)
+    metrics = [('Questões no app', str(row['recorded_attempts']))]
+    if source is not None:
+        incidence = f"{source['value']:g}".replace('.', ',')
+        incidence += '%' if source['unit'] == 'percentual' else ' questão' if source['value'] == 1 else ' questões'
+        metrics.append(('Incidência nas bancas', incidence))
+    if row['recent_attempts']:
+        metrics.append(('Acertos recentes', f"{row['recent_correct']}/{row['recent_attempts']}"))
+    stats = ''.join(
+        f'<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>'
+        for label, value in metrics
+    )
+    reasons = list(row['priority_reasons'])
+    if topic in today_topics:
+        reasons.append('No plano de hoje')
+    elif topic in reservations:
+        reasons.append('Reserva em ' + '/'.join(reversed(reservations[topic].split('-'))))
+    detail = f'<p class="o-attention-reason">{escape(" · ".join(reasons))}</p>' if reasons else ''
+    card_type = 'lead' if first else 'item'
+    with st.container(key=f'attention-card-{card_type}-{topic}'):
+        st.html(
+            f'<h3 class="o-attention-name"><span class="o-attention-rank">{rank}.</span>'
+            f'{escape(row["path"][-1])}</h3>'
+            f'<dl class="o-attention-stats">{stats}</dl>{detail}'
+        )
+        st.button('Registrar prática', key='attention_focus_record_'+topic, on_click=go_record,
+                  args=(topic, row['questions']), type='primary' if first else 'secondary')
+
+
 def _render_focus(rows, view, go_record):
     focus = [row for row in rows[:FOCUS_LIMIT] if row['study_rank'] is not None]
-    st.subheader('Estude primeiro')
+    with st.container(key='attention-focus-heading'):
+        st.subheader('Estude primeiro')
     if not focus:
         st.caption('Registre resultados por tema para receber sugestões com base no seu desempenho.')
         return
     today_topics = {item['topic_id'] for item in view.get('plan', {}).get('items', [])}
     reservations = {row['topic_id']: row['date'] for row in view.get('agenda', {}).get('rows', [])
                     if row.get('remaining', 0) > 0}
-    for row in focus:
-        topic = row['topic_id']
-        with st.container(border=True, key='attention_focus_'+topic):
-            reason, action = st.columns([4, 2], gap='medium', vertical_alignment='center')
-            with reason:
-                st.markdown(f"**{row['study_rank']}. {row['path'][-1]}**")
-                exact = [i for i in row['incidences'] if i['exact']]
-                evidence = []
-                if exact:
-                    source = exact[0]
-                    value = f"{source['value']:g}" + ('%' if source['unit'] == 'percentual' else ' questões')
-                    evidence.append(value + ' em ' + ', '.join(source['institutions']))
-                evidence.extend(row['priority_reasons'])
-                st.caption(' · '.join(evidence))
-                if topic in today_topics:
-                    st.caption('Já no plano de hoje')
-                elif topic in reservations:
-                    st.caption('Reserva em ' + '/'.join(reversed(reservations[topic].split('-'))))
-            with action:
-                st.button('Registrar prática', key='attention_focus_record_'+topic, on_click=go_record,
-                          args=(topic, row['questions']), width='stretch')
+    _focus_card(focus[0], today_topics, reservations, go_record)
+    with st.container(key='attention-card-grid'):
+        for start in range(1, len(focus), 2):
+            columns = st.columns(2, gap='medium')
+            for column, row in zip(columns, focus[start:start+2]):
+                with column:
+                    _focus_card(row, today_topics, reservations, go_record)
 
 
 def render_attention(service,view,day,go_record,*,results=(),records=()):
@@ -95,6 +116,8 @@ def _render_attention_catalog(model,go_record):
             table=[{'Ordem de estudo':row['study_rank'],**details}
                    for row,details in zip(rows,attention_table(rows))]
             config={'Ordem de estudo':st.column_config.NumberColumn(format='%d'),
+                    'Questões no app':st.column_config.NumberColumn(format='%d',
+                        help='Total de questões nos blocos registrados no app, em todas as modalidades.'),
                     'Dias sem contato':st.column_config.NumberColumn(format='%d dias'),
                     'Fonte da incidência':None,'Por que olhar':None}
             for column in table[0]:
@@ -104,7 +127,7 @@ def _render_attention_catalog(model,go_record):
                         help='Valor específico do tema. — indica ausência de contagem individual; consulte a fonte nos detalhes do tema.')
             fingerprint=hashlib.sha256(json.dumps([r['topic_id'] for r in rows]).encode()).hexdigest()[:16]
             selected=st.dataframe(table,hide_index=True,width='stretch',height=min(350,72+35*len(rows)),
-                         column_order=['Ordem de estudo','Tema',*[c for c in table[0] if c.startswith('Incidência')],
+                         column_order=['Ordem de estudo','Tema','Questões no app',*[c for c in table[0] if c.startswith('Incidência')],
                                        'Dias sem contato','Próxima revisão','Acerto','Convicção','Último contato','Caminho'],
                          column_config=config,key='attention_table_'+fingerprint,on_select='rerun',selection_mode='single-row',
                          **TABLE_OPTIONS)
@@ -125,6 +148,7 @@ def _render_attention_catalog(model,go_record):
         else:
             st.info('Nenhum tema neste recorte. Limpe a busca ou escolha Todos para consultar os demais.')
         with st.expander('Como ler os dados e a ordem'):
+            st.write(f'Questões no app soma os blocos registrados em todas as modalidades. Acertos recentes usa questões novas e mistas com contagem de acertos nos últimos {RECENT_DAYS} dias.')
             st.write(f'A ordem cruza incidência individual nas bancas e dificuldade nos últimos {RECENT_DAYS} dias. O peso de um resultado cai pela metade a cada {HALF_LIFE_DAYS} dias. Erros em dias ou avaliações diferentes ganham peso. Uma amostra pequena tem menos influência. Temas incidentes com pouca prática também podem aparecer.')
             st.write('Fora do intervalo conta subtemas cujo último contato documentado passou do limite da rotina. A parcela de incidência usa as linhas específicas desses subtemas em relação às linhas de todos os subtemas mapeados, ponderadas pelos pesos das fontes ativas. Temas sem data conhecida ficam fora da contagem de atraso.')
             st.write(f'Pouca prática e alta incidência usa o critério de prática do plano e requer incidência específica, com peso de pelo menos {HIGH_INCIDENCE:.0%} do maior peso entre os temas.')

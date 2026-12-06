@@ -1,7 +1,9 @@
 import pytest
 
 from osler.adaptive_service import AdaptiveService
+from osler.study_attention import attention_overview, attention_table
 from osler.study_models import StudyEntry
+from osler.study_statistics import topic_statistics
 from test_assessments import setup_assessment
 
 
@@ -20,6 +22,28 @@ def test_service_updates_plan_and_preserves_pdf_baseline(tmp_path,sample_pdf):
     assert after['plan']['done_questions']==10
     assert after['plan']['questions'] <= initial['plan']['questions']-10
     assert repo.get_report(matching.qbank_report_id).to_dict()==before
+
+
+def test_saved_block_updates_attention_and_statistics_without_changing_incidence(tmp_path,sample_pdf):
+    repo,_,_,row=setup_assessment(tmp_path,sample_pdf)
+    service=AdaptiveService(repo)
+    day='2026-10-15'
+    topic=row.qbank.path
+    dataset={'id':1,'observed_date':day,'institutions':['USP'],'unit':'questoes',
+             'rows':[{'path':topic,'value':11}]}
+
+    def totals():
+        view=service.overview(day)
+        model=attention_overview({**view,'incidence':{}},[dataset],day)
+        attention=next(item for item in attention_table(model['rows']) if item['Tema']==topic[-1])
+        stats=topic_statistics(view['states'],view['sessions'],'Todo o período',day)
+        stats_row=next(item for item in stats if item['Tema']==topic[-1])
+        return attention['Questões no app'], attention['Incidência bruta'], stats_row['Questões']
+
+    service.save_entry(StudyEntry(topic,day,44,correct=25),session_id='first')
+    assert totals()==(44,11,44)
+    service.save_entry(StudyEntry(topic,day,11,correct=6,mode='mistas'),session_id='second')
+    assert totals()==(55,11,55)
 
 
 def test_csv_imports_cumulative_and_blocks_separately_and_is_idempotent(tmp_path,sample_pdf):
