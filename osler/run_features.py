@@ -372,6 +372,13 @@ class ReductionDecision(Input):
     expected_id: Int
 
 
+class DocumentReductionDecision(ReductionDecision):
+    kind: Literal['aplicado', 'manter', 'reabrir']
+    min_answers: Annotated[int, Field(strict=True, ge=1, le=100000)]
+    min_accuracy: Annotated[int, Field(strict=True, ge=1, le=100)]
+    min_cards: Annotated[int, Field(strict=True, ge=1, le=100000)]
+
+
 class FlashcardLoad(Expected):
     limit: Int
     forecast_days: Literal[7, 30, 60]
@@ -744,6 +751,37 @@ def feature_routes(storage, authenticate, write_access):
         return {'saved': run(lambda s: PracticalReductionService(s.repository).record_current(
             **payload.model_dump()), save=True)}
 
+    @router.get('/reduction/documents')
+    def document_reduction(daily: int = Query(500, ge=1, le=100000),
+                           min_answers: int = Query(30, ge=1, le=100000),
+                           min_accuracy: int = Query(85, ge=1, le=100),
+                           min_cards: int = Query(20, ge=1, le=100000),
+                           format: Literal['json', 'csv'] = 'json'):
+        day = today_local().isoformat()
+
+        def read(s):
+            info = PracticalReductionService(s.repository).overview(
+                day, daily, min_answers=min_answers, min_accuracy=min_accuracy, min_cards=min_cards)
+            return {**info, 'day': day}
+        result = run(read)
+        if format == 'json':
+            return result
+        from csv import writer
+        from io import StringIO
+        from .exports import _safe_cell
+
+        file = StringIO()
+        csv = writer(file, delimiter=';')
+        csv.writerow(('Tema', 'Respondidas no PDF', 'Cartões já estudados', 'Ação'))
+        csv.writerows((_safe_cell(' › '.join(row['path'])), row['answered_pdf'], row['studied_cards'],
+                       _safe_cell(row['action'])) for row in result['triage'])
+        return _attachment(file.getvalue().encode('utf-8-sig'), 'triagem-por-pdf.csv', 'text/csv')
+
+    @router.post('/reduction/documents', dependencies=write)
+    def record_document_reduction(payload: DocumentReductionDecision):
+        return {'saved': run(lambda s: PracticalReductionService(s.repository).record(
+            **payload.model_dump()), save=True)}
+
     @router.post('/reduction/load', dependencies=write)
     def record_flashcard_load(payload: FlashcardLoad):
         from .flashcard_load import load_payload, load_report
@@ -951,22 +989,37 @@ def feature_routes(storage, authenticate, write_access):
         return run(read)
 
     @router.get('/performance')
-    def performance():
+    def performance(period: Literal['4', '8', 'all'] = '8'):
         from .evolution_performance import performance_history
         from .mentor import weekly_window
+        from .observed_history import observed_history
 
         def read(s):
             day = today_local().isoformat()
             sessions = s.store.active(day)
             exams = MockExams(s.repository).active()
             cards = ErrorCardsService(s.repository).history()
+            agenda = s.agenda.active(sessions, day)
+            history = observed_history(sessions, day, AdaptiveProfile(**s.store.profile()['profile']),
+                                       s.store.days(), agenda['overrides'],
+                                       weeks=None if period == 'all' else int(period),
+                                       area_results=agenda.get('area_results', []))
             return {'day': day, 'performance': performance_history(sessions, day),
-                    'weeks': [weekly_window(day, sessions, exams, cards, offset=i*7) for i in range(8)]}
+                    'history': history, 'weeks': [weekly_window(day, sessions, exams, cards, offset=i*7)
+                                                  for i in range(len(history['weeks']))]}
         return run(read)
 
     @router.get('/evolution')
-    def evolution(scenario: Literal['progressive', 'unchanged'] = 'progressive'):
-        return run(lambda s: s.evolution_context(spacing_scenario=scenario))
+    def evolution(scenario: Literal['progressive', 'unchanged'] = 'progressive',
+                  questions: int | None = Query(None, ge=1, le=1000)):
+        from .evolution_performance import performance_outlook
+
+        def read(s):
+            result = s.evolution_context(questions=questions, spacing_scenario=scenario)
+            model = result['performance']
+            return {**result, 'outlooks': {p['date']: performance_outlook(model, p['date'])
+                                           for p in result['snapshot']['points']}}
+        return run(read)
 
     @router.get('/mentor')
     def mentor():

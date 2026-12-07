@@ -202,6 +202,22 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .calendar-tools label {width: min(100%, 180px); grid-template-rows: auto auto}
 .week-overview {padding: 0; margin: 0; list-style: none}
 .week-overview .list-row {display: flex; align-items: center; flex-wrap: wrap; gap: 8px}
+.study-chart {margin: 0; min-width: 0}
+.chart-pair {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px}
+.study-chart figcaption {font-size: .95rem; font-weight: 720; margin-block: 8px}
+.study-chart svg {display: block; width: min(100%, 820px); height: auto}
+.study-chart svg text {fill: var(--muted); font: 17px Manrope, sans-serif}
+.chart-grid {stroke: var(--line)}
+.chart-series, .chart-legend li {--series: var(--accent)}
+.chart-series.secondary, .chart-legend .secondary {--series: var(--ink)}
+.chart-series.projected, .chart-legend .projected {--series: var(--muted)}
+.chart-series polyline {stroke: var(--series); fill: none; stroke-width: 2; vector-effect: non-scaling-stroke}
+.chart-series.projected polyline {stroke-dasharray: 6 4}
+.chart-series circle {fill: var(--series)}
+.chart-legend {display: flex; flex-wrap: wrap; gap: 8px 18px; list-style: none; padding: 0; margin: 4px 0 10px; font-size: .85rem}
+.chart-legend li {display: flex; align-items: center; gap: 7px}
+.chart-legend li::before {content: ""; width: 16px; border-top: 2px solid var(--series)}
+.chart-legend .projected::before {border-top-style: dashed}
 .button-list {display: flex; flex-wrap: wrap; align-items: center; gap: 8px}
 .more {padding: 0; border-top: 1px solid var(--line)}
 .more > summary {display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 13px; font-weight: 700}

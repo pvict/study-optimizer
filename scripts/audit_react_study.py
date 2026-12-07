@@ -81,6 +81,8 @@ def verify(output, channel):
 
                     nav('Progresso')
                     expect(page.get_by_role('heading', name='Sua evolução')).to_be_visible()
+                    expect(page.get_by_role('img', name='Questões por semana', exact=True)).to_be_visible()
+                    capture('evolucao')
                     page.get_by_role('button', name='Temas em atenção', exact=True).click()
                     expect(page.get_by_role('button', name='Lista completa', exact=True)).to_be_visible()
                     page.get_by_role('button', name='Lista completa', exact=True).click()

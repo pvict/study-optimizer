@@ -308,7 +308,7 @@ function Library({onSaved}) {
         <Field label="Relatório PDF" name="file" type="file" accept=".pdf,application/pdf" required/>
       </ReviewForm>
     </Details>
-    <Details title="Ferramentas de relatórios">
+    <Details title="Ferramentas de relatórios" open={new URLSearchParams(location.search).has('lote') || undefined}>
       <Load resource={resource}>{data => <ReportTools sources={data} onSaved={onSaved}/>}</Load>
     </Details>
     {inspect && <ReportDialog id={inspect} onClose={() => setInspect(null)}/>}

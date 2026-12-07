@@ -218,6 +218,7 @@ def test_report_tools_compare_saved_sources_and_classify(scenario, sample_pdf):
         repository.save_report(report, content)
         query[kind] = report.file_sha256
     with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        assert client.get('/completo/', follow_redirects=False).headers['location'] == '/'
         for route in ('matching', 'classification', 'dashboard', 'audit', 'checklists'):
             params = query if route == 'classification' else {k: query[k] for k in ('qbank','flashcards')} if route in (
                 'dashboard','matching') else {}
@@ -226,6 +227,33 @@ def test_report_tools_compare_saved_sources_and_classify(scenario, sample_pdf):
         csv = client.get('/api/study/reports/classification/export', params=query)
         assert csv.status_code == 200
         assert 'registro_id' in csv.text
+
+
+def test_react_pdf_triage_and_history_use_existing_evidence(scenario, sample_pdf):
+    repository = Repository(scenario)
+    for kind in ('qbank', 'flashcards'):
+        content = sample_pdf(kind=kind)
+        repository.save_report(extract_pdf(content, f'{kind}.pdf'), content)
+    config = run_web.Config(local=scenario, allow_writes=True)
+    headers = {'X-Ritmo-Request': '1'}
+    route = '/api/study/reduction/documents'
+    with TestClient(run_web.create_app(config)) as client:
+        observed = client.get('/api/study/performance?period=4').json()['history']
+        assert len(observed['weeks']) == 4
+        assert any(row['target'] is not None for row in observed['weeks'])
+        result = client.get(route)
+        assert result.status_code == 200, result.text
+        report = result.json()
+        assert report['triage']
+        csv = client.get(route, params={'format':'csv'})
+        assert csv.status_code == 200, csv.text
+        assert 'Feridas' in csv.text
+        payload = {**report['criteria'], 'kind':'manter', 'topic_ids':[report['triage'][0]['topic_id']],
+                   'day':report['day'], 'signature':report['signature'], 'expected_id':report['event_id']}
+        assert client.post(route, json=payload).status_code == 403
+        saved = client.post(route, json=payload, headers=headers)
+        assert saved.status_code == 200, saved.text
+        assert client.get(route).json()['kept_topics'] == report['kept_topics'] + 1
 
 
 def test_saved_scenario_does_not_change_study_plan(scenario):

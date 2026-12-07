@@ -1,11 +1,12 @@
 import React, {useState} from 'react';
+import {TrendChart} from './study-chart.jsx';
 import {
   Button, Choose, ConfirmAction, Details, ErrorMessage, Field, Load, Metrics, Modal, NumberField, PageTable, Pager,
   ReviewForm, Tabs, Toggle, dayLabel, fold, labelPath, num, opt, optionalNum, study, useResource,
 } from './study-ui.jsx';
 
 export function ReportTools({sources, onSaved}) {
-  const [tab, setTab] = useState('matching');
+  const [tab, setTab] = useState(() => new URLSearchParams(location.search).has('lote') ? 'checklist' : 'matching');
   const [qbank, setQbank] = useState('');
   const [flashcards, setFlashcards] = useState('');
   const dates = useResource('planner/import');
@@ -256,7 +257,7 @@ function ObservationDialog({item, pair, today, onClose, onSaved}) {
 
 function Checklists({onSaved}) {
   const list = useResource('reports/checklists');
-  const [id, setId] = useState('');
+  const [id, setId] = useState(() => new URLSearchParams(location.search).get('lote') || '');
   const [item, setItem] = useState(null);
   const batch = useResource(id ? `reports/checklists/${id}` : null);
   return <Load resource={list}>{data => <>
@@ -310,6 +311,10 @@ function Audit() {
   return <Load resource={resource}>{data => <>
     <PageTable rows={data.events.toReversed().slice(0,100)} columns={[[ 'Data',r => dayLabel(r.created_at) ], ['Evento',r => r.action]]}/>
     <Details title="Histórico de decisões manuais">
+      <TrendChart title="Decisões ao longo do tempo" series={[
+        {label:'Aplicações', points:data.decisions.map(r => ({date:r.date, value:r.aplicado_manualmente}))},
+        {label:'Reativações', style:'secondary', points:data.decisions.map(r => ({date:r.date, value:r.reativado}))},
+      ]}/>
       <PageTable rows={data.decisions} columns={[[ 'Data',r => dayLabel(r.date) ],
         ['Aplicações declaradas',r => r.total_aplicacoes_declaradas],['Reativações declaradas',r => r.total_reativacoes_declaradas]]}/>
     </Details>

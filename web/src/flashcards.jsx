@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {DocumentReduction} from './document-reduction.jsx';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, Modal, NumberField, PageTable, Pager,
   ReviewForm, Section, Tabs, Toggle, dayLabel, fold, integer, labelPath, num, optionalNum, study, useResource,
@@ -114,6 +115,7 @@ function Reduction({onSaved}) {
         ]}/>
       </Details>}
     </>}</Load>
+    <DocumentReduction onSaved={onSaved}/>
   </Section>;
 }
 

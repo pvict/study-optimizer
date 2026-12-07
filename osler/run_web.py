@@ -12,7 +12,7 @@ import tomllib
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from google.auth import exceptions as auth_errors
 from google.auth.transport.requests import Request as GoogleRequest
@@ -315,8 +315,6 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
                  '/painel/progresso', '/painel/ajustes'):
         api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
     if complete_home:
-        from fastapi.responses import RedirectResponse
-
         @api.get('/', dependencies=[Depends(authenticated)], include_in_schema=False)
         def complete():
             return RedirectResponse('/completo/')
@@ -328,6 +326,10 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
     else:
         for path in ('/', '/agenda', '/provas', '/flashcards', '/progresso', '/ajustes'):
             api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
+
+        @api.get('/completo/', dependencies=[Depends(authenticated)], include_in_schema=False)
+        def previous_home():
+            return RedirectResponse('/')
 
     return api
 

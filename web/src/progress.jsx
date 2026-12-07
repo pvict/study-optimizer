@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import {TrendChart} from './study-chart.jsx';
 import {ExtraList, ResultsList} from './study-day.jsx';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, NumberField, PageTable, Pager, ReviewForm, Section,
@@ -163,33 +164,87 @@ function Attention({onStudy}) {
 
 function Evolution() {
   const [section, setSection] = useState('observed');
+  const [period, setPeriod] = useState('8');
   const [spacing, setSpacing] = useState('progressive');
   const [selected, setSelected] = useState('');
-  const history = useResource(section === 'observed' ? 'performance' : null);
-  const forecast = useResource(section === 'scenarios' ? `evolution?scenario=${spacing}` : null);
+  const [chart, setChart] = useState('coverage');
+  const [questions, setQuestions] = useState(null);
+  const history = useResource(section === 'observed' ? `performance?period=${period}` : null);
+  const forecast = useResource(section === 'scenarios' ? `evolution?scenario=${spacing}${questions ? `&questions=${questions}` : ''}` : null);
   return <Section title="Sua evolução" actions={<a className="text-button" href="/api/study/history.csv">Exportar histórico</a>}>
     <Tabs label="Evolução" value={section} onChange={setSection} items={[[ 'observed', 'Histórico' ], ['scenarios', 'Cenários' ]]}/>
-    {section === 'observed' ? <Load resource={history}>{data => <>
-      <Metrics items={[[ 'Questões nas últimas 8 semanas', integer.format(data.weeks.reduce((sum, w) => sum + w.total_questions, 0)) ],
-        ['Questões novas com acerto exato', integer.format(data.performance.questions)],
-        ['Temas com amostra de novas', integer.format(data.performance.topics)]]}/>
+    {section === 'observed' ? <>
+      <Choose label="Histórico de" value={period} onChange={e => setPeriod(e.target.value)}
+        options={[[ '4', '4 semanas' ], ['8', '8 semanas'], ['all', 'Todo o período']]}/>
+      <Load resource={history}>{data => <>
+      <Metrics items={[[ 'Questões registradas', integer.format(data.history.volume) ],
+        ['Acerto em novas', percentLabel(data.history.accuracy)], ['Dias com estudo', data.history.study_days]]}/>
+      <div className="chart-pair">
+        <TrendChart title="Acerto e convicção em questões novas" maximum={100} format={percentLabel} series={[
+          {label:'Acerto', points: chartPoints(data.history.weeks, 'accuracy')},
+          {label:'Com convicção', style:'secondary', points:chartPoints(data.history.weeks, 'conviction')},
+        ]}/>
+        <TrendChart title="Questões por semana" series={[
+          {label:'Registradas', points:chartPoints(data.history.weeks, 'volume')},
+          {label:'Referência atual', style:'projected', points:chartPoints(data.history.weeks, 'target')},
+        ]}/>
+      </div>
+      <Details title="Acerto por área">
+        <PageTable rows={data.history.areas} columns={[[ 'Área', r => r.area ], ['Questões novas', r => r.n ],
+          ['Acerto', r => percentLabel(r.rate)], ['Faixa de 95% (Wilson)', r => `${percentLabel(r.lower)} a ${percentLabel(r.upper)}`]]}/>
+      </Details>
       <PageTable rows={data.weeks} columns={[
         ['Semana', w => `${dayLabel(w.start)} a ${dayLabel(w.end)}`], ['Questões', w => w.total_questions],
         ['Novas', w => w.new_questions], ['Por área', w => w.area_questions], ['Em simulados', w => w.mock_questions],
         ['Acerto em novas', w => w.new_exact.n ? `${percentLabel(w.new_exact.accuracy_pct)} · n=${w.new_exact.n}` : '—'],
         ['Cards', w => w.card_responses],
       ]}/>
-    </>}</Load> : <>
+      </>}</Load>
+    </> : <>
       <Choose label="Cenário de espaçamento" value={spacing} onChange={e => setSpacing(e.target.value)}
         options={[[ 'progressive', 'Atingindo a meta nas revisões' ], ['unchanged', 'Mantendo os intervalos atuais' ]]}/>
       <Load resource={forecast}>{data => {
         const point = data.snapshot.points.find(row => row.date === selected) || data.snapshot.points.at(-1);
+        const points = data.snapshot.points.filter(row => row.date <= point.date);
+        const outlook = data.outlooks[point.date];
+        const weekly = data.performance.weekly;
+        const accuracy = weekly.map(row => ({date:row.date, value:100*row.accuracy}));
         return <>
           <Field label="Data do cenário" type="date" min={data.as_of} max={data.end}
             value={selected || data.end} onChange={event => setSelected(event.target.value)}/>
           <Metrics items={[[ 'Temas com questões individuais', point.covered ], ['Cobertura dos temas', percentLabel(point.coverage_pct)],
             ['Questões previstas', integer.format(point.future_attempts)], ['Revisões na fila', point.reviews_waiting]]}/>
-          <small>Estimativa condicional para {dayLabel(point.date)}. O histórico realizado permanece em outra aba.</small>
+          <Tabs label="Gráfico do cenário" value={chart} onChange={setChart}
+            items={[[ 'coverage','Cobertura' ], ['volume','Questões'], ['accuracy','Rendimento']]}/>
+          {chart === 'coverage' && <TrendChart title="Cobertura individual dos temas" maximum={100} format={percentLabel} series={[
+            {label:'Hoje', points:chartPoints(points.slice(0,1), 'coverage_pct')},
+            {label:'Prevista', style:'projected', points:chartPoints(points, 'coverage_pct')},
+          ]}/>}
+          {chart === 'volume' && <TrendChart title="Respostas acumuladas no app" series={[
+            {label:'Registradas', points:chartPoints(data.snapshot.history, 'attempts')},
+            {label:'Previstas', style:'projected', points:chartPoints(points, 'attempts')},
+          ]}/>}
+          {chart === 'accuracy' && <>
+            <TrendChart title="Rendimento em questões novas" maximum={100} format={percentLabel} series={[
+              {label:'Acerto', points:accuracy},
+              {label:'Com convicção', style:'secondary', points:weekly.map(row =>
+                ({date:row.date, value:row.conviction == null ? null : 100*row.conviction}))},
+              ...(outlook.estimate == null || !accuracy.length ? [] : [{label:'Cenário condicional', style:'projected',
+                points:[{date:data.as_of, value:accuracy.at(-1).value}, {date:point.date, value:100*outlook.estimate}]}]),
+            ]}/>
+            <small>{outlook.estimate == null ? outlook.reason
+              : `${outlook.method} · ${percentLabel(100*outlook.estimate)} · faixa de ${percentLabel(100*outlook.lower)} a ${percentLabel(100*outlook.upper)}`}</small>
+          </>}
+          <Details title="Comparar outra carga de questões">
+            <form className="study-form" onSubmit={e => {e.preventDefault(); setQuestions(num(new FormData(e.currentTarget), 'questions'));}}>
+              <NumberField label="Questões por dia no cenário" name="questions" min={1} max={1000}
+                defaultValue={questions || data.profile.max_questions} required/>
+              <div className="button-list">
+                <Button type="submit">Projetar com esta carga</Button>
+                {questions && <Button onClick={() => setQuestions(null)}>Voltar à rotina atual</Button>}
+              </div>
+            </form>
+          </Details>
           <Details title="Marcos do estudo">
             <PageTable rows={data.snapshot.achievements} columns={[[ 'Marco', r => r.title ],
               ['Estado', r => r.earned ? 'Realizado' : r.projected_date ? 'Previsto' : 'Ainda sem data'],
@@ -199,6 +254,10 @@ function Evolution() {
       }}</Load>
     </>}
   </Section>;
+}
+
+function chartPoints(rows, field) {
+  return rows.map(row => ({date:row.date, value:row[field]}));
 }
 
 function Mentor({onSaved}) {
