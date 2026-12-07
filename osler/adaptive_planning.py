@@ -206,9 +206,25 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         else: interval=max(1,math.ceil(interval/(1+.5*incidence_strength)))
         if not committed: interval=initial_interval(snapshot if snapshot_current else None,profile,incidence_strength)
         if alert and not balanced and alert['n']>=minimum: interval=min(interval,params.failure_interval if alert['percent']<params.raw_low_threshold else params.second_interval)
+        repeat_recheck=None
         if balanced:
-            latest_primary=next((e for e in reversed(daily_evidence(entries,as_of,profile.min_block)) if e['mode']==source and e['n']>=profile.min_block),None)
-            if latest_primary and latest_primary['rate']<params.failure_threshold: interval=min(interval,params.failure_interval)
+            evidence_days=daily_evidence(entries,as_of,minimum,params.raw_low_threshold)
+            latest_primary=next((e for e in reversed(evidence_days) if e['mode']==source and e['n']>=minimum),None)
+            if latest_primary and latest_primary['rate']<params.failure_threshold:
+                recent_check=evidence_days[-1]
+                qualifies=(recent_check['exact'] and recent_check['n']>=max(8,minimum)
+                    and recent_check['rate']>=max(.85,params.intermediate_threshold,profile.target_accuracy/100-.05)
+                    and (_date(recent_check['day'])-_date(latest_primary['day'])).days>=params.spaced_min_days)
+                if recent_check['mode']=='repetidas':
+                    # Repetição não substitui falha em uma amostra representativa.
+                    qualifies=qualifies and latest_primary['n']<max(minimum,params.minimum_block)
+                if not qualifies:
+                    interval=min(interval,params.failure_interval)
+                elif recent_check['mode']=='repetidas' and not (manual_adverse or registered_error or linked_adverse):
+                    # O bom resultado posterior permite espaçar a checagem de
+                    # um sinal curto, mantendo o baixo acerto em novas visível.
+                    interval=max(interval,params.first_interval)
+                    repeat_recheck=recent_check['day']
         if balanced and (manual_adverse or registered_error): interval=min(interval,params.failure_interval)
         if reported_difficulty: interval=min(interval,params.first_interval)
         # Em modo por tema, os lotes históricos continuam sinalizando risco,
@@ -265,7 +281,8 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         if known: theme_contacts.append(known)
         if snapshot and snapshot['last_contact']: theme_contacts.append(snapshot['last_contact'])
         theme_last=max(theme_contacts,default=None)
-        due=(_date(spacing['last_evidence_day'])+timedelta(days=interval)).isoformat() if spacing['last_evidence_day'] else (_date(theme_last)+timedelta(days=interval)).isoformat() if theme_last else None
+        evidence_day=repeat_recheck or spacing['last_evidence_day'] or theme_last
+        due=(_date(evidence_day)+timedelta(days=interval)).isoformat() if evidence_day else None
         coordination=None
         if balanced:
             due,coordination=coordinate_due(due,pending,profile,as_of,spacing['last_evidence_day'] or theme_last,
@@ -288,6 +305,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         phase=learning_state({'seen':seen,'n':evidence['exact_n'],'rate':evidence['observed'],'lower':evidence['interval'][0] if evidence['interval'] else None,
                               'source':source if balanced else confidence_source,'overdue':overdue,'pending_due':pending_due,'raw_rate':raw_signal},profile)
         if balanced and phase=='dominado' and spacing['streak']<2: phase='aprendendo'
+        if repeat_recheck and phase=='dominado': phase='aprendendo'
         if linked_adverse: phase='alerta'
         if safety_alert and snapshot['unique_questions']>=minimum and safety_rate<.6: phase='alerta'
         if not committed and seen and not low_accuracy and not reduced_due: phase='aprendendo'
@@ -324,6 +342,9 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                 completed_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of),
                 representative_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of and not e.get('review_of')))
         states[-1].update(question_dose(states[-1],profile,entries,as_of))
+        if repeat_recheck and not states[-1].get('weak_recent_transfer'):
+            states[-1].update(spaced_repeat_recheck=repeat_recheck,
+                dose_reason='Confirme com questões novas ou mistas após o bom acerto em repetidas.')
         if balanced and states[-1].get('weak_recent_transfer'):
             # O último contato curto pode ser insuficiente para estimar
             # domínio, mas uma falha objetiva relevante não deve ficar

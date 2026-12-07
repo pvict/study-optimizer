@@ -81,6 +81,8 @@ def result_feedback(view,session_id):
         coordinated=bool(balanced and pending and next_contact==pending['due_date'] and next_kind=='combined')
         if dose_kind=='maintenance': next_action='Faça a manutenção com uma amostra de diferentes partes do tema; use novos exemplos quando possível.'
         elif dose_kind in {'diagnostic','practice'}: next_action='No próximo bloco, explore diferentes partes do tema e informe também a convicção.'
+        if state.get('spaced_repeat_recheck'):
+            next_action='Confirme o aprendizado com questões novas ou mistas. O bom acerto em repetidas permite espaçar essa checagem.'
         if next_kind=='lot_only': next_action='Faça o retorno vinculado das respostas indicadas. Esse encontro já faz parte da carga; não exige um bloco completo adicional.'
         if state.get('small_bank'):
             reference=state.get('theme_recommended_questions',state['recommended_questions'])

@@ -281,6 +281,31 @@ def test_same_day_weak_repeated_result_is_not_hidden_by_new_questions():
     assert not t['strong_recent_transfer']
 
 
+def test_successful_spaced_repetition_releases_failure_interval_without_claiming_mastery():
+    p=profile(return_mode='theme',min_block=6)
+    first=block('2026-10-24',n=26,correct=21,confident=15)
+    failed=block('2026-12-03',n=7,correct=3,confident=3)
+    repeat=block('2026-12-07',n=15,correct=14,confident=9,mode='repetidas')
+    t=state([first,failed,repeat],'2026-12-07',p)
+    assert t['theme_review_due']=='2026-12-14'
+    assert t['review_interval_days']==7
+    assert t['performance']['exact_n']==33 and t['performance']['exact_correct']==24
+    assert t['learning_state']!='dominado'
+    assert not t['strong_recent_transfer']
+
+
+@pytest.mark.parametrize(('when','n','correct'),[
+    ('2026-12-04',15,14), ('2026-12-07',7,7), ('2026-12-07',15,9),
+])
+def test_repeated_sample_cannot_release_current_difficulty_without_enough_evidence(when,n,correct):
+    p=profile(return_mode='theme',min_block=6)
+    failed=block('2026-12-03',n=7,correct=3,confident=3)
+    repeat=block(when,n=n,correct=correct,confident=correct,mode='repetidas')
+    t=state([failed,repeat],when,p)
+    assert t['review_interval_days']==3
+    assert not t.get('spaced_repeat_recheck')
+
+
 def test_repeated_and_approximate_success_alone_do_not_unlock_strong_taper():
     p=replace(profile(),return_mode='theme')
     exact=block(n=20,correct=18,confident=None)
