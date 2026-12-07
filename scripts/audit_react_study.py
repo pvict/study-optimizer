@@ -89,6 +89,10 @@ def verify(output, channel):
 
                     nav('Configuração e dados')
                     expect(page.get_by_role('heading', name='Meta e rotina')).to_be_visible()
+                    page.get_by_text('Roteiro simplificado', exact=True).click()
+                    page.get_by_label('Tipo de dia').select_option('plantao')
+                    page.get_by_label('Tempo disponível').select_option('90')
+                    expect(page.get_by_text('Resolva questões e entenda a correção')).to_be_visible()
                     page.get_by_role('button', name='Atualizar dados', exact=True).click()
                     expect(page.get_by_label('Tabela do Planner (HTML ou TXT)')).to_be_visible()
                     capture('dados')
@@ -105,6 +109,11 @@ def verify(output, channel):
                     expect(page.get_by_label('Ir para uma data')).to_be_visible()
                     page.get_by_role('button', name='Mês', exact=True).click()
                     capture('agenda')
+                    page.get_by_text('Simulação de tempo e capacidade', exact=True).click()
+                    page.get_by_label('Período em dias').fill('5')
+                    page.get_by_role('button', name='Simular rotina', exact=True).click()
+                    expect(page.get_by_role('button', name='Baixar rotina CSV')).to_be_visible()
+                    capture('simulacao')
                     page.close()
                 browser.close()
             finally:

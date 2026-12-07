@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {CardsImportForm, HtmlFields, htmlSource} from './flashcards.jsx';
 import {ReportTools} from './reports.jsx';
 import {RoutineForm} from './study-day.jsx';
+import {GuideTools, Scenarios} from './tools.jsx';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, Modal, NumberField, PageTable, Pager, ReviewForm, Section,
   Tabs, Toggle, dayLabel, fold, integer, labelPath, num, opt, optionalNum, study, useResource,
@@ -22,6 +23,7 @@ export function Settings({onSaved, initialTab = 'routine'}) {
         <Section title="Meta e rotina"><RoutineForm onSaved={onSaved}/></Section>
         <ReviewStrategy onSaved={onSaved}/>
         <Section title="Parâmetros e calibração"><Parameters onSaved={onSaved}/></Section>
+        <Details title="Roteiro simplificado"><GuideTools onSaved={onSaved}/></Details>
       </div>}
       {section === 'targets' && <div className="stack"><Targets onSaved={onSaved}/>
         <Section title="Pesos e revisão final"><ExamPreparation onSaved={onSaved}/></Section>
@@ -343,7 +345,7 @@ function Backups({onSaved}) {
   </Section>;
 }
 
-export function Replanning({onSaved}) {
+export function Replanning({onSaved, onExams}) {
   const resource = useResource('replan');
   const [mode, setMode] = useState('replan');
   function done(message) {resource.refresh(); onSaved(message);}
@@ -378,15 +380,33 @@ export function Replanning({onSaved}) {
       </ReviewForm>
       {data.active.length > 0 && <Details title="Distribuições ativas">
         <PageTable rows={data.active} columns={[[ 'Registro', r => dayLabel(r.created_day) ],
-          ['Início', r => dayLabel(r.start)], ['Ação', r => <ConfirmAction title="Desfazer distribuição"
+          ['Início', r => dayLabel(r.start || Object.keys(r.overrides || {})[0])], ['Ação', r => <ConfirmAction
+            title={r.scope === 'mock_day' ? 'Restaurar meta normal' : 'Desfazer distribuição'}
             confirm={() => study('replan/cancel', {id: r.id, token: data.token})} onSaved={() => done('Distribuição desfeita.')}>
-            <p>O planejamento desta distribuição será desfeito.</p>
+            <p>{r.scope === 'mock_day' ? 'Restaurar a meta deste dia e preservar o resultado do simulado.'
+              : 'O planejamento desta distribuição será desfeito.'}</p>
           </ConfirmAction>]]}/>
       </Details>}
     </>}</Load>
     <Details title="Reorganizar minha retomada"><Recovery onSaved={onSaved}/></Details>
     <Details title="Plano de corte temporário"><Triage onSaved={onSaved}/></Details>
+    <CapacityComparison day={resource.data?.day}/>
+    <Details title="Simulação de tempo e capacidade"><Scenarios onSaved={onSaved}/></Details>
+    {onExams && <Button onClick={onExams}>Programar ou reagendar simulados</Button>}
   </Section>;
+}
+
+function CapacityComparison({day}) {
+  const [open, setOpen] = useState(false);
+  const resource = useResource(open && day ? `capacity?start=${day}` : null);
+  return <Details title="Equilíbrio dos próximos 14 dias" onToggle={e => setOpen(e.currentTarget.open)}>
+    <Load resource={resource}>{data => <PageTable
+      rows={[{...data.fixed, label:'Fixa'}, {...data.adaptive, label:'Adaptativa'}]} columns={[
+        ['Rotina', r => r.label], ['Revisões em risco', r => r.risk_topics], ['Questões', r => r.planned_questions],
+        ['Questões de temas novos', r => r.new_questions], ['Temas novos', r => r.new_topics],
+        ['Dias com menos novos', r => r.adjusted_days],
+      ]}/>}</Load>
+  </Details>;
 }
 
 function Triage({onSaved}) {

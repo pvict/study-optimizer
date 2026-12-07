@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from osler import run_web
 from osler.adaptive_service import AdaptiveService
+from osler.extraction import extract_pdf
 from osler.planner_service import today_local
 from osler.storage import Repository
 from scripts.check_bento_tools import seed_cards
@@ -194,3 +195,44 @@ def test_record_confirmation_retry_and_plan_update(scenario):
         assert len(service.store.events()) == before+1
     with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
         assert client.post('/api/blocks', json=payload, headers=headers).status_code == 403
+
+
+def test_report_tools_compare_saved_sources_and_classify(scenario, sample_pdf):
+    repository = Repository(scenario)
+    query = {'day': today_local().isoformat()}
+    for kind in ('qbank', 'flashcards'):
+        content = sample_pdf(kind=kind)
+        report = extract_pdf(content, f'{kind}.pdf')
+        repository.save_report(report, content)
+        query[kind] = report.file_sha256
+    with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        for route in ('matching', 'classification', 'dashboard', 'audit', 'checklists'):
+            params = query if route == 'classification' else {k: query[k] for k in ('qbank','flashcards')} if route in (
+                'dashboard','matching') else {}
+            response = client.get('/api/study/reports/' + route, params=params)
+            assert response.status_code == 200, (route, response.text)
+        csv = client.get('/api/study/reports/classification/export', params=query)
+        assert csv.status_code == 200
+        assert 'registro_id' in csv.text
+
+
+def test_saved_scenario_does_not_change_study_plan(scenario):
+    cfg = run_web.Config(local=scenario, allow_writes=True)
+    headers = {'X-Ritmo-Request': '1'}
+    with TestClient(run_web.create_app(cfg)) as client:
+        before = client.get('/api/today').json()
+        settings = client.get('/api/study/tools/scenarios').json()
+        payload = {'config': {**settings['default'], 'days': 5}, 'name': 'Semana de conferência'}
+        response = client.post('/api/study/tools/scenarios/preview', json=payload)
+        assert response.status_code == 200, response.text
+        assert len(response.json()['days']) == 5
+        save = client.post('/api/study/tools/scenarios/save', json=payload, headers=headers)
+        assert save.status_code == 200, save.text
+        profiles = client.get('/api/study/tools/scenarios').json()['profiles']
+        assert profiles[0]['config']['days'] == 5
+        guide = client.get('/api/study/tools/guide', params={'kind': 'plantao', 'minutes': 85})
+        assert guide.status_code == 200, guide.text
+        assert sum(block['minutes'] for block in guide.json()['blocks']) == 45
+        after = client.get('/api/today').json()
+        assert after['target'] == before['target']
+        assert after['blocks'] == before['blocks']

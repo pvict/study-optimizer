@@ -130,6 +130,11 @@ def report_routes(run, write, attachment):
     def audit():
         return run(lambda s: {'events': s.repository.audit_events(), 'decisions': decision_timeline(s.repository)})
 
+    @router.get('/dashboard')
+    def dashboard(qbank: Digest, flashcards: Digest):
+        from .dashboard import build_dashboard
+        return run(lambda s: build_dashboard(s.repository, qbank, flashcards, today_local().isoformat()))
+
     def classify_pair(payload):
         def read(s):
             valid_date(payload.day)

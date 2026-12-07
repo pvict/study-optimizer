@@ -151,6 +151,7 @@ export function RoutineForm({compact = false, onSaved, onBusy}) {
         minimum_new_share: num(f, 'minimum_new_share') / 100, workload_mode: f.get('workload_mode'),
         target_accuracy: compact ? model.target_accuracy : num(f, 'target_accuracy'),
         minutes_per_question: compact ? model.minutes_per_question : num(f, 'minutes_per_question'),
+        mock_cadence_days: compact ? null : num(f, 'mock_cadence_days'),
       })}
       save={p => study('profile', p)} summary={p => <Metrics items={[
         ['Questões por dia', p.max_questions], ['Temas por dia', p.max_topics],
@@ -164,6 +165,10 @@ export function RoutineForm({compact = false, onSaved, onBusy}) {
         <NumberField label="Minutos por questão" name="minutes_per_question" min={0.1} max={1440}
           step="0.1" defaultValue={model.minutes_per_question} required/>
       </div>}
+      {!compact && <Details title="Frequência de simulados">
+        <NumberField label="Lembrete a cada quantos dias? (0 desliga)" name="mock_cadence_days" max={365}
+          defaultValue={model.mock_cadence_days} required/>
+      </Details>}
       <div className="fields">
         <NumberField label="Máximo de temas por dia" name="max_topics" min={1} max={10} defaultValue={model.max_topics} required/>
         <NumberField label="Questões de temas novos (%)" name="new_share" max={100} defaultValue={Math.round(model.new_share*100)} required/>

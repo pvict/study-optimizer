@@ -312,6 +312,7 @@ class Profile(Expected):
     new_share: float
     minimum_new_share: float
     workload_mode: Literal['fixed', 'adaptive']
+    mock_cadence_days: Int | None = None
 
 
 class Checkin(Expected):
@@ -1019,9 +1020,13 @@ def feature_routes(storage, authenticate, write_access):
             return {'token': report['token'], 'day': report['view']['date'],
                     'backlog': [{k: r.get(k) for k in ('topic_id', 'path', 'original_due', 'questions', 'days_late')}
                                 for r in report['backlog']],
-                    'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day')}
+                    'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day', 'overrides')}
                                for r in report['active'] if r.get('scope') not in {'mock_schedule', 'area_practice'}]}
         return run(read)
+
+    @router.get('/capacity')
+    def capacity(start: Day):
+        return run(lambda s: s.workload_comparison(start, 14))
 
     @router.post('/replan/preview')
     def replan_preview(payload: Replan):
@@ -1116,7 +1121,10 @@ def feature_routes(storage, authenticate, write_access):
     def save_profile(payload: Profile):
         def save(s):
             current = s.store.profile()['configured_profile']
-            model = AdaptiveProfile(**{**current, **payload.model_dump(exclude={'id', 'token'})})
+            updates = payload.model_dump(exclude={'id', 'token'})
+            if updates['mock_cadence_days'] is None:
+                updates.pop('mock_cadence_days')
+            model = AdaptiveProfile(**{**current, **updates})
             return s.store.save_profile(model, payload.id or None, expected_planning_token=payload.token)
         return {'saved': run(save, save=True)}
 
@@ -1345,5 +1353,7 @@ def feature_routes(storage, authenticate, write_access):
         return apply('restore', payload, save)
 
     from .run_reports import report_routes
+    from .run_tools import tool_routes
     router.include_router(report_routes(run, write, _attachment))
+    router.include_router(tool_routes(run, write))
     return router

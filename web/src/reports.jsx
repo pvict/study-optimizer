@@ -15,20 +15,42 @@ export function ReportTools({sources, onSaved}) {
   const ready = pair.qbank && pair.flashcards;
   return <div className="stack">
     <Tabs label="Ferramentas de relatórios" value={tab} onChange={setTab} items={[
-      ['matching','Cruzamento'], ['classification','Classificação'], ['compare','Comparar capturas'],
+      ['matching','Cruzamento'], ['classification','Classificação'], ['dashboard','Visão geral'], ['compare','Comparar capturas'],
       ['checklist','Checklists'], ['audit','Auditoria'],
     ]}/>
-    {['matching','classification'].includes(tab) && (ready ? <div className="fields">
+    {['matching','classification','dashboard'].includes(tab) && (ready ? <div className="fields">
       <Choose label="Relatório Qbank" options={available('qbank')} value={pair.qbank} onChange={e => setQbank(e.target.value)}/>
       <Choose label="Relatório de flashcards" options={available('flashcards')} value={pair.flashcards} onChange={e => setFlashcards(e.target.value)}/>
     </div> : <p className="muted">Importe um relatório completo de Qbank e um de flashcards para comparar os temas.</p>)}
     {tab === 'matching' && ready && <Matching key={pair.qbank + pair.flashcards} pair={pair} onSaved={onSaved}/>}
     {tab === 'classification' && ready && <Load resource={dates}>{data => <Classification key={pair.qbank + pair.flashcards}
       pair={pair} today={data.day} onSaved={onSaved}/>}</Load>}
+    {tab === 'dashboard' && ready && <ReportDashboard pair={pair}/>}
     {tab === 'compare' && <Compare sources={sources}/>}
     {tab === 'checklist' && <Checklists onSaved={onSaved}/>}
     {tab === 'audit' && <Audit/>}
   </div>;
+}
+
+function ReportDashboard({pair}) {
+  const resource = useResource(`reports/dashboard?${new URLSearchParams(pair)}`);
+  return <Load resource={resource}>{data => <div className="stack">
+    <Metrics items={[[ 'Questões respondidas no PDF', data.qbank.studied ?? '—' ],
+      ['Flashcards estudados no PDF', data.flashcards.studied ?? '—'],
+      ['Reavaliações de checklist', data.reevaluation_due]]}/>
+    <PageTable rows={data.areas} columns={[[ 'Área', r => r.area ], ['Questões respondidas', r => r.qbank_studied ],
+      ['Acerto PDF', r => r.qbank_metric], ['Flashcards estudados', r => r.flashcards_studied],
+      ['Cobertura de flashcards', r => r.flashcards_metric]]}/>
+    <Details title="Decisões e medições">
+      <PageTable rows={Object.entries(data.planner)} columns={[[ 'Decisão', r => r[0].replaceAll('_',' ') ], ['Itens', r => r[1]]]}/>
+      <PageTable rows={Object.values(data.manual_measurements)} columns={[[ 'Data informada', r => dayLabel(r.observed_date) ],
+        ['Origem', r => r.source], ['Quantidade', r => r.count], ['Horizonte em dias', r => r.horizon_days ?? '—']]}/>
+    </Details>
+    <Details title="Muitos flashcards e pouca prática">
+      <PageTable rows={data.practice_gaps} columns={[[ 'Tema', r => r.hierarquia ], ['Flashcards', r => r.cartoes_estudados_pdf],
+        ['Questões respondidas', r => r.respondidas_pdf ?? '—']]}/>
+    </Details>
+  </div>}</Load>;
 }
 
 function Matching({pair, onSaved}) {

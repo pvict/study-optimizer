@@ -493,7 +493,7 @@ function App() {
               referenceDay={agendaDay} onAdjust={shownMonth?.writes ? setAdjust : null}
               onOpenToday={() => go('today')}/>}
         </section>
-        <div className="agenda-tools"><Replanning onSaved={changed}/></div>
+        <div className="agenda-tools"><Replanning onSaved={changed} onExams={() => go('exams', 'schedule')}/></div>
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
         : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onStudy={setStudySelection} onSaved={changed} generation={generation}/>
         : page === 'cards' ? <Flashcards onSaved={changed}/>
