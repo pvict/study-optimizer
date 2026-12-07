@@ -30,3 +30,49 @@ O Streamlit pode hibernar e o Supabase pode pausar projetos pouco ativos. Ao vol
 Arquivos individuais acima de 64 MB e conjuntos acima de 512 MB são recusados com preservação dos dados. PDFs, Planner HTML, exportações e registros permanecem no armazenamento privado, fora do GitHub.
 
 Referências: https://supabase.com/pricing ; https://supabase.com/docs/guides/platform/free-project-pausing ; https://docs.streamlit.io/deploy/streamlit-community-cloud/get-started/trust-and-security .
+
+# Cloud Run
+
+O piloto web usa React e FastAPI no mesmo serviço. Hoje, Agenda e o registro de
+blocos comuns reaproveitam o planejador e o histórico existentes. Simulados,
+lotes vinculados, agrupamentos, importações e ajustes continuam disponíveis no
+endereço do Streamlit durante a transição. O piloto inicia em modo de leitura.
+
+## Build e acesso
+
+1. Use um projeto com faturamento ativo. Ative Cloud Run, Cloud Build, Artifact
+   Registry, Secret Manager e IAP. A identidade de execução deve ser dedicada ao
+   app e ter `roles/secretmanager.secretAccessor` apenas no segredo do app. Use
+   uma identidade de build com `roles/run.builder`.
+2. Gere o contexto a partir da revisão Git com
+   `python scripts/cloud_run_source.py <pasta-nova>`. A lista de arquivos
+   inclui o código e os recursos estáticos verificados. O banco, os originais e
+   a configuração local ficam fora do contexto.
+3. Crie um segredo no Secret Manager com um TOML contendo somente `[cloud]` e
+   as chaves `host`, `user` e `password` do papel restrito do Supabase. Monte
+   uma versão fixada do segredo em `/etc/ritmo/storage.toml`.
+4. Faça deploy a partir da pasta gerada com acesso autenticado do Cloud Run,
+   verificação IAM ativa, uma instância máxima e zero instâncias mínimas.
+   Configure as variáveis abaixo. Mantenha `RITMO_ENABLE_WRITES=0` na primeira
+   conferência.
+5. Ative [IAP diretamente no Cloud Run](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run).
+   No primeiro uso em projeto pessoal, configure pela console a identidade
+   externa do próprio usuário. Conceda `roles/iap.httpsResourceAccessor` no
+   serviço apenas à conta do usuário e siga a documentação para a permissão
+   invoker da identidade do IAP.
+6. Teste acesso anônimo negado e acesso da conta autorizada no navegador.
+   Confira meta, blocos e calendário contra o app atual. Só habilite a
+   gravação depois de conferir a persistência e o acesso privado.
+
+| Variável | Valor |
+| --- | --- |
+| `RITMO_IAP_AUDIENCE` | `/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE` |
+| `RITMO_OWNER_EMAIL` | Conta autorizada no IAP |
+| `RITMO_STORAGE_SECRET` | `/etc/ritmo/storage.toml` |
+| `RITMO_ENABLE_WRITES` | `0` durante a conferência, `1` para liberar blocos comuns |
+
+Para testar com um banco descartável, instale `cloud/run-dev-requirements.txt`,
+execute `npm ci --prefix web` e `npm run build --prefix web`, defina
+`RITMO_LOCAL_DATA` para a pasta de teste e execute
+`python -m uvicorn osler.run_web:app --host 127.0.0.1`. A configuração local
+é ignorada quando o Cloud Run fornece `K_SERVICE`.

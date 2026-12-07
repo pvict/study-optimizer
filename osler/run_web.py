@@ -1,0 +1,265 @@
+"""API e interface do Ritmo R1 em uma única origem no Cloud Run."""
+from calendar import Calendar
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date
+from functools import lru_cache
+import os
+from pathlib import Path
+import tempfile
+import tomllib
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from google.auth import exceptions as auth_errors
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
+from cachecontrol import CacheControl
+import requests
+from pydantic import BaseModel, ConfigDict, Field
+
+from .adaptive_service import AdaptiveService
+from .cloud_postgres import SupabasePostgres
+from .cloud_store import CloudError, CloudWorkspace
+from .error_cards_service import ErrorCardsService
+from .home_calendar import calendar_activity
+from .home_priorities import priority_analysis
+from .mock_exams import MockExams
+from .models import stable_topic_id
+from .planner_service import today_local
+from .storage import Repository
+from .study_dashboard import date_label, hero_state
+from .study_feedback import day_activity, result_feedback, study_signal_labels
+from .study_models import StudyEntry
+
+
+ROOT = Path(__file__).resolve().parents[1]
+IAP_CERTS = 'https://www.gstatic.com/iap/verify/public_key'
+IAP_ISSUER = 'https://cloud.google.com/iap'
+
+
+class BlockResult(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    request_id: UUID
+    day: date
+    topic_id: str = Field(min_length=1, max_length=128)
+    questions: int = Field(strict=True, ge=1, le=1000000)
+    correct: int = Field(strict=True, ge=0, le=1000000)
+    confident_correct: int | None = Field(default=None, strict=True, ge=0, le=1000000)
+    cards_created: int = Field(default=0, strict=True, ge=0, le=5000)
+
+
+@dataclass(frozen=True)
+class Config:
+    audience: str = ''
+    owner: str = ''
+    secret: str = ''
+    local: Path | None = None
+    allow_writes: bool = False
+
+    @classmethod
+    def environment(cls):
+        local = os.environ.get('RITMO_LOCAL_DATA')
+        return cls(
+            audience=os.environ.get('RITMO_IAP_AUDIENCE', ''),
+            owner=os.environ.get('RITMO_OWNER_EMAIL', '').casefold(),
+            secret=os.environ.get('RITMO_STORAGE_SECRET', ''),
+            local=Path(local) if local and not os.environ.get('K_SERVICE') else None,
+            allow_writes=os.environ.get('RITMO_ENABLE_WRITES') == '1',
+        )
+
+
+@lru_cache(maxsize=1)
+def _google_request():
+    return GoogleRequest(session=CacheControl(requests.Session()))
+
+
+def _identity(config, assertion):
+    if not config.audience or not config.owner or not assertion:
+        raise HTTPException(401, 'Entre com a conta autorizada.')
+    try:
+        claims = id_token.verify_token(assertion, _google_request(), audience=config.audience,
+                                       certs_url=IAP_CERTS, clock_skew_in_seconds=30)
+    except auth_errors.TransportError:
+        raise HTTPException(503, 'O login do Google está indisponível. Tente novamente.') from None
+    except (auth_errors.GoogleAuthError, TypeError, ValueError):
+        raise HTTPException(401, 'Sessão inválida. Entre novamente.') from None
+    email = claims.get('email')
+    if claims.get('iss') != IAP_ISSUER or not isinstance(email, str) or email.casefold() != config.owner:
+        raise HTTPException(403, 'Esta conta não tem acesso ao Ritmo R1.')
+
+
+@lru_cache(maxsize=1)
+def _workspace(secret):
+    try:
+        with Path(secret).open('rb') as source:
+            config = tomllib.load(source)['cloud']
+        remote = SupabasePostgres(config['host'], config['user'], config['password'])
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(503, 'O armazenamento do Ritmo R1 ainda não foi configurado.') from None
+    path = Path(tempfile.gettempdir()) / 'ritmo-cloud-run' / str(os.getpid()) / 'data'
+    return CloudWorkspace(path, remote)
+
+
+@contextmanager
+def _service(config, *, write=False):
+    if config.local is not None:
+        if not (config.local/'osler.sqlite3').is_file():
+            raise HTTPException(503, 'Base de estudo local indisponível.')
+        yield AdaptiveService(Repository(config.local))
+        return
+    workspace = _workspace(config.secret)
+    with workspace.cycle(read_only=not write):
+        if not workspace.initialized:
+            raise HTTPException(503, 'O histórico ainda não está disponível no armazenamento online.')
+        yield AdaptiveService(Repository(workspace.root))
+
+
+def _blocks(plan):
+    return [*plan['items'], *plan.get('optional_items', [])]
+
+
+def _ordinary_block(item):
+    return not item.get('group_members') and not item.get('fragment_group') and item.get('review_kind') not in {'lot_only', 'combined'}
+
+
+def _block(item, day):
+    return {
+        'id': item['topic_id'], 'path': item['path'], 'questions': item['questions'], 'stage': item['stage'],
+        'register': _ordinary_block(item), 'group': item.get('group_member_paths', []),
+        'signals': study_signal_labels(item, day),
+    }
+
+
+def _today(service, view, writes):
+    plan, day = view['plan'], view['date']
+    results = MockExams(service.repository).active()
+    priorities = priority_analysis(view, service.guide.datasets(), results, view['agenda']['active'])
+    activity = day_activity(view)
+    cards = ErrorCardsService(service.repository).overview(day, question_view=view)
+    kind = 'external' if plan.get('routine_override', {}).get('mode') == 'external_day' else hero_state(view)
+    return {
+        'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
+        'target': plan['target_questions'], 'done': plan['done_questions'], 'pending': plan['questions'],
+        'blocks': [_block(i, day) for i in plan['items']],
+        'optional': [_block(i, day) for i in plan.get('optional_items', [])],
+        'completed': [{'id': s['session_id'], 'path': s['entry']['path'], 'questions': s['entry']['questions'],
+                       'correct': s['entry'].get('correct')} for s in activity['events']],
+        'priorities': [{'path': row['path'], 'errors': row['known_errors'],
+                        'results': row['full_results'] + row['area_results']}
+                       for row in priorities['highlights']],
+        'flashcards': [{'path': item['path'], 'count': item['planned']} for item in cards['items']],
+        'area_tasks': [{key: t[key] for key in ('id','institution','area','questions','completed')}
+                       for t in plan.get('area_tasks', [])],
+    }
+
+
+def _month(service, view, today):
+    dates = list(Calendar().itermonthdates(today.year, today.month))
+    schedule = next((r for r in reversed(view['agenda']['active']) if r.get('scope') == 'mock_schedule'), {})
+    mock_dates = {}
+    for row in schedule.get('occurrences', []):
+        if row.get('date') and row.get('status') == 'reserved':
+            mock_dates.setdefault(row['date'], []).append(row.get('name') or 'Simulado completo')
+    notes, rest = calendar_activity(service, view, today, (dates[-1]-today).days+1, mock_dates,
+                                     MockExams(service.repository).active())
+    return [{'day': d.isoformat(), 'label': date_label(d.isoformat()),
+             'outside': d.month != today.month, 'rest': d.isoformat() in rest,
+             'activities': list(dict.fromkeys(notes[d.isoformat()]))} for d in dates]
+
+
+def _record(service, payload):
+    day = today_local().isoformat()
+    session_id = f'ritmo-web-{payload.request_id.hex}'
+    view = service.overview(day)
+    saved = next((e['entry'] for e in view['sessions'] if e['session_id'] == session_id), None)
+    if saved is not None:
+        fields = ('questions','correct','confident_correct','cards_created')
+        if saved['day'] != payload.day.isoformat() or stable_topic_id(saved['path']) != payload.topic_id or any(
+            saved.get(field, 0 if field == 'cards_created' else None) != getattr(payload, field)
+            for field in fields
+        ):
+            raise HTTPException(409, 'Este registro já foi salvo. Confira o histórico.')
+        return view, session_id
+    if payload.day.isoformat() != day:
+        raise HTTPException(409, 'O dia de estudo mudou. Abra o plano atualizado antes de registrar.')
+    item = next((i for i in _blocks(view['plan']) if i['topic_id'] == payload.topic_id), None)
+    if item is None or not _ordinary_block(item):
+        raise HTTPException(409, 'Atualize o plano ou registre este bloco no app atual.')
+    mode = ('mistas' if item.get('manual_pending') or item['new_questions'] and item['repeat_questions']
+            else 'repetidas' if item['repeat_questions'] else 'novas')
+    entry = StudyEntry(item['path'], day, payload.questions, payload.correct, mode=mode,
+                       confident_correct=payload.confident_correct, cards_created=payload.cards_created)
+    entry.validate()
+    service.remember_day(view)
+    service.save_entry(entry, session_id)
+    return service.overview(day), session_id
+
+
+def create_app(config=None):
+    config = config or Config.environment()
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def authenticated(request: Request):
+        if config.local is None:
+            _identity(config, request.headers.get('X-Goog-IAP-JWT-Assertion'))
+
+    @api.middleware('http')
+    async def privacy(request, call_next):
+        response = await call_next(request)
+        if not request.url.path.startswith(('/assets/', '/static/')):
+            response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['X-Frame-Options'] = 'DENY'
+        return response
+
+    @api.exception_handler(CloudError)
+    def storage_error(_, exc):
+        return JSONResponse({'detail': str(exc)}, status_code=503)
+
+    @api.get('/api/today', dependencies=[Depends(authenticated)])
+    def today():
+        with _service(config) as service:
+            day = today_local().isoformat()
+            return _today(service, service.overview(day), config.allow_writes)
+
+    @api.get('/api/agenda', dependencies=[Depends(authenticated)])
+    def agenda():
+        day = today_local()
+        with _service(config) as service:
+            return {'today': day.isoformat(), 'days': _month(service, service.overview(day.isoformat()), day)}
+
+    @api.post('/api/blocks', dependencies=[Depends(authenticated)])
+    def save_block(payload: BlockResult, request: Request):
+        if not config.allow_writes:
+            raise HTTPException(403, 'Registre pelo app atual durante a conferência desta versão.')
+        if request.headers.get('X-Ritmo-Request') != '1' or not request.headers.get('Content-Type','').startswith('application/json'):
+            raise HTTPException(403, 'Abra o formulário no Ritmo R1.')
+        try:
+            with _service(config, write=True) as service:
+                view, session = _record(service, payload)
+                result = result_feedback(view, session)
+                return {'accuracy': result['accuracy_pct'], 'conviction': result['conviction_pct'],
+                        'next_contact': result['next_contact'], 'today': _today(service, view, True)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    bundle = ROOT/'web'/'dist'
+    if (bundle/'assets').is_dir():
+        api.mount('/assets', StaticFiles(directory=bundle/'assets'))
+    api.mount('/static', StaticFiles(directory=ROOT/'static'))
+
+    @api.get('/', dependencies=[Depends(authenticated)], include_in_schema=False)
+    @api.get('/agenda', dependencies=[Depends(authenticated)], include_in_schema=False)
+    def interface():
+        if not (bundle/'index.html').is_file():
+            raise HTTPException(503, 'Compile a interface antes de abrir o aplicativo.')
+        return FileResponse(bundle/'index.html')
+
+    return api
+
+
+app = create_app()

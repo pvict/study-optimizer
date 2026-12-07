@@ -160,7 +160,7 @@ class CloudWorkspace:
         self.revision, self.manifest, self.pending = revision, manifest, False
 
     @contextmanager
-    def cycle(self):
+    def cycle(self, *, read_only=False):
         if _active.get() is self:
             yield self
             return
@@ -181,7 +181,7 @@ class CloudWorkspace:
                 try:
                     yield self
                 finally:
-                    if self.initialized:
+                    if self.initialized and not read_only:
                         self.checkpoint()
             finally:
                 if token is not None:

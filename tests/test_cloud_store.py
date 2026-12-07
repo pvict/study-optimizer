@@ -91,6 +91,23 @@ def test_competing_server_cannot_overwrite(tmp_path):
         assert total(first.root) == 19
 
 
+def test_read_only_workspace_skips_snapshot_creation(tmp_path, monkeypatch):
+    remote = MemoryRemote()
+    seed_workspace = CloudWorkspace(tmp_path/'initial', remote)
+    with seed_workspace.cycle():
+        seed(seed_workspace.root)
+    reader = CloudWorkspace(tmp_path/'reader', remote)
+
+    def unexpected_checkpoint():
+        pytest.fail('A leitura não deve preparar uma gravação.')
+
+    monkeypatch.setattr(reader, 'checkpoint', unexpected_checkpoint)
+    with reader.cycle(read_only=True):
+        assert total(reader.root) == 12
+    assert remote.revision == 1
+    assert remote.owner is None
+
+
 def test_failed_save_preserves_pending_data_and_retries_without_repeating(tmp_path):
     remote = MemoryRemote()
     first = CloudWorkspace(tmp_path/'a', remote)
