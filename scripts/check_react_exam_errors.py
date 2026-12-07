@@ -48,6 +48,17 @@ def verify(output, channel):
                     section = page.locator('section').filter(has=page.get_by_role('heading', name='Temas errados e reforço'))
                     inputs = section.locator('form').first.locator('input[type=number]')
                     expect(inputs).to_have_count(12)
+                    # Dense desktop type without shrinking touch keyboards on mobile.
+                    assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == '14px'
+                    assert inputs.first.evaluate('e=>getComputedStyle(e).fontSize') == ('16px' if width <= 600 else '14px')
+                    for field in (section.get_by_label('Escolher simulado ou treino'),
+                                  section.get_by_role('searchbox', name='Buscar tema errado'), inputs.first):
+                        unfocused = field.evaluate('e=>getComputedStyle(e).borderColor')
+                        focus = field.evaluate("""e=>{e.focus({preventScroll:true}); const s=getComputedStyle(e);
+                          return [s.outlineStyle, s.borderColor, s.boxShadow]}""")
+                        assert focus[0] == 'none' and focus[1] != unfocused, (width, theme, focus, unfocused)
+                        assert focus[2] == 'none' or 'inset' in focus[2]
+                        field.evaluate('e=>e.blur()')
                     metrics = inputs.evaluate_all('els => els.map(e => {const r=e.getBoundingClientRect(); return [r.x,r.width,r.height]})')
                     # Actual regression: the original flex rows changed width and x for every topic name.
                     assert max(r[0] for r in metrics)-min(r[0] for r in metrics) <= 1, (width, metrics)

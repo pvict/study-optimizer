@@ -14,13 +14,14 @@
   --muted: #55586f;
   --line: #e1e2ed;
   --field: #777b91;
+  --field-focus: #607ca9;
   --accent: #503bb9;
   --accent-hover: #3e2a9d;
   --tint: #eeebff;
   --danger: #9f2249;
   --action-ink: #fff;
   --radius: 16px;
-  font: 500 15px/1.5 Manrope, system-ui, sans-serif;
+  font: 450 14px/1.5 Manrope, system-ui, sans-serif;
   background: var(--base);
   color: var(--ink);
 }
@@ -33,6 +34,7 @@
   --muted: #bbb8c5;
   --line: #3a383e;
   --field: #888594;
+  --field-focus: #a7b8d9;
   --accent: #c4b5ff;
   --accent-hover: #d7ccff;
   --tint: #312847;
@@ -43,20 +45,21 @@
 * {box-sizing: border-box}
 body {margin: 0}
 h1, h2, h3, p, ul {margin: 0}
-h1 {font-size: 32px; line-height: 1.15; letter-spacing: -.04em}
-h2 {font-size: 20px; line-height: 1.25; letter-spacing: -.035em}
-h3 {font-size: 14px}
+h1 {font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.035em}
+h2 {font-size: 18px; font-weight: 650; line-height: 1.3; letter-spacing: -.025em}
+h3 {font-size: 14px; font-weight: 620}
+strong, b {font-weight: 600}
 h1, h2, h3 {text-wrap: balance}
 button, input {font: inherit; color: inherit}
 button, summary {cursor: pointer}
 a {color: inherit}
-:is(a, button, input, summary):focus-visible {outline: 2px solid var(--muted); outline-offset: 3px}
+:is(a, button, summary):focus-visible {outline: 2px solid var(--muted); outline-offset: 3px}
 button, .button, summary {touch-action: manipulation}
 summary {list-style: none}
 summary::-webkit-details-marker {display: none}
 p, small {overflow-wrap: anywhere}
 small, .muted {color: var(--muted)}
-small {font-size: 13px}
+small {font-size: 12px}
 header {margin-bottom: 22px}
 header p {margin-top: 4px}
 
@@ -81,7 +84,7 @@ header p {margin-top: 4px}
   border-radius: 8px;
   color: var(--muted);
 }
-#sidebar .brand {font-size: 22px; font-weight: 800; letter-spacing: -.06em; color: var(--ink); margin-bottom: 16px}
+#sidebar .brand {font-size: 21px; font-weight: 750; letter-spacing: -.05em; color: var(--ink); margin-bottom: 16px}
 .brand-mark {width: 32px; height: 32px; background: var(--accent); mask: url('/static/ritmo-r1.svg') center / contain no-repeat}
 #sidebar a[aria-current], #sidebar a:hover, .theme:hover {background: var(--tint); color: var(--accent)}
 .theme {border: 0; background: transparent; margin-top: auto; text-align: left}
@@ -100,12 +103,12 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 .button, .text-button {
   display: inline-flex; align-items: center; justify-content: center; text-align: center;
   min-height: 44px; padding: 8px 12px; border-radius: 8px; background: var(--card);
-  border: 1px solid var(--field); text-decoration: none; font-size: 13px; font-weight: 730;
+  border: 1px solid var(--field); text-decoration: none; font-size: 13px; font-weight: 580;
 }
 .button:hover {background: var(--tint); border-color: var(--accent)}
 .button:disabled {opacity: .6; cursor: default}
 .text-button {border: 0; background: transparent; color: var(--accent); padding-inline: 0}
-.primary {background: var(--accent); color: var(--action-ink); border-color: var(--accent)}
+.primary {background: var(--accent); color: var(--action-ink); border-color: var(--accent); font-weight: 650}
 .primary:hover {background: var(--accent-hover); border-color: var(--accent-hover)}
 .hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(74px, .4fr); align-items: center; gap: 14px;
@@ -115,7 +118,7 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
     radial-gradient(circle 180px at calc(100% - 69px) 197px, transparent 179px, #ffffff25 179px 180px, transparent 181px),
     linear-gradient(118deg, #5740c7 1%, #7157dc 68%, #7358d5);
 }
-.hero h2 {font-size: clamp(25px, 3vw, 37px); margin: 4px 0; overflow-wrap: anywhere}
+.hero h2 {font-size: clamp(24px, 2.8vw, 34px); font-weight: 700; margin: 4px 0; overflow-wrap: anywhere}
 .hero p {font-size: 13px}
 .hero small {color: inherit}
 .hero .button {background: #fff; border-color: #fff; color: #3e2a9d; margin-top: 12px}
@@ -124,7 +127,7 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 .hero details {grid-column: 1 / -1; padding: 4px 0}
 .hero details[open] {background: var(--card); color: var(--ink); padding: 8px 12px; border-radius: 8px}
 .dose {text-align: center}
-.dose strong {display: block; font-size: clamp(36px, 6vw, 70px); line-height: 1; letter-spacing: -.06em; overflow-wrap: anywhere}
+.dose strong {display: block; font-size: clamp(34px, 5.5vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -.05em; overflow-wrap: anywhere}
 .priorities {background: var(--tint); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 15px; margin-bottom: 14px}
 .priorities summary {display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 8px; color: var(--accent); font-size: 14px}
 .disclosure {display: inline-flex; flex: none; align-items: center; gap: 9px; white-space: nowrap; font-size: 13px}
@@ -141,7 +144,7 @@ details[open] > summary .chevron {transform: rotate(225deg); margin-top: 3px}
 .tabs {width: fit-content; display: flex; flex-wrap: wrap; gap: 4px; border-radius: 8px; padding: 4px; margin-bottom: 8px; background: var(--base)}
 .tabs button {min-height: 44px; border: 0; border-radius: 6px; background: transparent; padding: 6px 10px; font-size: 13px}
 .tabs button:hover:not([aria-pressed="true"]) {background: var(--tint); color: var(--accent)}
-.tabs button[aria-pressed="true"] {background: var(--card); color: var(--accent); font-weight: 750}
+.tabs button[aria-pressed="true"] {background: var(--card); color: var(--accent); font-weight: 650}
 progress {display: block; width: 100%; height: 6px; margin-top: 10px; appearance: none; border: 0; border-radius: 8px; overflow: hidden; background: var(--line)}
 progress::-webkit-progress-bar {background: var(--line)}
 progress::-webkit-progress-value {background: var(--accent); border-radius: 8px}
@@ -156,7 +159,7 @@ progress::-moz-progress-bar {background: var(--accent)}
 .month-next .chevron {transform: rotate(-45deg); margin: 0 3px 0 0}
 .calendar {display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center}
 .weekday {padding: 4px 0; color: var(--muted); font-size: 12px}
-.day {position: relative; min-height: 34px; min-width: 0; padding: 0; font-weight: 730; border: 1px solid transparent; border-radius: 8px; background: transparent}
+.day {position: relative; min-height: 34px; min-width: 0; padding: 0; font-weight: 580; border: 1px solid transparent; border-radius: 8px; background: transparent}
 .day.outside {color: var(--muted)}
 .day:is(:hover, [aria-current], [aria-pressed="true"]) {background: var(--tint); border-color: var(--accent)}
 .day.booked::after {position: absolute; content: ''; width: 4px; height: 4px; border-radius: 50%; left: calc(50% - 2px); bottom: 2px; background: var(--accent)}
@@ -165,7 +168,7 @@ progress::-moz-progress-bar {background: var(--accent)}
 .agenda {max-width: 720px}
 .agenda .day {min-height: 44px}
 .agenda-blocks {margin-top: 6px}
-.agenda-blocks summary {display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent); font-weight: 720}
+.agenda-blocks summary {display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent); font-weight: 580}
 .agenda-blocks summary:hover {text-decoration: underline; text-underline-offset: 3px}
 .agenda-blocks li {padding: 6px 0; border-top: 1px solid var(--line)}
 .agenda-blocks li span {flex: none}
@@ -182,13 +185,13 @@ dialog form {margin-top: 16px}
 dialog details {margin-top: 12px}
 .fields {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px}
 label {display: grid; align-content: start; grid-template-rows: minmax(40px, auto) auto; font-size: 13px; gap: 6px}
-input {min-width: 0; width: 100%; padding: 8px; min-height: 42px; border: 1px solid var(--field); background: var(--base); border-radius: 8px; font-size: 16px}
+input {min-width: 0; width: 100%; padding: 8px; min-height: 42px; border: 1px solid var(--field); background: var(--base); border-radius: 8px; font-size: 14px}
 input[aria-invalid="true"] {border-color: var(--danger)}
 .field-error {color: var(--danger); font-size: 13px}
 .actions {display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px}
 .toast {position: fixed; bottom: 16px; right: 16px; z-index: 4; padding: 10px 14px; background: var(--card); border: 1px solid var(--field); border-radius: 8px}
 
-.nav-label {color: var(--muted); font-size: 12px; font-weight: 700; padding: 10px 12px 0}
+.nav-label {color: var(--muted); font-size: 12px; font-weight: 570; padding: 10px 12px 0}
 #sidebar {overflow-y: auto}
 #sidebar a svg {flex: 0 0 16px}
 .section .table-scroll td {vertical-align: middle}
@@ -204,7 +207,7 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .week-overview .list-row {display: flex; align-items: center; flex-wrap: wrap; gap: 8px}
 .study-chart {margin: 0; min-width: 0}
 .chart-pair {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px}
-.study-chart figcaption {font-size: .95rem; font-weight: 720; margin-block: 8px}
+.study-chart figcaption {font-size: .95rem; font-weight: 620; margin-block: 8px}
 .study-chart svg {display: block; width: min(100%, 820px); height: auto}
 .study-chart svg text {fill: var(--muted); font: 17px Manrope, sans-serif}
 .chart-grid {stroke: var(--line)}
@@ -220,14 +223,14 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .chart-legend .projected::before {border-top-style: dashed}
 .button-list {display: flex; flex-wrap: wrap; align-items: center; gap: 8px}
 .more {padding: 0; border-top: 1px solid var(--line)}
-.more > summary {display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 13px; font-weight: 700}
+.more > summary {display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 13px; font-weight: 550}
 .more > summary:hover {color: var(--accent)}
 .more[open] > .stack {padding: 6px 0 10px}
 .hero > .more {border-color: #ffffff55}
 .hero > .more:not([open]) > summary:hover {color: #fff; text-decoration: underline; text-underline-offset: 4px}
 .hero > .more > .stack .button, .hero dialog .button {margin: 0}
 .hero dialog .primary {background: var(--accent); color: var(--action-ink)}
-.hero dialog h2 {font-size: 20px; color: var(--ink)}
+.hero dialog h2 {font-size: 18px; color: var(--ink)}
 .hero dialog p, .hero dialog small {color: var(--muted)}
 .study-modal {width: min(670px, calc(100% - 24px))}
 .study-modal > .row {align-items: center}
@@ -248,21 +251,25 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .section .fields label, .study-form .fields label {grid-template-rows: minmax(36px, auto) auto}
 .section > label {max-width: 470px}
 select, textarea {font: inherit; color: inherit; background: var(--base); border: 1px solid var(--field); border-radius: 8px;
-  padding: 8px; min-height: 44px; width: 100%; min-width: 0; font-size: 16px}
+  padding: 8px; min-height: 44px; width: 100%; min-width: 0; font-size: 14px}
 textarea {resize: vertical}
 input::placeholder, textarea::placeholder {color: var(--muted); opacity: 1}
 .toggle {display: flex; align-items: flex-start; gap: 10px; width: fit-content; min-height: 32px; padding: 4px 0}
 .toggle input {width: 18px; height: 18px; min-height: 0; padding: 0; flex: 0 0 18px; accent-color: var(--accent); margin: 1px 0 0}
-:is(select, textarea):focus-visible {outline: 2px solid var(--muted); outline-offset: 2px}
+:is(input:not([type=checkbox], [type=radio]), select, textarea):focus {
+  outline: none; border-color: var(--field-focus); background: var(--card); box-shadow: inset 0 0 0 1px var(--field-focus)
+}
+:is(input, select, textarea)[aria-invalid="true"]:focus {border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger)}
+:is(input[type=checkbox], input[type=radio]):focus-visible {outline: 2px solid var(--field-focus); outline-offset: 2px}
 .notice {border: 1px solid var(--line); border-radius: 9px; background: var(--base); padding: 12px}
 .notice .button {margin-top: 8px}
 .metrics {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; margin: 0}
 .metrics dt {font-size: 13px; color: var(--muted)}
-.metrics dd {font-size: 24px; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -.03em; margin: 2px 0 0}
+.metrics dd {font-size: 23px; font-weight: 690; font-variant-numeric: tabular-nums; letter-spacing: -.025em; margin: 2px 0 0}
 .table-scroll {overflow-x: auto; width: 100%}
 .table-scroll:focus-visible {outline: 2px solid var(--muted); outline-offset: 2px}
 table {width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums}
-th {background: var(--base); color: var(--muted); font-weight: 700}
+th {background: var(--base); color: var(--muted); font-weight: 600}
 td, th {padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top}
 td small {display: block}
 td .more {border: 0}
@@ -300,10 +307,9 @@ td .more > summary {min-height: 28px}
 .exam-error-table tbody tr:last-child td {border-bottom: 0}
 .exam-error-table input {height: 44px; min-height: 44px; padding: 6px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield}
 .exam-error-table input::-webkit-inner-spin-button, .exam-error-table input::-webkit-outer-spin-button {appearance: none; margin: 0}
-.exam-error-table input:focus-visible {outline-offset: 1px}
 .exam-error-topic {min-width: 0}
 .exam-error-topic > summary {display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px;
-  font-weight: 700; line-height: 1.4; overflow-wrap: anywhere}
+  font-weight: 480; line-height: 1.4; overflow-wrap: anywhere}
 .exam-error-topic > summary:hover {color: var(--accent)}
 .exam-error-topic > summary .chevron {color: var(--muted)}
 .exam-error-topic > small {margin-block: 0 6px; font-size: 12px; overflow-wrap: anywhere}
@@ -338,6 +344,7 @@ td .more > summary {min-height: 28px}
   label {grid-template-rows: none}
 }
 @media(max-width: 600px) {
+  :is(input:not([type=checkbox], [type=radio]), select, textarea) {font-size: 16px}
   .topic-picker, .study-modal .fields {grid-template-columns: 1fr}
   .section .fields {grid-template-columns: repeat(2, minmax(0, 1fr))}
   .section .fields label, .study-form .fields label {grid-template-rows: auto auto}
