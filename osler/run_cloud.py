@@ -1,4 +1,6 @@
 """Entrada única do Cloud Run para a interface completa e o painel web."""
+from contextlib import asynccontextmanager
+
 import streamlit as st
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
@@ -34,7 +36,13 @@ def create_cloud_app(config=None):
     config = config or Config.environment()
     script = ROOT/('app.py' if config.local is not None else 'cloud_app.py')
     study = st.App(script)
-    portal = create_app(config, lifespan=study.lifespan(), complete_home=True)
+
+    @asynccontextmanager
+    async def lifespan(portal):
+        async with study.lifespan()(portal):
+            yield
+
+    portal = create_app(config, lifespan=lifespan, complete_home=True)
     portal.mount('/completo', PrivateStudy(study, config), name='ritmo_completo')
     return portal
 

@@ -45,8 +45,11 @@ def test_cloud_api_rejects_unsigned_wrong_issuer_and_other_account(monkeypatch, 
 
 def test_complete_portal_guards_http_and_websocket(monkeypatch):
     pytest.importorskip('streamlit')
+    from streamlit.runtime import Runtime
     from osler import run_cloud
 
+    # O Streamlit mantém um runtime por processo, inclusive após o shutdown.
+    monkeypatch.setattr(Runtime, '_instance', None)
     config = run_web.Config(audience='service', owner='owner@example.com')
     token = {'X-Goog-IAP-JWT-Assertion': 'test-token'}
     claims = {'iss': run_web.IAP_ISSUER, 'email': 'guest@example.com'}
