@@ -292,9 +292,12 @@ function App() {
   const [block, setBlock] = useState(null);
   const [toast, setToast] = useState('');
   const menu = useRef(null);
-  function loadToday() {setError(''); api('today').then(setData).catch(e => setError(e.message));}
-  function loadMonth() {setCalendarError(''); api('agenda').then(setMonth).catch(e => setCalendarError(e.message));}
-  useEffect(() => {loadToday(); loadMonth();}, []);
+  function loadToday() {setError(''); return api('today').then(setData).catch(e => setError(e.message));}
+  function loadMonth() {setCalendarError(''); return api('agenda').then(setMonth).catch(e => setCalendarError(e.message));}
+  useEffect(() => {
+    if (route() === 'agenda' && !referenceMonth()) loadMonth().then(loadToday);
+    else loadToday().then(loadMonth);
+  }, []);
   useEffect(() => {
     const handler = () => {setPage(route()); setReference(referenceMonth()); setPanel(false);};
     addEventListener('popstate', handler);

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+from time import sleep
 import threading
 import uuid
 import zlib
@@ -23,6 +24,10 @@ _active = ContextVar('osler_cloud_workspace', default=None)
 
 class CloudError(RuntimeError):
     """Erro operacional seguro para mostrar ao usuário, sem corpo HTTP/segredos."""
+
+
+class CloudBusy(CloudError):
+    """Outra instância mantém o lease do armazenamento."""
 
 
 def pack(data):
@@ -167,7 +172,15 @@ class CloudWorkspace:
         with self._lock, self.remote.session() if hasattr(self.remote,'session') else nullcontext():
             token = None
             try:
-                state = self.remote.acquire(self.owner, self.revision)
+                delays = (0.15, 0.35, 0.7, 1.2) if read_only else ()
+                for delay in (*delays, None):
+                    try:
+                        state = self.remote.acquire(self.owner, self.revision)
+                        break
+                    except CloudBusy:
+                        if delay is None:
+                            raise
+                        sleep(delay)
                 self._leased = True
                 if self.pending:
                     self.checkpoint()
@@ -179,6 +192,9 @@ class CloudWorkspace:
                     self.revision, self.manifest = state['revision'], state['manifest']
                 token = _active.set(self)
                 try:
+                    if read_only:
+                        self.remote.release(self.owner)
+                        self._leased = False
                     yield self
                 finally:
                     if self.initialized and not read_only:

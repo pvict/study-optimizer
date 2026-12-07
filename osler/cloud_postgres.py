@@ -3,12 +3,12 @@ from contextlib import contextmanager
 import re
 from pathlib import Path
 
-from .cloud_store import CloudError
+from .cloud_store import CloudBusy, CloudError
 
 
 def _failure(exc):
     if exc.sqlstate == '40001':
-        return CloudError('A nuvem está sendo usada por outra sessão ou a versão mudou. Atualize a página; não repita o registro.')
+        return CloudBusy('A nuvem está sendo usada por outra sessão ou a versão mudou. Atualize a página; não repita o registro.')
     if exc.sqlstate in ('28P01','42501'):
         return CloudError('O armazenamento recusou a credencial. Confira os secrets e o papel osler_cloud.')
     if exc.sqlstate == '42883':

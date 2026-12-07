@@ -7,6 +7,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 import tempfile
+from threading import Lock
 import tomllib
 from uuid import UUID
 
@@ -38,6 +39,7 @@ from .study_models import StudyEntry
 ROOT = Path(__file__).resolve().parents[1]
 IAP_CERTS = 'https://www.gstatic.com/iap/verify/public_key'
 IAP_ISSUER = 'https://cloud.google.com/iap'
+_workspace_lock = Lock()
 
 
 class BlockResult(BaseModel):
@@ -91,8 +93,15 @@ def _identity(config, assertion):
         raise HTTPException(403, 'Esta conta não tem acesso ao Ritmo R1.')
 
 
-@lru_cache(maxsize=1)
 def _workspace(secret):
+    # O lru_cache pode executar uma função duas vezes em chamadas simultâneas.
+    # Hoje e Agenda precisam compartilhar o mesmo lock e dono do workspace.
+    with _workspace_lock:
+        return _cached_workspace(secret)
+
+
+@lru_cache(maxsize=1)
+def _cached_workspace(secret):
     try:
         with Path(secret).open('rb') as source:
             config = tomllib.load(source)['cloud']

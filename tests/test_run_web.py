@@ -1,4 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
+from time import sleep
 from uuid import uuid4
 
 import pytest
@@ -37,6 +40,34 @@ def test_cloud_api_rejects_unsigned_wrong_issuer_and_other_account(monkeypatch, 
     monkeypatch.setenv('RITMO_LOCAL_DATA', str(tmp_path))
     monkeypatch.setenv('K_SERVICE', 'ritmo-r1')
     assert run_web.Config.environment().local is None
+
+
+def test_cold_today_and_agenda_share_the_same_workspace(monkeypatch, tmp_path):
+    secret = tmp_path/'fake.toml'
+    secret.write_text('[cloud]\nhost="unused"\nuser="unused"\npassword="unused"\n', encoding='utf-8')
+    barrier = Barrier(2)
+    creations = []
+
+    def new_workspace(*args):
+        sleep(0.05)
+        value = object()
+        creations.append(value)
+        return value
+
+    monkeypatch.setattr(run_web, 'SupabasePostgres', lambda *_: None)
+    monkeypatch.setattr(run_web, 'CloudWorkspace', new_workspace)
+
+    def startup():
+        barrier.wait(timeout=3)
+        return run_web._workspace(str(secret))
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.submit(startup), pool.submit(startup)
+            assert first.result(timeout=3) is second.result(timeout=3)
+        assert len(creations) == 1
+    finally:
+        run_web._cached_workspace.cache_clear()
 
 
 def test_today_and_agenda_reflect_actual_planner_without_recording(scenario):

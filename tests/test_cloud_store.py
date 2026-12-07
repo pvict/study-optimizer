@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from osler.cloud_store import CloudError, CloudWorkspace, pack, unpack
+from osler.cloud_store import CloudBusy, CloudError, CloudWorkspace, pack, unpack
 
 
 class MemoryRemote:
@@ -104,8 +104,27 @@ def test_read_only_workspace_skips_snapshot_creation(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, 'checkpoint', unexpected_checkpoint)
     with reader.cycle(read_only=True):
         assert total(reader.root) == 12
+        assert remote.owner is None
     assert remote.revision == 1
     assert remote.owner is None
+
+
+def test_read_only_workspace_retries_only_lease_contention(tmp_path, monkeypatch):
+    remote = MemoryRemote()
+    reader = CloudWorkspace(tmp_path/'reader', remote)
+    attempts = []
+    acquire = remote.acquire
+
+    def briefly_busy(owner, revision):
+        attempts.append(owner)
+        if len(attempts) == 1:
+            raise CloudBusy('Outro servidor está usando os dados.')
+        return acquire(owner, revision)
+
+    monkeypatch.setattr(remote, 'acquire', briefly_busy)
+    with reader.cycle(read_only=True):
+        assert remote.owner is None
+    assert attempts == [reader.owner, reader.owner]
 
 
 def test_failed_save_preserves_pending_data_and_retries_without_repeating(tmp_path):
