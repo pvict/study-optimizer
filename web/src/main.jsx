@@ -1,18 +1,37 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {BlockTools, DayAdjust, ErrorNote, ExtraList, StudyRecord} from './study-day.jsx';
+import {Exams} from './exams.jsx';
+import {Flashcards} from './flashcards.jsx';
+import {Progress} from './progress.jsx';
+import {Recovery, Replanning, Settings} from './settings.jsx';
+import {Button, ConfirmAction, Details, Field, Metrics, Tabs, request, study} from './study-ui.jsx';
 import './styles.css';
 
-const currentApp = '/completo/';
 const prefix = location.pathname.startsWith('/painel/') ? '/painel' : '';
 const todayPath = prefix + '/';
 const agendaPath = prefix + '/agenda';
+const sites = [
+  ['today', todayPath, 'Hoje'], ['agenda', agendaPath, 'Agenda'],
+  ['exams', prefix + '/provas', 'Provas'], ['progress', prefix + '/progresso', 'Progresso'],
+  ['cards', prefix + '/flashcards', 'Flashcards'], ['settings', prefix + '/ajustes', 'Configuração e dados'],
+];
+const navIcons = {
+  today: 'M3 10 12 3l9 7v10h-6v-6H9v6H3z',
+  agenda: 'M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5',
+  exams: 'M6 5h12v16H6z M9 5V3h6v2 M9 10h6 M9 14h6 M9 17h4',
+  progress: 'M4 20h16 M6 16v-4 M11 16V8 M16 16V4',
+  cards: 'M8 4h12v15H8z M4 7v15h12',
+  settings: 'M4 7h16 M4 12h16 M4 17h16 M9 4v6 M15 9v6 M8 14v6',
+};
 const months = new Intl.DateTimeFormat('pt-BR', {month: 'long', year: 'numeric', timeZone: 'UTC'});
 const percent = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1});
 const topic = item => item.path.at(-1);
 const count = n => `${n}\u00a0${n === 1 ? 'questão' : 'questões'}`;
 const date = value => value.slice(0, 10).split('-').reverse().join('/');
-const route = () => location.pathname === agendaPath ? 'agenda' : 'today';
+const route = () => sites.find(([, path]) => location.pathname === path)?.[0] || 'today';
 const referenceMonth = () => new URLSearchParams(location.search).get('mes') || '';
+const subpage = () => new URLSearchParams(location.search).get('aba') || '';
 
 function shiftMonth(value, amount) {
   const target = new Date(value);
@@ -20,26 +39,25 @@ function shiftMonth(value, amount) {
   return target.toISOString().slice(0, 7);
 }
 
-async function api(path, payload) {
-  const response = await fetch(`/api/${path}`, payload ? {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-Ritmo-Request': '1'},
-    body: JSON.stringify(payload),
-  } : undefined);
-  const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : 'Não foi possível concluir. Tente novamente.');
-  return body;
+const api = request;
+
+function NavItem({id, path, label, current, onClick}) {
+  return <a href={path} onClick={onClick} aria-current={current ? 'page' : undefined}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navIcons[id]}/></svg>
+    <span>{label}</span>
+  </a>;
 }
 
-function Existing({children = 'Abrir no app completo', className = 'button'}) {
-  return <a href={currentApp} className={className}>{children}</a>;
-}
-
-function Month({month, large = false, moveMonth}) {
+function Month({month, large = false, moveMonth, onAdjust, onOpenToday, referenceDay = ''}) {
   const [hover, setHover] = useState(null);
   const [selected, setSelected] = useState(null);
-  const active = month?.days.find(cell => cell.day === (hover || selected || (large ? month.today : null)));
+  const [mode, setMode] = useState('month');
   if (!month) return <p className="muted" role="status">Carregando calendário…</p>;
+  const choice = selected || referenceDay || (month.today.startsWith(month.month.slice(0, 7)) ? month.today : month.month);
+  const active = month.days.find(cell => cell.day === (hover || (large ? choice : selected)));
+  const weekStart = Math.max(0, Math.floor(month.days.findIndex(cell => cell.day === choice)/7)*7);
+  const week = month.days.slice(weekStart, weekStart + 7);
   const MonthHeading = large ? 'h2' : 'h3';
   return <div className="month" onPointerLeave={() => setHover(null)}>
     <div className="month-bar">
@@ -55,15 +73,26 @@ function Month({month, large = false, moveMonth}) {
         </button>
       </div>}
     </div>
-    <div className="calendar" onKeyDown={e => {
+    {large && <div className="calendar-tools">
+      <Tabs label="Visualização do calendário" value={mode} onChange={setMode}
+        items={[[ 'month', 'Mês' ], ['week', 'Semana'], ['list', 'Agenda']]}/>
+      <Field label="Ir para uma data" type="date" value={choice} min={month.first_month}
+        onChange={e => {if (e.target.value) moveMonth(e.target.value.slice(0, 7), e.target.value);}}/>
+    </div>}
+    {large && mode === 'list' ? <ul className="week-overview">
+      {week.map(cell => <li className="list-row" key={cell.day}>
+        <Button aria-pressed={choice === cell.day} onClick={() => setSelected(cell.day)}>{cell.label}</Button>
+        <small>{cell.activities[0] || (cell.rest ? 'Descanso' : 'Sem atividades previstas')}</small>
+      </li>)}
+    </ul> : <div className="calendar" onKeyDown={e => {
       if (e.key === 'Escape') {setHover(null); setSelected(null);}
     }}>
       {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(d => <span className="weekday" key={d}>{d}</span>)}
-      {month.days.map(cell => <button type="button" key={cell.day}
+      {(large && mode === 'week' ? week : month.days).map(cell => <button type="button" key={cell.day}
         className={`day ${cell.outside ? 'outside' : ''} ${cell.activities.length ? 'booked' : ''}`}
         aria-label={`${cell.label}${cell.activities.length ? ' · com atividades' : ''}`}
         aria-current={cell.day === month.today ? 'date' : undefined}
-        aria-pressed={cell.day === selected}
+        aria-pressed={cell.day === (large ? choice : selected)}
         aria-describedby={active?.day === cell.day ? 'day-preview' : undefined}
         onPointerEnter={e => {if (e.pointerType === 'mouse' && !large) setHover(cell.day);}}
         onFocus={e => {if (!large && e.currentTarget.matches(':focus-visible')) setHover(cell.day);}}
@@ -71,24 +100,28 @@ function Month({month, large = false, moveMonth}) {
         onClick={() => {setHover(null); setSelected(selected === cell.day ? null : cell.day);}}>
         {Number(cell.day.slice(-2))}
       </button>)}
-    </div>
+    </div>}
     {active && <div className="day-preview" id="day-preview">
       <strong>{active.label}{active.day > month.today && active.activities.length > 0 && ' · Previsão'}</strong>
       {active.activities.length
         ? <ul>{(large ? active.activities : active.activities.slice(0, 4)).map(line => <li key={line}>{line}</li>)}
           {!large && active.activities.length > 4 && <li>Mais {active.activities.length-4} na agenda</li>}</ul>
-        : <p>{active.rest ? 'Descanso' : 'Sem atividades'}</p>}
+        : <p>{active.rest ? 'Descanso' : 'Sem atividades previstas'}</p>}
       {large && active.blocks.length>0 && <details className="agenda-blocks">
         <summary><span className="chevron" aria-hidden="true"/>Ver blocos do dia</summary>
         <ul>{active.blocks.map(([path, questions]) => <li key={path.join('›')} className="row">
           <strong>{path.at(-1)}</strong><span>{count(questions)}</span>
         </li>)}</ul>
       </details>}
+      {large && active.day >= month.today && <div className="button-list">
+        {onAdjust && <Button onClick={() => onAdjust(active.day)}>Ajustar este dia</Button>}
+        {active.day === month.today && <Button onClick={onOpenToday}>Abrir plano de hoje</Button>}
+      </div>}
     </div>}
   </div>;
 }
 
-function Register({block, day, onClose, onSaved}) {
+function Register({block, day, onClose, onSaved, onNote}) {
   const ref = useRef(null);
   const heading = useRef(null);
   const [payload, setPayload] = useState(() => ({
@@ -172,6 +205,7 @@ function Register({block, day, onClose, onSaved}) {
       <p>{percent.format(result.accuracy)}% de acertos
         {result.conviction !== null && ` · ${percent.format(result.conviction)}% com convicção`}</p>
       {result.next_contact && <p>Próximo contato indicado em {date(result.next_contact)}.</p>}
+      {result.session_id && <ErrorNote session={result.session_id} onSaved={onNote}/>}
       <div className="actions"><button className="button primary" onClick={onClose}>Voltar ao plano</button></div>
     </> : <form onSubmit={save} noValidate>
       {review ? <p>{count(Number(payload.questions))} · {payload.correct} acertos
@@ -192,10 +226,16 @@ function Register({block, day, onClose, onSaved}) {
   </dialog>;
 }
 
-function BlockAction({item, writes, onRecord}) {
-  return item.register && writes
-    ? <button className="button" onClick={() => onRecord(item)}>Registrar este bloco</button>
-    : <Existing>Registrar no app completo</Existing>;
+function BlockAction({item, writes, onRecord, onStudy}) {
+  const lot = item.action?.kind === 'lot' ? item.action.entry : null;
+  function record() {
+    if (lot) onStudy({...item, mode: 'repetidas', questions: lot.questions, lotSize: lot.questions, reviewOf: lot.session_id});
+    else if (item.register) onRecord(item);
+    else onStudy({...item, questions: item.action?.questions ?? item.questions, mode: item.action?.mode || 'mistas'});
+  }
+  return writes
+    ? <button className="button" onClick={record}>{lot ? `Registrar lote de ${lot.questions} respostas` : 'Registrar este bloco'}</button>
+    : null;
 }
 
 const stateLabels = {
@@ -208,12 +248,20 @@ const stateLabels = {
   free: 'Nenhum bloco previsto para hoje.',
 };
 
-function Today({data, month, openAgenda, onRecord}) {
+function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
   const [tab, setTab] = useState('pending');
+  const [modal, setModal] = useState(null);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [hero, ...remaining] = data.blocks;
   const planned = tab === 'pending' ? remaining : data.optional;
   return <>
-    <header><h1>Hoje</h1><p className="muted">{data.label}</p></header>
+    <header className="day-heading">
+      <div><h1>Hoje</h1><p className="muted">{data.label}</p></div>
+      {data.writes && <div className="button-list">
+        <button className="button" onClick={() => setModal('extra')}>Lista extra</button>
+        <button className="button" onClick={() => setModal('goal')}>Ajustar dia</button>
+      </div>}
+    </header>
     {data.priorities.length > 0 && <details className="priorities">
       <summary><strong>Prioridades para as provas</strong><span className="disclosure">
         <span className="show-more">Mostrar mais</span><span className="show-less">Mostrar menos</span>
@@ -223,24 +271,29 @@ function Today({data, month, openAgenda, onRecord}) {
         <div><strong>{topic(row)}</strong><small>{row.path[0]}</small></div>
         <small>{row.results ? `Erros em ${row.results} ${row.results === 1 ? 'prova ou treino' : 'provas ou treinos'}` : 'Pouca prática'}</small>
       </div>)}
-      <Existing className="text-button">Ver todos os temas</Existing>
+      <button className="text-button" onClick={() => go('progress', 'attention')}>Ver todos os temas</button>
     </details>}
     <div className="dashboard">
       <div className="stack">
         {hero ? <section className="hero">
           <div><small>Próximo bloco</small><h2>{topic(hero)}</h2><p>{hero.path[0]} · {hero.stage}</p>
-            <BlockAction item={hero} writes={data.writes} onRecord={onRecord}/></div>
+            <BlockAction item={hero} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
-          {(hero.signals.length > 0 || hero.group.length > 0) && <details>
-            <summary><span className="chevron" aria-hidden="true"/>Opções do bloco</summary>
-            {hero.signals.length > 0 && <p>{hero.signals.join(' · ')}</p>}
-            {hero.group.length > 0 && <ul>{hero.group.map(p => <li key={p.join('›')}>{p.at(-1)}</li>)}</ul>}
-          </details>}
+          {data.writes && <BlockTools item={hero} day={data.day} onSaved={onSaved} onStudy={onStudy}/>}
         </section> : <section className="card"><h2>{stateLabels[data.kind]}</h2>
-          {['mock', 'external', 'empty'].includes(data.kind) && <Existing/>}</section>}
+          {data.kind === 'mock' && <button className="button" onClick={() => go('exams', 'schedule')}>Abrir simulados</button>}
+          {data.kind === 'empty' && <button className="button" onClick={() => go('settings', 'data')}>Importar dados</button>}
+        </section>}
+        {data.new_floor.missing > 0 && <section className="card">
+          <Details title={`Faltam ${data.new_floor.missing} questões para o mínimo em temas novos`}>
+            <Metrics items={[[ 'Mínimo', data.new_floor.required ], ['Feitas', data.new_floor.done], ['No plano', data.new_floor.planned]]}/>
+            <button className="button" onClick={() => setModal('goal')}>Ajustar dia</button>
+          </Details>
+        </section>}
         {data.area_tasks.filter(t => !t.completed).map(task => <section className="card" key={task.id}>
           <h2>{task.institution} · {task.area}</h2>
-          <p>Treino por área · {count(task.questions)}</p><Existing>Registrar treino no app completo</Existing>
+          <p>Treino por área · {count(task.questions)}</p>
+          <button className="button" onClick={() => go('exams', 'area', task.id)}>Registrar treino por área</button>
         </section>)}
         <section className="card">
           <h2>Plano do dia</h2>
@@ -252,17 +305,49 @@ function Today({data, month, openAgenda, onRecord}) {
           </div>) : planned.map(item => <div className="list-row" key={item.id}>
             <div className="row"><strong>{topic(item)}</strong><small>{count(item.questions)}</small></div>
             <small>{item.path[0]}</small>
-            {data.writes && <BlockAction item={item} writes={data.writes} onRecord={onRecord}/>}
+            {data.writes && <><BlockAction item={item} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/>
+              <BlockTools item={item} day={data.day} onSaved={onSaved} onStudy={onStudy} optional={tab === 'optional'}/></>}
           </div>)}
           {(tab === 'completed' ? !data.completed.length : !planned.length) && <p className="muted">
             {tab === 'pending' && hero ? 'O próximo bloco está destacado acima.' : 'Nenhum bloco neste filtro.'}
           </p>}
+          {data.writes && tab === 'completed' && data.completions.length > 0 &&
+            <Details title="Blocos concluídos com menos questões">{data.completions.map(row =>
+              <div className="list-row row" key={row.id}>
+                <span>{row.path.at(-1)}<small>{row.skipped_questions} questões dispensadas</small></span>
+                <ConfirmAction title="Desfazer dispensa" confirm={() => study('day/complement/restore',
+                  {day: data.day, id: row.id, token: data.planning_token})}
+                  onSaved={() => onSaved('Complemento devolvido ao plano.')}>
+                  <p>{row.path.at(-1)}</p>
+                </ConfirmAction>
+              </div>)}</Details>}
         </section>
+        {data.writes && data.deferred_returns.length > 0 && <section className="card">
+          <Details title="Retornos adiados hoje">{data.deferred_returns.map(row =>
+            <div className="list-row row" key={row.id}>
+              <span>{row.rows[0].path.at(-1)}<small>A partir de {date(row.available_from)}</small></span>
+              <ConfirmAction title="Desfazer adiamento" confirm={() => study('day/return/undo',
+                {day: data.day, id: row.id, token: data.planning_token})}
+                onSaved={() => onSaved('Adiamento desfeito.')}>
+                <p>{row.rows[0].path.at(-1)}</p>
+              </ConfirmAction>
+            </div>)}</Details>
+        </section>}
         {data.flashcards.length > 0 && <section className="card">
           <h2>Flashcards de hoje</h2>
           {data.flashcards.map(item => <div className="row list-row" key={item.path.join('›')}>
             <strong>{topic(item)}</strong><small>{item.count} cards</small>
-          </div>)}<Existing>Abrir flashcards no app completo</Existing>
+          </div>)}<button className="button" onClick={() => go('cards')}>Abrir flashcards</button>
+        </section>}
+        {data.rplus.map(task => <section className="card" key={task.topic_id}>
+          <h2>Treino complementar R+</h2>
+          <p>{task.path.at(-1)} · {count(task.questions)}</p>
+          <button className="button" onClick={() => go('exams', 'rplus')}>Abrir treino R+</button>
+        </section>)}
+        {data.external_reserved > 0 && <section className="card">
+          <Details title="Revisões de questões na Osler" onToggle={event => setRecoveryOpen(event.currentTarget.open)}>
+            {recoveryOpen && <Recovery onSaved={onSaved}/>}
+          </Details>
         </section>}
       </div>
       <aside className="stack">
@@ -277,11 +362,15 @@ function Today({data, month, openAgenda, onRecord}) {
         </section>
       </aside>
     </div>
+    {modal === 'extra' && <ExtraList day={data.day} onClose={() => setModal(null)} onSaved={onSaved}/>}
+    {modal === 'goal' && <DayAdjust day={data.day} target={data.target} onClose={() => setModal(null)} onSaved={onSaved}/>}
   </>;
 }
 
 function App() {
   const [page, setPage] = useState(route);
+  const [sub, setSub] = useState(subpage);
+  const [linked, setLinked] = useState(() => new URLSearchParams(location.search).get('treino'));
   const [reference, setReference] = useState(referenceMonth);
   const [theme, setTheme] = useState(() => localStorage.getItem('ritmo-theme') ||
     (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
@@ -291,18 +380,25 @@ function App() {
   const [error, setError] = useState('');
   const [calendarError, setCalendarError] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(null);
+  const [agendaDay, setAgendaDay] = useState(() => new URLSearchParams(location.search).get('dia') || '');
+  const [adjust, setAdjust] = useState(null);
   const [monthError, setMonthError] = useState('');
   const [block, setBlock] = useState(null);
+  const [studySelection, setStudySelection] = useState(null);
+  const [generation, setGeneration] = useState(0);
   const [toast, setToast] = useState('');
   const menu = useRef(null);
   function loadToday() {setError(''); return api('today').then(setData).catch(e => setError(e.message));}
   function loadMonth() {setCalendarError(''); return api('agenda').then(setMonth).catch(e => setCalendarError(e.message));}
   useEffect(() => {
-    if (route() === 'agenda' && !referenceMonth()) loadMonth().then(loadToday);
-    else loadToday().then(loadMonth);
-  }, []);
+    if (page === 'agenda' && !month && !reference) loadMonth();
+    if (page === 'today' && !data && !error) loadToday().then(() => {if (!month && !calendarError) loadMonth();});
+  }, [page]);
   useEffect(() => {
-    const handler = () => {setPage(route()); setReference(referenceMonth()); setPanel(false);};
+    const handler = () => {
+      setPage(route()); setSub(subpage()); setLinked(new URLSearchParams(location.search).get('treino'));
+      setReference(referenceMonth()); setAgendaDay(new URLSearchParams(location.search).get('dia') || ''); setPanel(false);
+    };
     addEventListener('popstate', handler);
     return () => removeEventListener('popstate', handler);
   }, []);
@@ -330,18 +426,41 @@ function App() {
   function navigate(event) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const href = event.currentTarget.getAttribute('href');
-    if (href !== location.pathname) history.pushState(null, '', href);
+    move(event.currentTarget.getAttribute('href'));
+  }
+  function move(href) {
+    if (href !== location.pathname + location.search) history.pushState(null, '', href);
     setPage(route());
+    setSub(subpage());
+    setLinked(new URLSearchParams(location.search).get('treino'));
     setReference(referenceMonth());
+    setAgendaDay(new URLSearchParams(location.search).get('dia') || '');
     setPanel(false);
     document.querySelector('#main-content')?.focus({preventScroll: true});
     window.scrollTo(0, 0);
   }
-  function moveMonth(next) {
-    const url = next ? `${agendaPath}?mes=${next}` : agendaPath;
+  function go(section, tab = '', id = '') {
+    const query = new URLSearchParams();
+    if (tab) query.set('aba', tab);
+    if (id) query.set('treino', id);
+    const path = sites.find(([view]) => view === section)[1];
+    move(query.size ? `${path}?${query}` : path);
+  }
+  function changed(message) {
+    setGeneration(value => value + 1);
+    setToast(message);
+    if (page === 'today' || data) loadToday();
+    if (page === 'agenda' || month) loadMonth();
+    setSelectedMonth(null);
+  }
+  function moveMonth(next, day = '') {
+    const query = new URLSearchParams();
+    if (next) query.set('mes', next);
+    if (day) query.set('dia', day);
+    const url = query.size ? `${agendaPath}?${query}` : agendaPath;
     history.pushState(null, '', url);
     setReference(next);
+    setAgendaDay(day);
     setMonthError('');
   }
   const shownMonth = !reference || reference === month?.month.slice(0, 7) ? month
@@ -356,9 +475,10 @@ function App() {
     {panel && <div className="nav-overlay" onClick={() => {setPanel(false); menu.current?.focus();}} aria-hidden="true"/>}
     <nav id="sidebar" className={panel ? 'open' : ''} aria-label="Navegação" onKeyDown={closeMenu}>
       <a className="brand" href={todayPath} onClick={navigate}><span className="brand-mark" aria-hidden="true"/>Ritmo R1</a>
-      <a href={todayPath} aria-current={page === 'today' ? 'page' : undefined} onClick={navigate}>Hoje</a>
-      <a href={agendaPath} aria-current={page === 'agenda' ? 'page' : undefined} onClick={navigate}>Agenda</a>
-      <Existing className="legacy">Abrir app completo</Existing>
+      <span className="nav-label">Estudo</span>
+      {sites.slice(0, 4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate}/>)}
+      <span className="nav-label">Ferramentas</span>
+      {sites.slice(4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate}/>)}
       <button className="theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
         {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
       </button>
@@ -369,18 +489,26 @@ function App() {
         <section className="card agenda">
           {monthError ? <p role="alert">{monthError} <button className="button" onClick={() => moveMonth('')}>Voltar ao mês atual</button></p>
             : calendarError && !reference ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
-            : <Month key={shownMonth?.month} month={shownMonth} large moveMonth={moveMonth}/>}
-          <Existing>Agendar no app completo</Existing>
+            : <Month key={`${shownMonth?.month}:${agendaDay}`} month={shownMonth} large moveMonth={moveMonth}
+              referenceDay={agendaDay} onAdjust={shownMonth?.writes ? setAdjust : null}
+              onOpenToday={() => go('today')}/>}
         </section>
-      </> : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>
+        <div className="agenda-tools"><Replanning onSaved={changed}/></div>
+      </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
+        : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onStudy={setStudySelection} onSaved={changed} generation={generation}/>
+        : page === 'cards' ? <Flashcards onSaved={changed}/>
+        : page === 'settings' ? <Settings key={sub} initialTab={sub || 'routine'} onSaved={changed}/>
+        : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>
         : data ? <>
-          <Today data={data} month={month} openAgenda={navigate} onRecord={setBlock}/>
+          <Today data={data} month={month} openAgenda={navigate} onRecord={setBlock} onStudy={setStudySelection} onSaved={changed} go={go}/>
           {calendarError && <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Recarregar calendário</button></p>}
         </> : <p role="status">Carregando seu plano…</p>}
     </main>
-    {block && <Register block={block} day={data.day} onClose={() => setBlock(null)} onSaved={next => {
+    {block && <Register block={block} day={data.day} onClose={() => setBlock(null)} onNote={changed} onSaved={next => {
       setData(next); setToast('Resultado salvo.'); loadMonth();
     }}/>}
+    {studySelection && <StudyRecord selection={studySelection} onClose={() => setStudySelection(null)} onSaved={changed}/>}
+    {adjust && <DayAdjust day={adjust} onClose={() => setAdjust(null)} onSaved={changed}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;
 }

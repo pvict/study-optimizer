@@ -134,26 +134,48 @@ def _ordinary_block(item):
     return not item.get('group_members') and not item.get('fragment_group') and item.get('review_kind') not in {'lot_only', 'combined'}
 
 
-def _block(item, day):
+def _block(item, day, view):
+    from .balanced_reviews import first_block_action, review_parts
+    from .planner_completion import can_skip_complement, partial_block_context
+    action = first_block_action(item, day, view['profile']['review_strategy'])
+    if item.get('manual_pending') and action['kind'] == 'record':
+        action['mode'] = 'mistas'
     return {
         'id': item['topic_id'], 'path': item['path'], 'questions': item['questions'], 'stage': item['stage'],
         'register': _ordinary_block(item), 'group': item.get('group_member_paths', []),
         'signals': study_signal_labels(item, day),
+        'action': action,
+        'parts': review_parts(item, day) if item.get('review_kind') in {'lot_only', 'combined'} else None,
+        'return_available': any(lot['due_date'] <= day for lot in item.get('pending_reviews', [])),
+        'extra': item.get('added_by_user', False),
+        'fragment': bool(item.get('fragment_group')),
+        'swappable': not item.get('manual_pending'),
+        'partial': partial_block_context(view, item),
+        'skip_complement': can_skip_complement(item, day),
     }
 
 
 def _today(service, view, writes):
+    from .rplus import RPlusService
     plan, day = view['plan'], view['date']
     results = MockExams(service.repository).active()
     priorities = priority_analysis(view, service.guide.datasets(), results, view['agenda']['active'])
     activity = day_activity(view)
     cards = ErrorCardsService(service.repository).overview(day, question_view=view)
     kind = 'external' if plan.get('routine_override', {}).get('mode') == 'external_day' else hero_state(view)
+    rplus = RPlusService(service)
+    optional_training = rplus.plan(view, weeks=1, only_day=day) if rplus.settings().sessions_per_week else []
     return {
         'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
         'target': plan['target_questions'], 'done': plan['done_questions'], 'pending': plan['questions'],
-        'blocks': [_block(i, day) for i in plan['items']],
-        'optional': [_block(i, day) for i in plan.get('optional_items', [])],
+        'planning_token': view['planning_token'],
+        'completions': plan.get('planner_completions', []),
+        'deferred_returns': [row for row in view['agenda'].get('return_deferrals', []) if row['created_day'] == day],
+        'new_floor': plan.get('capacity', {}).get('new_floor', {}),
+        'external_reserved': plan.get('routine_override', {}).get('recovery_reserved', 0),
+        'rplus': optional_training,
+        'blocks': [_block(i, day, view) for i in plan['items']],
+        'optional': [_block(i, day, view) for i in plan.get('optional_items', [])],
         'completed': [{'id': s['session_id'], 'path': s['entry']['path'], 'questions': s['entry']['questions'],
                        'correct': s['entry'].get('correct')} for s in activity['events']],
         'priorities': [{'path': row['path'], 'errors': row['known_errors'],
@@ -198,7 +220,7 @@ def _record(service, payload):
         raise HTTPException(409, 'O dia de estudo mudou. Abra o plano atualizado antes de registrar.')
     item = next((i for i in _blocks(view['plan']) if i['topic_id'] == payload.topic_id), None)
     if item is None or not _ordinary_block(item):
-        raise HTTPException(409, 'Atualize o plano ou registre este bloco no app completo.')
+        raise HTTPException(409, 'O plano mudou. Abra o plano atualizado antes de registrar este bloco.')
     mode = ('mistas' if item.get('manual_pending') or item['new_questions'] and item['repeat_questions']
             else 'repetidas' if item['repeat_questions'] else 'novas')
     entry = StudyEntry(item['path'], day, payload.questions, payload.correct, mode=mode,
@@ -216,6 +238,12 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
     def authenticated(request: Request):
         if config.local is None:
             _identity(config, request.headers.get('X-Goog-IAP-JWT-Assertion'))
+
+    def write_access(request: Request):
+        if not config.allow_writes:
+            raise HTTPException(403, 'Esta versão está em modo de consulta.')
+        if request.headers.get('X-Ritmo-Request') != '1' or not request.headers.get('Content-Type','').startswith('application/json'):
+            raise HTTPException(403, 'Abra o formulário no Ritmo R1.')
 
     @api.get('/_ritmo_health', include_in_schema=False)
     def health():
@@ -254,23 +282,24 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
             raise HTTPException(422, 'Este mês está fora do período do calendário.')
         with _service(config) as service:
             return {'today': day.isoformat(), 'month': reference.isoformat(), 'first_month': lower.isoformat(),
+                    'writes': config.allow_writes,
                     'last_month': upper.isoformat(),
                     'days': _month(service, service.overview(day.isoformat()), day, reference)}
 
-    @api.post('/api/blocks', dependencies=[Depends(authenticated)])
-    def save_block(payload: BlockResult, request: Request):
-        if not config.allow_writes:
-            raise HTTPException(403, 'Registre pelo app completo durante a conferência desta versão.')
-        if request.headers.get('X-Ritmo-Request') != '1' or not request.headers.get('Content-Type','').startswith('application/json'):
-            raise HTTPException(403, 'Abra o formulário no Ritmo R1.')
+    @api.post('/api/blocks', dependencies=[Depends(authenticated), Depends(write_access)])
+    def save_block(payload: BlockResult):
         try:
             with _service(config, write=True) as service:
                 view, session = _record(service, payload)
                 result = result_feedback(view, session)
                 return {'accuracy': result['accuracy_pct'], 'conviction': result['conviction_pct'],
-                        'next_contact': result['next_contact'], 'today': _today(service, view, True)}
+                        'next_contact': result['next_contact'], 'session_id': session, 'today': _today(service, view, True)}
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
+
+    from .run_features import feature_routes
+    api.include_router(feature_routes(lambda write=False: _service(config, write=write),
+                                      authenticated, write_access))
 
     bundle = ROOT/'web'/'dist'
     if (bundle/'assets').is_dir():
@@ -282,7 +311,8 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
             raise HTTPException(503, 'Compile a interface antes de abrir o aplicativo.')
         return FileResponse(bundle/'index.html')
 
-    for path in ('/painel/', '/painel/agenda'):
+    for path in ('/painel/', '/painel/agenda', '/painel/provas', '/painel/flashcards',
+                 '/painel/progresso', '/painel/ajustes'):
         api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
     if complete_home:
         from fastapi.responses import RedirectResponse
@@ -296,7 +326,7 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
             query = f'?{request.url.query}' if request.url.query else ''
             return RedirectResponse('/painel/agenda'+query)
     else:
-        for path in ('/', '/agenda'):
+        for path in ('/', '/agenda', '/provas', '/flashcards', '/progresso', '/ajustes'):
             api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
 
     return api

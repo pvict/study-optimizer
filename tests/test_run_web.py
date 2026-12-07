@@ -124,6 +124,55 @@ def test_today_and_agenda_reflect_actual_planner_without_recording(scenario):
         assert service.agenda.token() == token
 
 
+def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
+    config = run_web.Config(local=scenario, allow_writes=True)
+    with TestClient(run_web.create_app(config)) as client:
+        for route in ('catalog', 'day', 'results', 'cards', 'cards/forecast', 'exams', 'rplus', 'attention',
+                      'performance', 'evolution', 'mentor', 'errors', 'replan', 'profile', 'institutions',
+                      'targets', 'groupings', 'planner/import', 'library', 'reduction', 'recovery', 'topics'):
+            response = client.get('/api/study/' + route)
+            assert response.status_code == 200, (route, response.text)
+            assert response.headers['cache-control'] == 'private, no-store'
+        assert client.post('/api/study/targets/void', json={'key': 'example', 'version': 1}).status_code == 403
+    with TestClient(run_web.create_app(run_web.Config(audience='service', owner='owner@example.com'))) as client:
+        assert client.get('/api/study/backup').status_code == 401
+        assert client.post('/api/study/library/preview', json={}).status_code == 401
+
+
+def test_react_goal_preview_and_edits_use_native_versions(scenario):
+    service = AdaptiveService(Repository(scenario))
+    day = today_local().isoformat()
+    headers = {'X-Ritmo-Request': '1'}
+    with TestClient(run_web.create_app(run_web.Config(local=scenario, allow_writes=True))) as client:
+        initial = service.agenda.token()
+        response = client.post('/api/study/day/goal/preview', json={'day': day, 'questions': 140})
+        assert response.status_code == 200, response.text
+        preview = response.json()
+        assert preview['after']['total'] == 140
+        assert service.agenda.token() == initial
+        assert client.post('/api/study/groupings/apply', json={'preview': preview['preview']},
+                           headers=headers).status_code == 409
+        result = client.post('/api/study/day/goal/apply', json={'preview': preview['preview']}, headers=headers)
+        assert result.status_code == 200, result.text
+        assert service.store.day(day)['settings']['questions'] == 140
+        assert client.post('/api/study/day/goal/apply', json={'preview': preview['preview']},
+                           headers=headers).status_code == 409
+
+        catalog = client.get('/api/study/catalog').json()
+        item = next(row for row in catalog['topics'] if row['registered'] and not row['fragment'])
+        payload = {'request_id': str(uuid4()), 'day': day, 'topic_id': item['id'],
+                   'kind': 'bloco', 'questions': 10, 'correct': 6, 'confident_correct': 4}
+        saved = client.post('/api/study/results', json=payload, headers=headers)
+        assert saved.status_code == 200, saved.text
+        event = saved.json()['event']
+        assert saved.json()['accuracy_pct'] == 60
+        retry = client.post('/api/study/results', json=payload, headers=headers)
+        assert retry.json()['event']['id'] == event['id']
+        assert client.post('/api/study/results', json={**payload, 'correct': 9}, headers=headers).status_code == 409
+        assert client.post('/api/study/results/void', json={'key': event['session_id'], 'version': event['version']},
+                           headers=headers).status_code == 200
+
+
 def test_record_confirmation_retry_and_plan_update(scenario):
     service = AdaptiveService(Repository(scenario))
     before = len(service.store.events())

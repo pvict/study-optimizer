@@ -326,3 +326,16 @@ def review_parts(item,day):
         amount=min(left,lot['questions'])
         lots.append({**lot,'questions':amount}); left-=amount
     return {'lots':lots,'lot_questions':item['questions']-left,'complement':left}
+
+
+def first_block_action(item,day,strategy):
+    if strategy=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'}:
+        parts=review_parts(item,day)
+        if parts['lots']:return {'kind':'lot','entry':parts['lots'][0]}
+        return {'kind':'record','topic_id':item['topic_id'],'questions':parts['complement'],'mode':'mistas'}
+    if item.get('review_kind')=='lot_only':
+        lots=[r for r in item.get('pending_reviews',[]) if r['due_date']<=day]
+        if lots:return {'kind':'lot','entry':lots[0]}
+        return {'kind':'record','topic_id':item['topic_id'],'questions':item['questions'],'mode':'mistas'}
+    mode='mistas' if item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
+    return {'kind':'record','topic_id':item['topic_id'],'questions':item['questions'],'mode':mode}

@@ -1,0 +1,466 @@
+import React, {useState} from 'react';
+import {
+  Button, Choose, ConfirmAction, Details, Field, Load, Metrics, Modal, NumberField, PageTable, ReviewForm, Section,
+  Tabs, Toggle, TopicPicker, dayLabel, labelPath, num, opt, optionalNum, percentLabel, study, useResource,
+} from './study-ui.jsx';
+
+const examTypes = [['prova_anterior', 'Prova anterior'], ['simulado_cursinho', 'Simulado de cursinho'], ['outro', 'Outro']];
+const weekDays = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+const areas = ['Clínica Médica', 'Clínica Cirúrgica', 'Pediatria', 'Ginecologia e Obstetrícia', 'Preventiva & Social'];
+
+export function Exams({onSaved, initialTab = 'results', linkedArea}) {
+  const resource = useResource('exams');
+  const [section, setSection] = useState(initialTab);
+  const [record, setRecord] = useState(null);
+  const [correction, setCorrection] = useState('');
+  function changed(message) {resource.refresh(); onSaved(message);}
+  return <>
+    <header><h1>Provas</h1></header>
+    <div className="stack">
+      <Tabs label="Provas" value={section} onChange={setSection} items={[
+        ['results', 'Resultados'], ['schedule', 'Simulados'], ['area', 'Treinos por área'], ['correction', 'Correção'],
+        ['rplus', 'R+'],
+      ]}/>
+      {section === 'rplus' ? <RPlus onSaved={onSaved}/> : <Load resource={resource}>{data => <>
+        {section === 'results' && <Section title="Resultados registrados" actions={
+          <Button primary onClick={() => setRecord({})}>Registrar simulado</Button>
+        }>
+          <PageTable rows={data.results} columns={[
+            ['Prova ou treino', r => <><strong>{r.exam.name}</strong><small>{r.exam.practice_id ? 'Treino por área' : 'Simulado completo'}</small></>],
+            ['Data', r => dayLabel(r.exam.day)],
+            ['Resultado', r => `${r.exam.correct}/${r.exam.questions} · ${percentLabel(100*r.exam.correct/r.exam.questions)}`],
+            ['Ações', r => <div className="button-list">
+              {r.exam.correct < r.exam.questions && <Button onClick={() => {setCorrection(r.exam_key); setSection('correction');}}>Corrigir erros</Button>}
+              <Details title="Mais opções">
+                <div className="button-list">
+                  <Button onClick={() => setRecord(r)}>Editar resultado</Button>
+                  {!r.exam.practice_id && <Details title="Usar no planejamento">
+                    <ReviewForm prepare={() => study('exams/day/preview', {key: r.exam_key, version: r.version})}
+                      save={p => study('exams/day/apply', {preview: p.preview})} reviewLabel="Conferir dia do simulado"
+                      label="Marcar dia do simulado" summary={p => <p>{dayLabel(p.day)} · {p.questions} questões no simulado.</p>}
+                      onSaved={() => changed('Dia do simulado marcado.')}/>
+                    {(r.exam.topics?.length ?? 0) > 0 && <div className="button-list">
+                      <ConfirmAction title="Converter temas em blocos" confirm={() => study('exams/convert', {key: r.exam_key, version: r.version})}
+                        onSaved={() => changed('Temas convertidos em blocos.')}>
+                        <p>Usar somente os resultados detalhados já informados por tema.</p>
+                      </ConfirmAction>
+                      <ConfirmAction title="Desfazer conversão" confirm={() => study('exams/retract', {key: r.exam_key, version: r.version})}
+                        onSaved={() => changed('Conversão desfeita.')}>
+                        <p>Retirar os blocos convertidos deste resultado.</p>
+                      </ConfirmAction>
+                    </div>}
+                  </Details>}
+                  <ConfirmAction title="Desconsiderar" confirm={() => study('exams/void', {key: r.exam_key, version: r.version})}
+                    onSaved={() => changed('Resultado desconsiderado.')}>
+                    <p>{r.exam.name} · {dayLabel(r.exam.day)}</p>
+                  </ConfirmAction>
+                </div>
+              </Details>
+            </div>],
+          ]}/>
+        </Section>}
+        {section === 'schedule' && <MockSchedule data={data} onSaved={changed}
+          onRegister={slot => setRecord({exam: {day: slot.date, name: slot.name}})}/>}
+        {section === 'area' && <AreaSchedule data={data} onSaved={changed} linkedArea={linkedArea} onLogged={result => {
+          setCorrection(result.exam_key);
+          setSection('correction');
+          changed('Treino registrado. Confira os temas errados.');
+        }}/>}
+        {section === 'correction' && <Corrections data={data} selection={correction} setSelection={setCorrection} onSaved={changed}/>}
+        {record && <ExamRecord data={data} record={record} onClose={() => setRecord(null)} onSaved={saved => {
+          setRecord(null);
+          if (saved.exam.correct < saved.exam.questions) {setCorrection(saved.exam_key); setSection('correction');}
+          changed('Resultado salvo.');
+        }}/>}
+      </>}</Load>}
+    </div>
+  </>;
+}
+
+function ExamRecord({data, record, onSaved, onClose}) {
+  const previous = record.exam || {};
+  const [busy, setBusy] = useState(false);
+  const [id] = useState(() => crypto.randomUUID());
+  const editing = Boolean(record.exam_key);
+  const areaPractice = Boolean(previous.practice_id);
+  const [details, setDetails] = useState(previous.areas?.map((row, id) => ({...row, id})) || []);
+  return <Modal title={editing ? 'Editar resultado' : 'Registrar simulado'} onClose={onClose} busy={busy}>
+    <ReviewForm onBusy={setBusy} onCancel={onClose} label="Salvar resultado" reviewLabel="Revisar registro"
+      prepare={f => {
+        const correct = num(f, 'correct'), questions = num(f, 'questions');
+        if (correct > questions) throw new Error('Os acertos devem caber no total de questões.');
+        return {
+          request_id: id, key: record.exam_key || null, version: record.version || 0,
+          day: f.get('day'), name: f.get('name').trim(), correct, questions, kind: f.get('kind'),
+          institution: opt(f, 'institution'), target_id: opt(f, 'target_id'), blank: optionalNum(f, 'blank'),
+          minutes_used: optionalNum(f, 'minutes_used'), minutes_allowed: optionalNum(f, 'minutes_allowed'),
+          score: optionalNum(f, 'score'), max_score: optionalNum(f, 'max_score'),
+          conditions: f.has('realistic') ? 'realista' : 'nao_realista', unseen_questions: f.has('unseen'),
+          note: String(f.get('note') || '').trim(), topics: previous.topics || [],
+          areas: areaPractice ? [{area: previous.areas[0].area, questions, correct}]
+            : details.map(({area, questions, correct}) => ({area, questions: Number(questions), correct: Number(correct)})),
+        };
+      }} save={async p => {
+        const response = await study('exams/result', p);
+        return {...response.saved, exam: {correct: p.correct, questions: p.questions}};
+      }} onSaved={onSaved}
+      summary={p => <p><strong>{p.name}</strong> · {dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p>}>
+      <Field label="Nome do simulado" name="name" defaultValue={previous.name || ''} maxLength={160} required/>
+      <div className="fields">
+        <Field label="Dia em que fez" name="day" type="date" max={data.day} defaultValue={previous.day || data.day} required/>
+        <NumberField label="Questões" name="questions" min={1} defaultValue={previous.questions ?? ''} required/>
+        <NumberField label="Acertos" name="correct" defaultValue={previous.correct ?? ''} required/>
+      </div>
+      <Details title="Instituição, nota e condições">
+        <div className="fields">
+          <Choose label="Tipo de simulado" name="kind" options={examTypes} defaultValue={previous.kind || 'prova_anterior'}/>
+          <Field label="Instituição" name="institution" defaultValue={previous.institution || ''} readOnly={areaPractice}/>
+          <Choose label="Vincular a uma prova-alvo" name="target_id" placeholder="Sem vínculo"
+            defaultValue={previous.target_id || ''} options={data.targets.map(row => [row.target_id, row.target.institution])}/>
+          <NumberField label="Em branco" name="blank" defaultValue={previous.blank ?? ''}/>
+          <NumberField label="Nota" name="score" step="any" defaultValue={previous.score ?? ''}/>
+          <NumberField label="Nota máxima" name="max_score" step="any" defaultValue={previous.max_score ?? ''}/>
+          <NumberField label="Minutos gastos" name="minutes_used" max={1440} step="any" defaultValue={previous.minutes_used ?? ''}/>
+          <NumberField label="Minutos permitidos" name="minutes_allowed" max={1440} step="any" defaultValue={previous.minutes_allowed ?? ''}/>
+        </div>
+        <Toggle label="Fiz em condições realistas de prova" name="realistic" defaultChecked={previous.conditions === 'realista'}/>
+        <Toggle label="Todas eram inéditas para mim" name="unseen" defaultChecked={previous.unseen_questions}/>
+        <Field label="Observações"><textarea name="note" rows={3} maxLength={1000} defaultValue={previous.note || ''}/></Field>
+      </Details>
+      {!areaPractice && <Details title="Acertos por área">
+        {details.map(row => <div className="fields" key={row.id}>
+          <Choose label="Área" options={areas.map(area => [area, area])} value={row.area}
+            onChange={e => setDetails(details.map(r => r.id === row.id ? {...r, area: e.target.value} : r))}/>
+          {['questions', 'correct'].map((key, index) => <NumberField key={key} label={['Questões', 'Acertos'][index]}
+            value={row[key]} required onChange={e => setDetails(details.map(r => r.id === row.id ? {...r, [key]: e.target.value} : r))}/>)}
+          <Button onClick={() => setDetails(details.filter(r => r.id !== row.id))}>Remover área</Button>
+        </div>)}
+        {details.length < areas.length && <Button onClick={() => setDetails([...details, {
+          id: crypto.randomUUID(), area: areas.find(area => !details.some(r => r.area === area)) || areas[0], questions: '', correct: '',
+        }])}>Adicionar área</Button>}
+      </Details>}
+    </ReviewForm>
+  </Modal>;
+}
+
+function SchedulePreview({preview, area = false}) {
+  const counts = preview.occurrences.reduce((totals, row) => ({
+    ...totals, [row.status]: (totals[row.status] || 0) + 1,
+  }), {});
+  return <>
+    <Metrics items={[[ 'Ocorrências', preview.occurrences.length ], ['Conflitos', counts.blocked || 0]]}/>
+    <PageTable rows={preview.occurrences} columns={[
+      ['Data', r => dayLabel(r.date)], [area ? 'Treino' : 'Simulado', r => area ? `${r.institution} · ${r.area}` : r.name || 'Simulado completo'],
+      ['Situação', r => r.reason || (r.status === 'blocked' ? 'Sem vaga' : r.date ? 'Programado' : 'Dispensado')],
+    ]}/>
+    {preview.calendar_changes?.length > 0 && <small>{preview.calendar_changes.length} dias de estudo terão alteração.</small>}
+  </>;
+}
+
+function MockSchedule({data, onSaved, onRegister}) {
+  const [move, setMove] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const plan = data.full;
+  const upcoming = (plan?.occurrences || []).filter(row => (row.date || row.occurrence_id) >= data.day);
+  return <Section title="Programação dos simulados">
+    <PageTable rows={upcoming} columns={[
+      ['Data', row => dayLabel(row.date)], ['Simulado', row => row.name || 'Simulado completo'],
+      ['Ações', row => <div className="button-list">
+        {row.date && row.date <= data.day && <Button onClick={() => onRegister(row)}>Registrar</Button>}
+        <Button onClick={() => setMove(row)}>Reagendar</Button>
+      </div>],
+    ]}/>
+    <Details title={plan ? 'Ajustar série' : 'Programar simulados'}>
+      <ReviewForm prepare={f => study('exams/schedule/preview', {
+        first_day: f.get('first'), interval: num(f, 'interval'), end: f.get('end'),
+      })} save={p => study('exams/schedule/apply', {preview: p.preview})}
+      summary={p => <SchedulePreview preview={p}/>} reviewLabel="Ver prévia" label="Aplicar programação"
+      onSaved={() => onSaved('Programação de simulados atualizada.')}>
+        <div className="fields">
+          <Field label="Primeiro simulado" name="first" type="date" defaultValue={plan?.request.first_day || data.day} required/>
+          <NumberField label="Intervalo em dias" name="interval" min={1} max={180} defaultValue={plan?.request.interval || 7} required/>
+          <Field label="Até" name="end" type="date" max={data.end} defaultValue={plan?.request.end || data.end} required/>
+        </div>
+      </ReviewForm>
+    </Details>
+    {move && <Modal title="Reagendar simulado" onClose={() => setMove(null)} busy={busy}>
+      <ReviewForm onBusy={setBusy} onCancel={() => setMove(null)} prepare={f => study('exams/schedule/move', {
+        occurrence_id: move.occurrence_id, new_day: opt(f, 'day'), name: opt(f, 'name'),
+      })} save={p => study('exams/schedule/apply', {preview: p.preview})}
+        onSaved={() => {setMove(null); onSaved('Simulado atualizado.');}} summary={p => <SchedulePreview preview={p}/>}
+        label="Aplicar alteração" reviewLabel="Ver prévia">
+        <Field label="Nome do simulado" name="name" maxLength={160} defaultValue={move.name || ''}/>
+        <Field label="Nova data (vazio para dispensar)" name="day" type="date" min={data.day} defaultValue={move.date || ''}/>
+      </ReviewForm>
+    </Modal>}
+  </Section>;
+}
+
+function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
+  const planned = data.area?.occurrences || [];
+  const old = data.area?.request || {};
+  const completed = new Set(data.results.map(result => result.exam.practice_id));
+  const upcoming = planned.filter(row => !completed.has(row.id));
+  const [record, setRecord] = useState(() => upcoming.find(row => row.id === linkedArea) || null);
+  const [move, setMove] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => {setRecord(null); setMove(null);};
+  return <Section title="Rodízio por grande área">
+    <PageTable rows={upcoming} columns={[
+      ['Data', row => dayLabel(row.date)], ['Treino', row => `${row.institution} · ${row.area}`], ['Questões', row => row.questions],
+      ['Ações', row => <div className="button-list">
+        {row.date && row.status !== 'blocked' && <Button onClick={() => setRecord(row)}>Registrar treino</Button>}
+        <Button onClick={() => setMove(row)}>Reagendar</Button>
+      </div>],
+    ]}/>
+    <Details title={data.area ? 'Ajustar rodízio' : 'Programar rodízio'}>
+      <ReviewForm reviewLabel="Ver prévia" label="Aplicar rodízio"
+        prepare={f => study('exams/area/preview', {
+          first: f.get('first'), end: f.get('end'), frequency: num(f, 'frequency'), questions: num(f, 'questions'),
+          institutions: String(f.get('institutions')).split('\n').map(name => name.trim()).filter(Boolean),
+          exceptions: old.exceptions || {}, topic_dates: old.topic_dates || {},
+        })} save={p => study('exams/area/apply', {preview: p.preview})}
+        summary={(p, controls) => <AreaPreview key={p.preview} data={data} preview={p} {...controls}/>}
+        onSaved={() => onSaved('Rodízio aplicado.')}>
+        <div className="fields">
+          <Field label="Início" name="first" type="date" defaultValue={old.first || data.day} required/>
+          <Field label="Até" name="end" type="date" defaultValue={old.end || data.end} max={data.end} required/>
+          <NumberField label="Treinos na semana" name="frequency" min={1} max={2} defaultValue={old.frequency || 2} required/>
+          <NumberField label="Questões por treino" name="questions" min={1} max={100} defaultValue={old.questions || 20} required/>
+        </div>
+        <Field label="Instituições (uma por linha)"><textarea name="institutions" rows={3} required
+          defaultValue={old.institutions?.join('\n') || ''}/></Field>
+      </ReviewForm>
+    </Details>
+    {record && <Modal title="Registrar treino por área" onClose={close} busy={busy}>
+      <p>{record.institution} · {record.area}</p>
+      <ReviewForm onBusy={setBusy} onCancel={close} label="Salvar resultado"
+        prepare={f => ({occurrence_id: record.id, day: f.get('day'), questions: num(f, 'questions'),
+          correct: num(f, 'correct'), unseen: f.has('unseen'), token: data.token})}
+        save={p => study('exams/area/result', p)} onSaved={result => {close(); onLogged(result.saved);}}
+        summary={p => <p>{dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p>}>
+        <div className="fields">
+          <Field label="Dia em que fez" name="day" type="date" max={data.day} defaultValue={data.day} required/>
+          <NumberField label="Questões" name="questions" min={1} defaultValue={record.questions} required/>
+          <NumberField label="Acertos" name="correct" required/>
+        </div>
+        <Toggle label="Todas eram inéditas para mim" name="unseen"/>
+      </ReviewForm>
+    </Modal>}
+    {move && <Modal title="Reagendar treino" onClose={close} busy={busy}>
+      <ReviewForm onBusy={setBusy} onCancel={close} label="Aplicar nova data" reviewLabel="Ver prévia"
+        prepare={f => study('exams/area/preview', {...old, exceptions: {...old.exceptions, [move.id]: opt(f, 'day')}})}
+        save={p => study('exams/area/apply', {preview: p.preview})} summary={p => <SchedulePreview preview={p} area/>}
+        onSaved={() => {close(); onSaved('Treino atualizado.');}}>
+        <p>{move.institution} · {move.area}</p>
+        <Field label="Nova data (vazio para dispensar)" name="day" type="date" min={data.day} max={old.end}
+          defaultValue={move.date || ''}/>
+      </ReviewForm>
+    </Modal>}
+  </Section>;
+}
+
+function AreaPreview({preview, data, revise, busy}) {
+  const [slot, setSlot] = useState('');
+  const [slotDay, setSlotDay] = useState('');
+  const [topic, setTopic] = useState('');
+  const [topicDay, setTopicDay] = useState('');
+  const slots = preview.occurrences.filter(row => row.date == null || row.date >= data.day);
+  return <>
+    <SchedulePreview preview={preview} area/>
+    {slots.length > 0 && <Details title="Remanejar um treino">
+      <div className="fields">
+        <Choose label="Treino" value={slot} placeholder="Selecione" onChange={event => setSlot(event.target.value)}
+          options={slots.map(row => [row.id, `${row.institution} · ${row.area} · ${dayLabel(row.date)}`])}/>
+        <Field label="Nova data" type="date" value={slotDay} min={data.day} max={preview.request.end}
+          onChange={event => setSlotDay(event.target.value)}/>
+      </div>
+      <Button disabled={!slot || !slotDay || busy} onClick={() => revise(p => study('exams/area/preview', {
+        ...p.request, exceptions: {...p.request.exceptions, [slot]: slotDay},
+      }))}>Atualizar prévia do treino</Button>
+    </Details>}
+    {preview.topic_options.length > 0 && <Details title="Remanejar um tema">
+      <div className="fields">
+        <Choose label="Tema no calendário" value={topic} placeholder="Selecione" onChange={event => setTopic(event.target.value)}
+          options={preview.topic_options.map(row => [row.topic_id, `${labelPath(row.path)} · ${dayLabel(row.date)}`])}/>
+        <Field label="Nova data do tema" type="date" value={topicDay} min={data.day} max={preview.request.end}
+          onChange={event => setTopicDay(event.target.value)}/>
+      </div>
+      <Button disabled={!topic || !topicDay || busy} onClick={() => revise(p => study('exams/area/preview', {
+        ...p.request, topic_dates: {...p.request.topic_dates, [topic]: topicDay},
+      }))}>Atualizar prévia do tema</Button>
+    </Details>}
+  </>;
+}
+
+function Corrections({data, selection, setSelection, onSaved}) {
+  const catalog = useResource(selection ? 'catalog' : null);
+  const errors = useResource(selection ? `exams/errors?key=${encodeURIComponent(selection)}` : null);
+  const pending = data.feedback.filter(row => row.date <= data.day);
+  return <div className="stack">
+    {pending.length > 0 && <Section title="Erros originais para conferir">
+      <ReviewForm prepare={f => ({token: data.token, feedback_ids: f.getAll('checked')})}
+        save={p => study('exams/feedback', p)} label="Marcar como conferidos"
+        summary={p => <p>{p.feedback_ids.length} temas conferidos.</p>} onSaved={() => onSaved('Correção registrada.')}>
+        {pending.map(r => <Toggle key={r.feedback_id} name="checked" value={r.feedback_id}
+          label={`${r.path.at(-1)} · ${r.name}`}/>)}
+      </ReviewForm>
+    </Section>}
+    <Section title="Temas errados e reforço">
+      <Choose label="Escolher simulado ou treino" placeholder="Selecione um resultado" value={selection}
+        options={data.results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
+        onChange={event => setSelection(event.target.value)}/>
+      {selection && <Load resource={catalog}>{topics => <Load resource={errors}>{context => <ErrorList
+        key={context.exam.exam_key + context.annotation_id} context={context} topics={topics.topics}
+        onSaved={() => {errors.refresh(); onSaved('Temas errados atualizados.');}}/>}</Load>}</Load>}
+      {selection && <CorrectionSchedule data={data} selection={selection} onSaved={onSaved}/>}
+    </Section>
+  </div>;
+}
+
+function ErrorList({context, topics, onSaved}) {
+  const [rows, setRows] = useState(() => context.errors.map(row => ({...row, id: crypto.randomUUID()})));
+  const [topicId, setTopicId] = useState('');
+  const current = topics.find(t => t.id === topicId);
+  return <ReviewForm prepare={() => ({key: context.exam.exam_key, version: context.exam.version, annotation_id: context.annotation_id,
+    token: context.token, errors: rows.map(r => ({path: r.path, errors: r.errors === '' || r.errors == null ? null : Number(r.errors)}))})}
+    save={p => study('exams/errors', p)} label="Salvar temas errados" summary={p => <p>{p.errors.length} temas anotados.</p>}
+    onSaved={onSaved}>
+    {context.stale && <p className="notice">O resultado mudou. Revise os temas errados para atualizar a correção.</p>}
+    {rows.map(row => <div className="record-row" key={row.id}>
+      <strong>{labelPath(row.path)}</strong>
+      <NumberField label="Quantidade de erros (opcional)" min={1} value={row.errors ?? ''}
+        onChange={e => setRows(rows.map(value => value.id === row.id ? {...value, errors: e.target.value} : value))}/>
+      <Button onClick={() => setRows(rows.filter(value => value.id !== row.id))}>Retirar tema</Button>
+    </div>)}
+    <TopicPicker topics={topics} value={topicId} onChange={setTopicId} label="Adicionar um tema errado" required={false}/>
+    <Button disabled={!current || rows.some(row => labelPath(row.path) === labelPath(current.path))} onClick={() => {
+      setRows([...rows, {path: current.path, id: crypto.randomUUID(), errors: null}]);
+      setTopicId('');
+    }}>Incluir tema errado</Button>
+  </ReviewForm>;
+}
+
+function CorrectionSchedule({data, selection, onSaved}) {
+  return <Details title="Distribuir a prática dos erros">
+    <ReviewForm prepare={f => study('exams/correction/preview', {
+      exam_keys: [...new Set([selection, ...f.getAll('other')])], start: f.get('start'), questions: num(f, 'questions'),
+    })} save={p => study('exams/correction/apply', {preview: p.preview})} label="Aplicar reforço" reviewLabel="Ver prévia"
+    summary={p => <>
+      {p.unassigned.length + p.feedback_unassigned.length > 0 && <p className="notice">Há temas sem vaga. Antecipe a data ou ajuste a carga.</p>}
+      <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data', r => dayLabel(r.date)], ['Questões', r => r.questions]]}/>
+      <Details title="Conferência dos erros originais">
+        <PageTable rows={p.feedback_rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data', r => dayLabel(r.date)]]}/>
+      </Details>
+    </>} onSaved={() => onSaved('Reforço dos erros agendado.')}>
+      <div className="fields">
+        <Field label="Primeiro dia de prática" name="start" type="date" min={data.day} max={data.end} defaultValue={data.day} required/>
+        <NumberField label="Até quantas questões por dia?" name="questions" min={1} max={1000} defaultValue={30} required/>
+      </div>
+      <Details title="Incluir outros resultados">
+        {data.results.filter(r => r.exam_key !== selection && r.exam.correct < r.exam.questions).map(r =>
+          <Toggle key={r.exam_key} name="other" value={r.exam_key} label={r.exam.name}/>)}
+      </Details>
+    </ReviewForm>
+  </Details>;
+}
+
+function RPlus({onSaved}) {
+  const resource = useResource('rplus');
+  const catalog = useResource('catalog');
+  const [topicId, setTopicId] = useState('');
+  const [sourceTopic, setSourceTopic] = useState('');
+  const [edit, setEdit] = useState(null);
+  function done(message) {resource.refresh(); onSaved(message);}
+  return <Load resource={resource}>{data => <Section title="Treino complementar R+">
+    <PageTable rows={data.plan} columns={[
+      ['Dia', row => dayLabel(row.date || row.day)], ['Tema', row => labelPath(row.path)], ['Questões', row => row.questions],
+      ['Ação', row => row.date === data.day && <ConfirmAction title="Pular treino de hoje"
+        confirm={() => study('rplus/skip', {token: data.token})} onSaved={() => done('Treino de hoje dispensado.')}>
+        <p>{row.path.at(-1)} · {row.questions} questões</p>
+      </ConfirmAction>],
+    ]}/>
+    <Details title="Registrar treino realizado">
+      <Load resource={catalog}>{topics => <ReviewForm prepare={f => {
+        const selected = topics.topics.find(t => t.id === topicId);
+        if (!selected) throw new Error('Escolha o tema do treino.');
+        return {path: selected.path, day: f.get('day'), questions: num(f, 'questions'), correct: num(f, 'correct'),
+          source: String(f.get('source') || ''), token: data.token};
+      }} save={p => study('rplus/result', p)} summary={p => <p>{p.path.at(-1)} · {p.correct}/{p.questions} acertos</p>}
+        label="Salvar treino R+" onSaved={() => done('Treino R+ salvo.')}>
+        <TopicPicker topics={topics.topics} value={topicId} onChange={setTopicId}/>
+        <div className="fields">
+          <Field label="Dia" name="day" type="date" defaultValue={data.day} max={data.day} required/>
+          <NumberField label="Questões" name="questions" min={1} defaultValue={data.settings.questions} required/>
+          <NumberField label="Acertos" name="correct" required/>
+          <Field label="Fonte das questões" name="source" maxLength={300}/>
+        </div>
+      </ReviewForm>}</Load>
+    </Details>
+    <Details title="Resultados R+">
+      <PageTable rows={data.results} columns={[[ 'Dia', row => dayLabel(row.day) ],
+        ['Tema', row => labelPath(row.path)], ['Acertos', row => `${row.correct}/${row.questions}`],
+        ['Ações', row => <div className="button-list">
+          <Button onClick={() => setEdit(row)}>Editar</Button>
+          <ConfirmAction title="Desconsiderar treino" confirm={() => study('rplus/void',
+            {result_id: row.result_id, expected_version: row.version, token: data.token})}
+            onSaved={() => done('Treino desconsiderado.')}>
+            <p>{row.path.at(-1)} · {dayLabel(row.day)}</p>
+          </ConfirmAction>
+        </div>]]}/>
+    </Details>
+    <Details title="Questões R+ disponíveis">
+      <Load resource={catalog}>{topics => <ReviewForm prepare={f => {
+        const selected = topics.topics.find(t => t.id === sourceTopic);
+        if (!selected) throw new Error('Escolha um tema específico.');
+        return {path: selected.path, available: num(f, 'available'), source: f.get('source'), token: data.token};
+      }} save={p => study('rplus/source', p)} summary={p => <p>{p.path.at(-1)} · {p.available} questões</p>}
+        label="Salvar disponibilidade" onSaved={() => done('Disponibilidade R+ atualizada.')}>
+        <TopicPicker topics={topics.topics} value={sourceTopic} onChange={setSourceTopic}/>
+        <div className="fields">
+          <NumberField label="Questões disponíveis" name="available" max={100000} defaultValue={15} required/>
+          <Field label="Origem do total" name="source" maxLength={200} defaultValue="Banco R+ filtrado manualmente" required/>
+        </div>
+      </ReviewForm>}</Load>
+    </Details>
+    <Details title="Configurar frequência e limite">
+      <ReviewForm prepare={f => {
+        const frequency = num(f, 'frequency');
+        return {token: data.token, sessions_per_week: frequency, questions: num(f, 'questions'),
+          preferred_days: frequency === 2 ? [num(f, 'first'), num(f, 'second')] : [num(f, 'first')],
+          daily_ceiling: num(f, 'ceiling'), start_day: opt(f, 'start')};
+      }} save={p => study('rplus/settings', p)} summary={p => <p>{p.sessions_per_week} treinos por semana · {p.questions} questões por treino</p>}
+        label="Salvar rotina R+" onSaved={() => done('Rotina R+ atualizada.')}>
+        <div className="fields">
+          <Choose label="Treinos por semana" name="frequency" options={[[0, 'Pausado'], [1, '1'], [2, '2']]}
+            defaultValue={data.settings.sessions_per_week}/>
+          <NumberField label="Questões por treino" name="questions" min={8} max={30} defaultValue={data.settings.questions}/>
+          <Choose label="Dia preferido" name="first" options={weekDays.map((day, i) => [i, day])}
+            defaultValue={data.settings.preferred_days[0]}/>
+          <Choose label="Segundo dia" name="second" options={weekDays.map((day, i) => [i, day])}
+            defaultValue={data.settings.preferred_days[1] ?? 3}/>
+          <NumberField label="Limite combinado de questões por dia" name="ceiling" max={1000} defaultValue={data.settings.daily_ceiling}/>
+          <Field label="Começar em" name="start" type="date" defaultValue={data.settings.start_day || data.day}/>
+        </div>
+      </ReviewForm>
+    </Details>
+    {edit && <Modal title="Corrigir treino R+" onClose={() => setEdit(null)}>
+      <Load resource={catalog}>{topics => <ReviewForm prepare={f => ({
+        path: topics.topics.find(t => t.id === f.get('topic'))?.path || edit.path,
+        day: f.get('day'), questions: num(f, 'questions'), correct: num(f, 'correct'), source: f.get('source'),
+        result_id: edit.result_id, expected_version: edit.version, token: data.token,
+      })} save={p => study('rplus/result', p)} summary={p => <p>{p.path.at(-1)} · {p.correct}/{p.questions} acertos</p>}
+        label="Salvar correção" onCancel={() => setEdit(null)} onSaved={() => {setEdit(null); done('Treino corrigido.');}}>
+        <Choose label="Tema" name="topic" options={[[ '', labelPath(edit.path) ],
+          ...topics.topics.filter(t => !t.members?.length && labelPath(t.path) !== labelPath(edit.path))
+            .map(t => [t.id, labelPath(t.path)])]}/>
+        <div className="fields">
+          <Field label="Dia" name="day" type="date" defaultValue={edit.day} max={data.day} required/>
+          <NumberField label="Questões" name="questions" min={1} max={1000} defaultValue={edit.questions} required/>
+          <NumberField label="Acertos" name="correct" max={1000} defaultValue={edit.correct} required/>
+          <Field label="Origem" name="source" maxLength={200} defaultValue={edit.source}/>
+        </div>
+      </ReviewForm>}</Load>
+    </Modal>}
+  </Section>}</Load>;
+}

@@ -10,7 +10,7 @@ from .study_models import StudyEntry
 from .topic_picker_ui import pick_topic
 from .study_activity_ui import render_result_feedback
 from .study_errors_ui import render_quick_error
-from .balanced_reviews import review_parts
+from .balanced_reviews import first_block_action, review_parts
 from .topic_catalog import is_practice_topic
 from .study_components import render_bank_scope
 
@@ -25,19 +25,6 @@ def entry_validation(entry):
             return {'confident':f'Convicção não pode passar dos {entry.correct} acertos.'}
         return {'general':str(exc)}
     return {}
-
-
-def first_block_action(item,day,strategy):
-    if strategy=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'}:
-        parts=review_parts(item,day)
-        if parts['lots']:return {'kind':'lot','entry':parts['lots'][0]}
-        return {'kind':'record','topic_id':item['topic_id'],'questions':parts['complement'],'mode':'mistas'}
-    if item.get('review_kind')=='lot_only':
-        lots=[r for r in item.get('pending_reviews',[]) if r['due_date']<=day]
-        if lots:return {'kind':'lot','entry':lots[0]}
-        return {'kind':'record','topic_id':item['topic_id'],'questions':item['questions'],'mode':'mistas'}
-    mode='mistas' if item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
-    return {'kind':'record','topic_id':item['topic_id'],'questions':item['questions'],'mode':mode}
 
 
 def _next(action,go_record,go_review):

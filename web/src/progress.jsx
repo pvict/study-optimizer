@@ -1,0 +1,229 @@
+import React, {useState} from 'react';
+import {ExtraList, ResultsList} from './study-day.jsx';
+import {
+  Button, Choose, ConfirmAction, Details, Field, Load, Metrics, NumberField, PageTable, Pager, ReviewForm, Section,
+  Tabs, Toggle, dayLabel, fold, integer, labelPath, num, percentLabel, study, useResource,
+} from './study-ui.jsx';
+
+const attentionGroups = ['Atenção', 'Pouca prática e alta incidência', 'Fora do intervalo', 'Nunca praticados', 'Sem contato', 'Todos'];
+
+export function Progress({onStudy, onSaved, generation, initialTab = 'history'}) {
+  const [section, setSection] = useState(initialTab);
+  return <>
+    <header><h1>Progresso</h1></header>
+    <div className="stack">
+      <Tabs label="Progresso" value={section} onChange={setSection} items={[
+        ['history', 'Evolução'], ['attention', 'Temas em atenção'], ['topics', 'Temas'], ['mentor', 'Mentor'],
+        ['results', 'Registros'], ['errors', 'Erros abertos'], ['goal', 'Minha meta'],
+      ]}/>
+      {section === 'history' && <Evolution/>}
+      {section === 'attention' && <Attention onStudy={onStudy} key={generation}/>}
+      {section === 'topics' && <TopicStats onStudy={onStudy} onSaved={onSaved} key={generation}/>}
+      {section === 'mentor' && <Mentor onSaved={onSaved}/>}
+      {section === 'results' && <ResultsList onStudy={onStudy} onSaved={onSaved} key={generation}/>}
+      {section === 'errors' && <StudyErrors onSaved={onSaved} key={generation}/>}
+      {section === 'goal' && <Goal/>}
+    </div>
+  </>;
+}
+
+function Goal() {
+  const resource = useResource('goal');
+  return <Section title="Minha meta">
+    <Load resource={resource}>{data => <>
+      <p className="muted">{data.notice}</p>
+      {!data.targets.length && <p>Cadastre suas provas em Configuração e dados para acompanhar o corte de referência.</p>}
+      {data.targets.map(row => <Details key={row.target_id} title={`${row.institution} · ${row.label}`}>
+        <Metrics items={[[ 'Data da prova', dayLabel(row.exam_date) ], ['Corte de referência', percentLabel(row.cutoff_pct)]]}/>
+        <PageTable rows={row.mocks} columns={[[ 'Resultado', r => r.name ], ['Data', r => dayLabel(r.day)],
+          ['Acerto', r => percentLabel(r.accuracy_pct)], ['Comparação', r => r.label]]}/>
+        <PageTable rows={row.areas} columns={[[ 'Área', r => r.area ], ['Amostra de novas', r => r.n], ['Acerto', r => percentLabel(r.accuracy_pct)]]}/>
+      </Details>)}
+    </>}</Load>
+  </Section>;
+}
+
+function TopicStats({onStudy, onSaved}) {
+  const [filter, setFilter] = useState({search: '', area: '', period: 'Todo o período', mode: 'Todas', state: ''});
+  const [snapshot, setSnapshot] = useState(true);
+  const [layout, setLayout] = useState('table');
+  const [page, setPage] = useState(1);
+  const [extra, setExtra] = useState(null);
+  const resource = useResource(`topics?${new URLSearchParams({...filter, with_snapshot: snapshot, page})}`);
+  const select = (key, value) => {setFilter({...filter, [key]: value}); setPage(1);};
+  const actions = (row, canAdvance = true) => <div className="button-list">
+    <Button disabled={!row.catalog_available} onClick={() => onStudy({
+      id: row.topic_id, path: row.Caminho.split(' → '), questions: 10,
+    })}>Registrar</Button>
+    {canAdvance && <Button disabled={!row.catalog_available} onClick={() => setExtra(row.topic_id)}>Adiantar</Button>}
+  </div>;
+  return <Section title="Temas e desempenho">
+    <Field label="Buscar tema" type="search" value={filter.search} onChange={e => select('search', e.target.value)}/>
+    <Tabs value={layout} label="Exibição dos temas" onChange={setLayout} items={[[ 'table', 'Tabela' ], ['list', 'Lista' ]]}/>
+    <Details title="Filtros dos resultados">
+      <div className="fields">
+        <Choose label="Área" value={filter.area} onChange={e => select('area', e.target.value)}
+          options={[[ '', 'Todas' ], ...(resource.data?.areas || (filter.area ? [filter.area] : [])).map(name => [name, name])]}/>
+        <Choose label="Período" value={filter.period} onChange={e => select('period', e.target.value)}
+          options={['Dia','Semana','Mês','Todo o período'].map(value => [value, value])}/>
+        <Choose label="Modalidade" value={filter.mode} onChange={e => select('mode', e.target.value)}
+          options={['Todas','Novas','Repetidas','Mistas'].map(value => [value, value])}/>
+        <Choose label="Estado" value={filter.state} onChange={e => select('state', e.target.value)}
+          options={[[ '', 'Todos' ], ...['Dominado','Aprendendo','Em alerta','Não visto'].map(value => [value, value])]}/>
+      </div>
+      <Toggle label="Mostrar também o histórico importado" checked={snapshot} onChange={e => {setSnapshot(e.target.checked); setPage(1);}}/>
+    </Details>
+    <Load resource={resource}>{data => <>
+      <small>{integer.format(data.total)} temas no recorte
+        {data.coverage && ` · ${data.coverage.scheduled} de ${data.coverage.total} com vaga prevista`}</small>
+      {layout === 'table' ? <PageTable rows={data.rows} columns={[
+        ['Tema', r => <><strong>{r.Tema}</strong><small>{r.Área}</small></>], ['Estado', r => r.Estado],
+        ['Próxima revisão', r => r['Próxima revisão']], ['Questões no app', r => integer.format(r['Questões'])],
+        ['Acerto no app', r => percentLabel(r['Acerto (%)'])],
+        ['Convicção', r => <>{percentLabel(r['Convicção principal (%)'])}<small>{r['Base da convicção']}</small></>],
+        ...(snapshot ? [['Questões no histórico', r => r['Questões realizadas']]] : []), ['Ações', actions],
+      ]}/> : <div className="record-list">{data.rows.map(row => <article className="list-row record-row" key={row.topic_id}>
+        <div className="study-subject"><strong>{row.Tema}</strong><small>{row.Área} · {row.Estado}</small>
+          <small>{row['Próxima revisão']} · {percentLabel(row['Acerto (%)'])} de acerto</small></div>
+        {actions(row)}
+      </article>)}</div>}
+      <Pager page={page} pages={Math.ceil(data.total/25)} onChange={setPage}/>
+      {extra && <ExtraList day={data.day} initialTopic={extra} onClose={() => setExtra(null)}
+        onSaved={message => {resource.refresh(); onSaved(message);}}/>}
+    </>}</Load>
+  </Section>;
+}
+
+function Incidence({values}) {
+  if (!values.length) return '—';
+  const multiple = values.length > 1;
+  const value = row => row.unit === 'questoes' ? `${integer.format(row.value)} questões` : percentLabel(row.value);
+  return multiple || !values[0].exact ? <Details title={value(values[0])}>
+    {values.map(row => <p key={row.dataset_id}>{value(row)} · {row.institutions.join(', ')}
+      {!row.exact && ' · incidência da categoria'}</p>)}
+  </Details> : value(values[0]);
+}
+
+function Attention({onStudy}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('Atenção');
+  const [page, setPage] = useState(1);
+  const [layout, setLayout] = useState('first');
+  const resource = useResource(`attention?${new URLSearchParams({search, mode: filter, page})}`);
+  return <Section title="Temas em atenção">
+    <Tabs label="Prioridades de estudo" value={layout} onChange={setLayout}
+      items={[[ 'first', 'Estude primeiro' ], ['all', 'Lista completa']]}/>
+    {layout === 'all' && <div className="fields">
+      <Field label="Buscar tema" type="search" value={search} onChange={e => {setSearch(e.target.value); setPage(1);}}/>
+      <Choose label="Mostrar" value={filter} options={attentionGroups.map(item => [item, item])}
+        onChange={e => {setFilter(e.target.value); setPage(1);}}/>
+    </div>}
+    <Load resource={resource}>{data => layout === 'first' ? <>
+      {!data.highlights.length && <p className="muted">Nenhuma prioridade neste recorte. Consulte a lista completa.</p>}
+      <ol className="priority-list">
+        {data.highlights.map(row => <li key={row.topic_id}>
+          <div className="priority-summary"><strong>{row.path.at(-1)}</strong><small>{row.path[0]}</small></div>
+          <Details title="Ver motivo">
+            <p>{row.reason || (row.full_results + row.area_results > 0 ? 'Erros em provas ou treinos' : 'Pouca prática')}</p>
+            {row.known_errors != null && <small>{row.known_errors} erros com contagem informada.</small>}
+          </Details>
+          <Button onClick={() => onStudy({id: row.topic_id, path: row.path, questions: row.questions})}>Abrir tema</Button>
+        </li>)}
+      </ol>
+    </> : <>
+      <p className="muted">{integer.format(data.total)} temas no recorte</p>
+      <PageTable rows={data.rows} columns={[
+        ['Tema', r => <><strong>{r.path.at(-1)}</strong><small>{r.path[0]}</small>
+          <Details title="Motivo da prioridade"><p>{r.reason}</p></Details></>],
+        ['Incidência', r => <Incidence values={r.incidences}/>],
+        ['Acerto', r => r.accuracy.rate == null ? '—' : `${percentLabel(100*r.accuracy.rate)} · n=${r.accuracy.n}`],
+        ['Dias sem contato', r => r.days_without_contact],
+        ['Próxima revisão', r => dayLabel(r.next_review)],
+        ['Registro', r => <Button onClick={() => onStudy({id: r.topic_id, path: r.path, questions: r.questions})}>Registrar prática</Button>],
+      ]}/>
+      <Pager page={page} pages={Math.ceil(data.total/25)} onChange={setPage}/>
+    </>}</Load>
+  </Section>;
+}
+
+function Evolution() {
+  const [section, setSection] = useState('observed');
+  const [spacing, setSpacing] = useState('progressive');
+  const [selected, setSelected] = useState('');
+  const history = useResource(section === 'observed' ? 'performance' : null);
+  const forecast = useResource(section === 'scenarios' ? `evolution?scenario=${spacing}` : null);
+  return <Section title="Sua evolução" actions={<a className="text-button" href="/api/study/history.csv">Exportar histórico</a>}>
+    <Tabs label="Evolução" value={section} onChange={setSection} items={[[ 'observed', 'Histórico' ], ['scenarios', 'Cenários' ]]}/>
+    {section === 'observed' ? <Load resource={history}>{data => <>
+      <Metrics items={[[ 'Questões nas últimas 8 semanas', integer.format(data.weeks.reduce((sum, w) => sum + w.total_questions, 0)) ],
+        ['Questões novas com acerto exato', integer.format(data.performance.questions)],
+        ['Temas com amostra de novas', integer.format(data.performance.topics)]]}/>
+      <PageTable rows={data.weeks} columns={[
+        ['Semana', w => `${dayLabel(w.start)} a ${dayLabel(w.end)}`], ['Questões', w => w.total_questions],
+        ['Novas', w => w.new_questions], ['Por área', w => w.area_questions], ['Em simulados', w => w.mock_questions],
+        ['Acerto em novas', w => w.new_exact.n ? `${percentLabel(w.new_exact.accuracy_pct)} · n=${w.new_exact.n}` : '—'],
+        ['Cards', w => w.card_responses],
+      ]}/>
+    </>}</Load> : <>
+      <Choose label="Cenário de espaçamento" value={spacing} onChange={e => setSpacing(e.target.value)}
+        options={[[ 'progressive', 'Atingindo a meta nas revisões' ], ['unchanged', 'Mantendo os intervalos atuais' ]]}/>
+      <Load resource={forecast}>{data => {
+        const point = data.snapshot.points.find(row => row.date === selected) || data.snapshot.points.at(-1);
+        return <>
+          <Field label="Data do cenário" type="date" min={data.as_of} max={data.end}
+            value={selected || data.end} onChange={event => setSelected(event.target.value)}/>
+          <Metrics items={[[ 'Temas com questões individuais', point.covered ], ['Cobertura dos temas', percentLabel(point.coverage_pct)],
+            ['Questões previstas', integer.format(point.future_attempts)], ['Revisões na fila', point.reviews_waiting]]}/>
+          <small>Estimativa condicional para {dayLabel(point.date)}. O histórico realizado permanece em outra aba.</small>
+          <Details title="Marcos do estudo">
+            <PageTable rows={data.snapshot.achievements} columns={[[ 'Marco', r => r.title ],
+              ['Estado', r => r.earned ? 'Realizado' : r.projected_date ? 'Previsto' : 'Ainda sem data'],
+              ['Data', r => dayLabel(r.earned_date || r.projected_date)], ['Critério', r => r.description]]}/>
+          </Details>
+        </>;
+      }}</Load>
+    </>}
+  </Section>;
+}
+
+function Mentor({onSaved}) {
+  const resource = useResource('mentor');
+  return <Load resource={resource}>{data => <div className="stack">
+    <Section title="Orientação do mentor">
+      {data.recommendations.map(row => <article className="list-row study-subject" key={row.id}>
+        <strong>{row.title}</strong><small>{row.detail}</small>
+      </article>)}
+      <Details title="Resumo da semana">
+        <Metrics items={[[ 'Questões', data.week.total_questions ], ['Em simulados', data.week.mock_questions],
+          ['Em treinos por área', data.week.area_questions], ['Respostas em cards', data.week.card_responses]]}/>
+      </Details>
+    </Section>
+    <Section title="Tempo de estudo">
+      <ReviewForm prepare={f => ({token: data.token, questions: num(f, 'questions'), cards: num(f, 'cards'), theory: num(f, 'theory')})}
+        save={p => study('mentor/checkin', p)} onSaved={() => {resource.refresh(); onSaved('Tempo de estudo atualizado.');}}
+        summary={p => <Metrics items={[[ 'Questões (min)', p.questions ], ['Cards (min)', p.cards], ['Teoria (min)', p.theory]]}/>}
+        label="Salvar acompanhamento">
+        <div className="fields">
+          <NumberField label="Minutos em questões" name="questions" max={10080} defaultValue={data.checkin?.questions_minutes || 0} required/>
+          <NumberField label="Minutos em flashcards" name="cards" max={10080} defaultValue={data.checkin?.cards_minutes || 0} required/>
+          <NumberField label="Minutos em teoria" name="theory" max={10080} defaultValue={data.checkin?.theory_minutes || 0} required/>
+        </div>
+      </ReviewForm>
+    </Section>
+  </div>}</Load>;
+}
+
+function StudyErrors({onSaved}) {
+  const [term, setTerm] = useState('');
+  const resource = useResource('errors');
+  return <Section title="Erros abertos" actions={<a className="text-button" href="/api/study/errors.csv">Exportar erros</a>}>
+    <Field label="Buscar tema" value={term} type="search" onChange={event => setTerm(event.target.value)}/>
+    <Load resource={resource}>{data => <PageTable rows={data.active.filter(row => fold(labelPath(row.path)).includes(fold(term)))}
+      columns={[[ 'Tema', r => labelPath(r.path) ], ['Dia', r => dayLabel(r.day)], ['Motivo', r => data.causes[r.cause]],
+        ['Conceito', r => r.note], ['Ações', r => <div className="button-list">
+          {[['resolve', 'Marcar como resolvido'], ['void', 'Desconsiderar']].map(([action, label]) => <ConfirmAction key={action}
+            title={label} confirm={() => study('errors/close', {key: r.error_key, version: r.version, action})}
+            onSaved={() => {resource.refresh(); onSaved('Erro atualizado.');}}><p>{r.path.at(-1)}</p></ConfirmAction>)}
+        </div>]]}/>}</Load>
+  </Section>;
+}

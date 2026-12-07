@@ -188,6 +188,80 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .actions {display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px}
 .toast {position: fixed; bottom: 16px; right: 16px; z-index: 4; padding: 10px 14px; background: var(--card); border: 1px solid var(--field); border-radius: 8px}
 
+.nav-label {color: var(--muted); font-size: 12px; font-weight: 700; padding: 10px 12px 0}
+#sidebar {overflow-y: auto}
+#sidebar a svg {flex: 0 0 16px}
+.section .table-scroll td {vertical-align: middle}
+.section .table-scroll td :is(.button, summary) {margin: 0}
+#sidebar .legacy {margin-top: 8px; font-size: 13px}
+.day-heading {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px}
+.section {display: grid; min-width: 0; gap: 16px; align-content: start}
+.section-heading {flex-wrap: wrap}
+.section .button, .button-list .button {margin-top: 0}
+.agenda-tools {margin-top: 16px}
+.calendar-tools {display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; margin-block: 10px 16px}
+.calendar-tools label {width: min(100%, 180px)}
+.week-overview {padding: 0; margin: 0; list-style: none}
+.week-overview .list-row {display: flex; align-items: center; flex-wrap: wrap; gap: 8px}
+.button-list {display: flex; flex-wrap: wrap; align-items: center; gap: 8px}
+.more {padding: 0; border-top: 1px solid var(--line)}
+.more > summary {display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 13px; font-weight: 700}
+.more > summary:hover {color: var(--accent)}
+.more[open] > .stack {padding: 6px 0 10px}
+.hero > .more {border-color: #ffffff55}
+.hero > .more:not([open]) > summary:hover {color: #fff; text-decoration: underline; text-underline-offset: 4px}
+.hero > .more > .stack .button, .hero dialog .button {margin: 0}
+.hero dialog .primary {background: var(--accent); color: var(--action-ink)}
+.hero dialog h2 {font-size: 20px; color: var(--ink)}
+.hero dialog p, .hero dialog small {color: var(--muted)}
+.study-modal {width: min(670px, calc(100% - 24px))}
+.study-modal > .row {align-items: center}
+.study-modal > p {margin: 0}
+.study-form fieldset {padding: 0; margin: 0; min-width: 0; border: 0}
+.study-form > fieldset:not([hidden]), .study-form .inline-fieldset {display: grid; gap: 14px}
+.study-form .inline-fieldset {border: 1px solid var(--line); border-radius: 8px; padding: 12px}
+.inline-fieldset legend {font-size: 13px; padding-inline: 6px}
+.study-form > fieldset > :is(.button, .button-list) {justify-self: start}
+.study-form .review-summary {padding: 14px; border-radius: 8px; background: var(--base)}
+.study-form .review-summary h3 {margin: 0}
+.study-form .review-summary p, .study-modal .study-form p {margin: 0}
+.study-modal .more {margin-top: 0}
+.study-subject {display: grid; align-content: start; gap: 3px; min-width: 0; overflow-wrap: anywhere}
+.topic-picker {display: grid; grid-template-columns: 1fr 1fr; gap: 12px}
+.topic-picker small {grid-column: 1 / -1}
+.study-form label, .section label {grid-template-rows: auto auto}
+.section .fields label, .study-form .fields label {grid-template-rows: minmax(36px, auto) auto}
+.section > label {max-width: 470px}
+select, textarea {font: inherit; color: inherit; background: var(--base); border: 1px solid var(--field); border-radius: 8px;
+  padding: 8px; min-height: 44px; width: 100%; min-width: 0; font-size: 16px}
+textarea {resize: vertical}
+input::placeholder, textarea::placeholder {color: var(--muted); opacity: 1}
+.toggle {display: flex; align-items: flex-start; gap: 10px; width: fit-content; min-height: 32px; padding: 4px 0}
+.toggle input {width: 18px; height: 18px; min-height: 0; padding: 0; flex: 0 0 18px; accent-color: var(--accent); margin: 1px 0 0}
+:is(select, textarea):focus-visible {outline: 2px solid var(--muted); outline-offset: 2px}
+.notice {border: 1px solid var(--line); border-radius: 9px; background: var(--base); padding: 12px}
+.notice .button {margin-top: 8px}
+.metrics {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; margin: 0}
+.metrics dt {font-size: 13px; color: var(--muted)}
+.metrics dd {font-size: 24px; font-weight: 760; font-variant-numeric: tabular-nums; letter-spacing: -.03em; margin: 2px 0 0}
+.table-scroll {overflow-x: auto; width: 100%}
+.table-scroll:focus-visible {outline: 2px solid var(--muted); outline-offset: 2px}
+table {width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums}
+th {background: var(--base); color: var(--muted); font-weight: 700}
+td, th {padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top}
+td small {display: block}
+td .more {border: 0}
+td .more > summary {min-height: 28px}
+.pager {display: flex; align-items: center; justify-content: space-between; gap: 10px}
+.record-row {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px}
+.record-row label {flex: 1 1 130px}
+.priority-list {margin: 0; padding-inline-start: 26px}
+.priority-list li {padding: 10px 0; border-bottom: 1px solid var(--line)}
+.priority-list li:last-child {border-bottom: 0}
+.priority-summary {display: grid; min-width: 0}
+.priority-list .more {border: 0; margin-top: 4px}
+.priority-list .more summary {min-height: 34px}
+
 @media(max-width: 960px) {
   .dashboard {grid-template-columns: 1fr}
 }
@@ -205,4 +279,11 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 @media(max-width: 390px) {
   .fields {grid-template-columns: 1fr}
   label {grid-template-rows: none}
+}
+@media(max-width: 600px) {
+  .topic-picker, .study-modal .fields {grid-template-columns: 1fr}
+  .section .fields {grid-template-columns: repeat(2, minmax(0, 1fr))}
+  .section .fields label, .study-form .fields label {grid-template-rows: auto auto}
+  .study-modal {padding: 16px}
+  .metrics dd {font-size: 21px}
 }

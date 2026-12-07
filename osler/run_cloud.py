@@ -1,7 +1,6 @@
 """Entrada única do Cloud Run para a interface completa e o painel web."""
 from contextlib import asynccontextmanager
-
-import streamlit as st
+import os
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
@@ -33,6 +32,8 @@ class PrivateStudy:
 
 
 def create_cloud_app(config=None):
+    import streamlit as st
+
     config = config or Config.environment()
     script = ROOT/('app.py' if config.local is not None else 'cloud_app.py')
     study = st.App(script)
@@ -47,4 +48,4 @@ def create_cloud_app(config=None):
     return portal
 
 
-app = create_cloud_app()
+app = create_app() if os.environ.get('RITMO_REACT_HOME') == '1' else create_cloud_app()
