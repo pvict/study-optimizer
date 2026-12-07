@@ -19,8 +19,11 @@ from osler.planner_service import today_local
 from osler.storage import Repository
 
 
-def verify(channel):
+def verify(channel, output=None):
     from playwright.sync_api import expect, sync_playwright
+
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=True)
 
     with TemporaryDirectory(prefix='ritmo-portal-audit-') as tmp:
         work = Path(tmp)
@@ -68,12 +71,16 @@ def verify(channel):
                         page.locator('.st-key-nav_'+key).get_by_role('button').click()
                         _ready(page,title)
                         expect(page.get_by_test_id('stException')).to_have_count(0)
+                        if output is not None and key in {'mocks', 'flashcards', 'today'}:
+                            page.screenshot(path=output/f'{key}-{width}.png')
                     collapse = page.get_by_role('button', name='Collapse sidebar', exact=True)
                     if width<800 and collapse.is_visible():
                         collapse.click()
                     page.get_by_role('button',name='Lista extra',exact=True).first.click()
                     dialog = page.get_by_role('dialog')
                     expect(dialog.get_by_role('heading',name='Adicionar lista extra')).to_be_visible()
+                    if output is not None:
+                        page.screenshot(path=output/f'lista-extra-{width}.png')
                     page.keyboard.press('Escape')
                     expect(dialog).to_have_count(0)
                     page.get_by_role('button',name='Registrar este bloco',exact=True).first.click()
@@ -112,4 +119,6 @@ def verify(channel):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--channel',default='msedge')
-    verify(parser.parse_args().channel)
+    parser.add_argument('--output',type=Path,help='Pasta para capturas do cenário sintético.')
+    args = parser.parse_args()
+    verify(args.channel,args.output)

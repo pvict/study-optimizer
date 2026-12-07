@@ -56,7 +56,7 @@ O endereço do Community Cloud continua disponível como alternativa.
 4. Faça deploy a partir da pasta gerada com acesso autenticado do Cloud Run,
    verificação IAM ativa, uma instância máxima, zero instâncias mínimas e um
    processo. Configure timeout de 1.800 segundos para o WebSocket e concorrência
-   de 12 para atender conexões abertas junto com as requisições HTTP. Configure
+   de 120 para acomodar a abertura simultânea de arquivos dos formulários. Configure
    as variáveis abaixo. Mantenha `RITMO_ENABLE_WRITES=0` na primeira conferência
    do painel.
 5. Ative [IAP diretamente no Cloud Run](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run).
