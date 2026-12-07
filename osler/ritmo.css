@@ -190,8 +190,10 @@
   color:#3e2a9d; background:#fff; border-color:#fff;
 }
 [data-testid="stApp"] .st-key-bento_top [class*="st-key-bento-hero-"] [data-testid="stBaseButton-primary"]:hover { background:#eeebff; }
-[data-testid="stApp"] .st-key-bento_top [class*="st-key-bento-hero-"] [class*="st-key-today-options-"] details:not([open]) summary,
-[data-testid="stApp"] .st-key-bento_top [class*="st-key-bento-hero-"] [class*="st-key-today-options-"] details:not([open]) summary p { color:#fff; }
+[data-testid="stApp"] .st-key-bento_top [class*="st-key-bento-hero-"] [class*="st-key-today-options-"]
+details:not([open],details details) > summary,
+[data-testid="stApp"] .st-key-bento_top [class*="st-key-bento-hero-"] [class*="st-key-today-options-"]
+details:not([open],details details) > summary p { color:#fff; }
 [class*="st-key-today-options-"] details[open] { background:var(--o-card); color:var(--o-ink); }
 [class*="st-key-today-options-"] [data-testid="stExpanderDetails"] { padding:12px; }
 [class*="st-key-today-options-"] [data-testid="stExpanderDetails"] > [data-testid="stVerticalBlock"] { gap:10px; }
