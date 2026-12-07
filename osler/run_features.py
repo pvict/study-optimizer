@@ -895,7 +895,12 @@ def feature_routes(storage, authenticate, write_access):
 
     @router.get('/attention')
     def attention(search: str = Query('', max_length=160), mode: str = Query('Atenção', max_length=40),
-                  page: int = Query(1, ge=1, le=10000)):
+                  page: int = Query(1, ge=1, le=10000),
+                  order: Literal['priority', 'incidence_desc', 'incidence_asc'] = 'priority'):
+        def by_incidence(row):
+            value = next((item['value'] for item in row['incidences'] if item['unit'] == 'questoes'), None)
+            return (value is None, 0 if value is None else -value if order == 'incidence_desc' else value)
+
         def read(s):
             day = today_local().isoformat()
             view = s.overview(day)
@@ -903,6 +908,8 @@ def feature_routes(storage, authenticate, write_access):
             report = attention_overview(view, datasets, day)
             priorities = priority_analysis(view, datasets, MockExams(s.repository).active(), view['agenda']['active'])
             rows = attention_filter(report['rows'], mode, search)
+            if order != 'priority':
+                rows.sort(key=by_incidence)
             return {'total': len(rows), 'rows': [{k: v for k, v in row.items() if k != '_order'}
                                                 for row in rows[(page-1)*25:page*25]],
                     'highlights': priorities['highlights'], 'counts': report['counts']}
@@ -912,7 +919,7 @@ def feature_routes(storage, authenticate, write_access):
     def topics(search: str = Query('', max_length=160), area: str = Query('', max_length=120),
                period: str = Query('Todo o período', max_length=30), mode: str = Query('Todas', max_length=20),
                state: str = Query('', max_length=35), day: Day | None = None,
-               with_snapshot: bool = True, page: int = Query(1, ge=1, le=10000)):
+               with_snapshot: bool = True, calendar: bool = False, page: int = Query(1, ge=1, le=10000)):
         from .confidence_presentation import confidence_presentation
         from .study_statistics import topic_statistics
         from .topic_contacts import apply_next_contacts
@@ -934,9 +941,13 @@ def feature_routes(storage, authenticate, write_access):
             by_id = {row['topic_id']: row for row in states}
             for row in confidence:
                 row['small_bank'] = bool(by_id.get(row['topic_id'], {}).get('small_bank'))
-            forecast = next_contacts(s.repository.root, today, view['planning_token'])
-            return {'rows': apply_next_contacts(confidence, forecast), 'total': len(rows), 'day': today,
-                    'areas': areas, 'end': forecast['end'], 'coverage': forecast.get('coverage')}
+            coverage = None
+            if calendar:
+                forecast = next_contacts(s.repository.root, today, view['planning_token'])
+                confidence = apply_next_contacts(confidence, forecast)
+                coverage = forecast.get('coverage')
+            return {'rows': confidence, 'total': len(rows), 'day': today, 'areas': areas,
+                    'coverage': coverage}
         return run(read)
 
     @router.get('/performance')

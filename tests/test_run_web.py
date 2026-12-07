@@ -140,6 +140,18 @@ def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
         assert client.post('/api/study/library/preview', json={}).status_code == 401
 
 
+def test_react_topics_separates_due_date_from_calendar_availability(scenario):
+    with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        response = client.get('/api/study/topics', params={'search': 'Insuficiência Cardíaca'})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data['total'] == 1
+        assert data['coverage'] is None
+        scheduled = client.get('/api/study/topics', params={'search': 'Insuficiência Cardíaca', 'calendar': True})
+        assert scheduled.status_code == 200, scheduled.text
+        assert scheduled.json()['rows'][0]['Revisão devida'] == data['rows'][0]['Próxima revisão']
+
+
 def test_react_goal_preview_and_edits_use_native_versions(scenario):
     service = AdaptiveService(Repository(scenario))
     day = today_local().isoformat()

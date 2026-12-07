@@ -86,6 +86,12 @@ def verify(output, channel):
                     page.get_by_role('button', name='Lista completa', exact=True).click()
                     expect(page.get_by_role('table')).to_be_visible()
                     capture('atencao')
+                    page.get_by_role('button', name='Temas', exact=True).click()
+                    page.get_by_role('searchbox', name='Buscar tema').fill('Insuficiência Cardíaca')
+                    expect(page.get_by_role('columnheader', name='Revisão indicada')).to_be_visible()
+                    page.get_by_text('Filtros dos resultados', exact=True).click()
+                    page.get_by_label('Consultar vagas previstas no calendário').check()
+                    expect(page.get_by_role('columnheader', name='Vaga prevista')).to_be_visible()
 
                     nav('Configuração e dados')
                     expect(page.get_by_role('heading', name='Meta e rotina')).to_be_visible()

@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ExtraList, ResultsList} from './study-day.jsx';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, NumberField, PageTable, Pager, ReviewForm, Section,
@@ -47,10 +47,17 @@ function TopicStats({onStudy, onSaved}) {
   const [filter, setFilter] = useState({search: '', area: '', period: 'Todo o período', mode: 'Todas', state: ''});
   const [snapshot, setSnapshot] = useState(true);
   const [layout, setLayout] = useState('table');
+  const [calendar, setCalendar] = useState(false);
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [extra, setExtra] = useState(null);
-  const resource = useResource(`topics?${new URLSearchParams({...filter, with_snapshot: snapshot, page})}`);
+  useEffect(() => {
+    const timer = setTimeout(() => {setQuery(filter.search); setPage(1);}, 240);
+    return () => clearTimeout(timer);
+  }, [filter.search]);
+  const resource = useResource(`topics?${new URLSearchParams({...filter, search: query, with_snapshot: snapshot, calendar, page})}`);
   const select = (key, value) => {setFilter({...filter, [key]: value}); setPage(1);};
+  const contact = row => calendar ? row['Próxima revisão'] : dayLabel(row['Próxima revisão']);
   const actions = (row, canAdvance = true) => <div className="button-list">
     <Button disabled={!row.catalog_available} onClick={() => onStudy({
       id: row.topic_id, path: row.Caminho.split(' → '), questions: 10,
@@ -58,7 +65,8 @@ function TopicStats({onStudy, onSaved}) {
     {canAdvance && <Button disabled={!row.catalog_available} onClick={() => setExtra(row.topic_id)}>Adiantar</Button>}
   </div>;
   return <Section title="Temas e desempenho">
-    <Field label="Buscar tema" type="search" value={filter.search} onChange={e => select('search', e.target.value)}/>
+    <Field label="Buscar tema" type="search" value={filter.search}
+      onChange={e => setFilter({...filter, search: e.target.value})}/>
     <Tabs value={layout} label="Exibição dos temas" onChange={setLayout} items={[[ 'table', 'Tabela' ], ['list', 'Lista' ]]}/>
     <Details title="Filtros dos resultados">
       <div className="fields">
@@ -72,19 +80,20 @@ function TopicStats({onStudy, onSaved}) {
           options={[[ '', 'Todos' ], ...['Dominado','Aprendendo','Em alerta','Não visto'].map(value => [value, value])]}/>
       </div>
       <Toggle label="Mostrar também o histórico importado" checked={snapshot} onChange={e => {setSnapshot(e.target.checked); setPage(1);}}/>
+      <Toggle label="Consultar vagas previstas no calendário" checked={calendar} onChange={e => setCalendar(e.target.checked)}/>
     </Details>
     <Load resource={resource}>{data => <>
       <small>{integer.format(data.total)} temas no recorte
         {data.coverage && ` · ${data.coverage.scheduled} de ${data.coverage.total} com vaga prevista`}</small>
       {layout === 'table' ? <PageTable rows={data.rows} columns={[
         ['Tema', r => <><strong>{r.Tema}</strong><small>{r.Área}</small></>], ['Estado', r => r.Estado],
-        ['Próxima revisão', r => r['Próxima revisão']], ['Questões no app', r => integer.format(r['Questões'])],
+        [calendar ? 'Vaga prevista' : 'Revisão indicada', contact], ['Questões no app', r => integer.format(r['Questões'])],
         ['Acerto no app', r => percentLabel(r['Acerto (%)'])],
         ['Convicção', r => <>{percentLabel(r['Convicção principal (%)'])}<small>{r['Base da convicção']}</small></>],
         ...(snapshot ? [['Questões no histórico', r => r['Questões realizadas']]] : []), ['Ações', actions],
       ]}/> : <div className="record-list">{data.rows.map(row => <article className="list-row record-row" key={row.topic_id}>
         <div className="study-subject"><strong>{row.Tema}</strong><small>{row.Área} · {row.Estado}</small>
-          <small>{row['Próxima revisão']} · {percentLabel(row['Acerto (%)'])} de acerto</small></div>
+          <small>{contact(row)} · {percentLabel(row['Acerto (%)'])} de acerto</small></div>
         {actions(row)}
       </article>)}</div>}
       <Pager page={page} pages={Math.ceil(data.total/25)} onChange={setPage}/>
@@ -96,20 +105,22 @@ function TopicStats({onStudy, onSaved}) {
 
 function Incidence({values}) {
   if (!values.length) return '—';
+  const first = values.find(row => row.unit === 'questoes') || values[0];
   const multiple = values.length > 1;
   const value = row => row.unit === 'questoes' ? `${integer.format(row.value)} questões` : percentLabel(row.value);
-  return multiple || !values[0].exact ? <Details title={value(values[0])}>
+  return multiple || !first.exact ? <Details title={value(first)}>
     {values.map(row => <p key={row.dataset_id}>{value(row)} · {row.institutions.join(', ')}
       {!row.exact && ' · incidência da categoria'}</p>)}
-  </Details> : value(values[0]);
+  </Details> : value(first);
 }
 
 function Attention({onStudy}) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('Atenção');
+  const [order, setOrder] = useState('priority');
   const [page, setPage] = useState(1);
   const [layout, setLayout] = useState('first');
-  const resource = useResource(`attention?${new URLSearchParams({search, mode: filter, page})}`);
+  const resource = useResource(`attention?${new URLSearchParams({search, mode: filter, page, order})}`);
   return <Section title="Temas em atenção">
     <Tabs label="Prioridades de estudo" value={layout} onChange={setLayout}
       items={[[ 'first', 'Estude primeiro' ], ['all', 'Lista completa']]}/>
@@ -117,6 +128,10 @@ function Attention({onStudy}) {
       <Field label="Buscar tema" type="search" value={search} onChange={e => {setSearch(e.target.value); setPage(1);}}/>
       <Choose label="Mostrar" value={filter} options={attentionGroups.map(item => [item, item])}
         onChange={e => {setFilter(e.target.value); setPage(1);}}/>
+      <Choose label="Ordenar por" value={order} options={[
+        ['priority', 'Prioridade'], ['incidence_desc', 'Questões nas bancas · maior primeiro'],
+        ['incidence_asc', 'Questões nas bancas · menor primeiro'],
+      ]} onChange={e => {setOrder(e.target.value); setPage(1);}}/>
     </div>}
     <Load resource={resource}>{data => layout === 'first' ? <>
       {!data.highlights.length && <p className="muted">Nenhuma prioridade neste recorte. Consulte a lista completa.</p>}
