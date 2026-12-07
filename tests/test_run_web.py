@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -54,6 +55,11 @@ def test_today_and_agenda_reflect_actual_planner_without_recording(scenario):
         month = client.get('/api/agenda').json()
         assert any('flashcard' in row for item in month['days'] if item['day']==day for row in item['activities'])
         assert any(item['day']>day and item['activities'] for item in month['days'])
+        assert any(item['blocks'] for item in month['days'])
+        previous = (today_local().replace(day=1)-timedelta(days=1)).strftime('%Y-%m')
+        assert client.get('/api/agenda', params={'month': previous}).json()['month'] == f'{previous}-01'
+        assert client.get('/api/agenda', params={'month': '2030-01'}).status_code == 422
+        assert client.get('/api/agenda', params={'month': '2026-13'}).status_code == 422
         assert service.agenda.token() == token
 
 

@@ -6,9 +6,16 @@ const currentApp = 'https://osler-paulo.streamlit.app/';
 const months = new Intl.DateTimeFormat('pt-BR', {month: 'long', year: 'numeric', timeZone: 'UTC'});
 const percent = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1});
 const topic = item => item.path.at(-1);
-const count = n => `${n} ${n === 1 ? 'questão' : 'questões'}`;
+const count = n => `${n}\u00a0${n === 1 ? 'questão' : 'questões'}`;
 const date = value => value.slice(0, 10).split('-').reverse().join('/');
 const route = () => location.pathname === '/agenda' ? 'agenda' : 'today';
+const referenceMonth = () => new URLSearchParams(location.search).get('mes') || '';
+
+function shiftMonth(value, amount) {
+  const target = new Date(value);
+  target.setUTCMonth(target.getUTCMonth()+amount);
+  return target.toISOString().slice(0, 7);
+}
 
 async function api(path, payload) {
   const response = await fetch(`/api/${path}`, payload ? {
@@ -25,41 +32,62 @@ function Existing({children = 'Abrir no app atual', className = 'button'}) {
   return <a href={currentApp} className={className}>{children}</a>;
 }
 
-function Month({month, large = false}) {
+function Month({month, large = false, moveMonth}) {
   const [hover, setHover] = useState(null);
   const [selected, setSelected] = useState(null);
-  const current = month?.days.find(cell => cell.day === month.today);
-  const active = hover || selected || (large ? current : null);
+  const active = month?.days.find(cell => cell.day === (hover || selected || (large ? month.today : null)));
   if (!month) return <p className="muted" role="status">Carregando calendário…</p>;
-  return <>
-    <h3 className="month-label">{months.format(new Date(month.today))}</h3>
-    <div className="calendar" onPointerLeave={() => setHover(null)} onKeyDown={e => {
+  const MonthHeading = large ? 'h2' : 'h3';
+  return <div className="month" onPointerLeave={() => setHover(null)}>
+    <div className="month-bar">
+      <MonthHeading className="month-label">{months.format(new Date(month.month))}</MonthHeading>
+      {large && <div className="month-controls">
+        <button type="button" className="button month-nav" aria-label="Mês anterior"
+          disabled={month.month === month.first_month} onClick={() => moveMonth(shiftMonth(month.month,-1))}>
+          <span className="chevron" aria-hidden="true"/>
+        </button>
+        <button type="button" className="button month-nav month-next" aria-label="Próximo mês"
+          disabled={month.month === month.last_month} onClick={() => moveMonth(shiftMonth(month.month,1))}>
+          <span className="chevron" aria-hidden="true"/>
+        </button>
+      </div>}
+    </div>
+    <div className="calendar" onKeyDown={e => {
       if (e.key === 'Escape') {setHover(null); setSelected(null);}
     }}>
       {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(d => <span className="weekday" key={d}>{d}</span>)}
       {month.days.map(cell => <button type="button" key={cell.day}
         className={`day ${cell.outside ? 'outside' : ''} ${cell.activities.length ? 'booked' : ''}`}
-        aria-label={cell.label} aria-current={cell.day === month.today ? 'date' : undefined}
-        aria-pressed={cell.day === selected?.day}
+        aria-label={`${cell.label}${cell.activities.length ? ' · com atividades' : ''}`}
+        aria-current={cell.day === month.today ? 'date' : undefined}
+        aria-pressed={cell.day === selected}
         aria-describedby={active?.day === cell.day ? 'day-preview' : undefined}
-        onPointerEnter={e => {if (e.pointerType === 'mouse' && !large) setHover(cell);}}
-        onFocus={e => {if (!large && e.currentTarget.matches(':focus-visible')) setHover(cell);}}
+        onPointerEnter={e => {if (e.pointerType === 'mouse' && !large) setHover(cell.day);}}
+        onFocus={e => {if (!large && e.currentTarget.matches(':focus-visible')) setHover(cell.day);}}
         onBlur={() => setHover(null)}
-        onClick={() => {setHover(null); setSelected(selected?.day === cell.day ? null : cell);}}>
+        onClick={() => {setHover(null); setSelected(selected === cell.day ? null : cell.day);}}>
         {Number(cell.day.slice(-2))}
       </button>)}
     </div>
     {active && <div className="day-preview" id="day-preview">
       <strong>{active.label}{active.day > month.today && active.activities.length > 0 && ' · Previsão'}</strong>
       {active.activities.length
-        ? <ul>{active.activities.map(line => <li key={line}>{line}</li>)}</ul>
+        ? <ul>{(large ? active.activities : active.activities.slice(0, 4)).map(line => <li key={line}>{line}</li>)}
+          {!large && active.activities.length > 4 && <li>Mais {active.activities.length-4} na agenda</li>}</ul>
         : <p>{active.rest ? 'Descanso' : 'Sem atividades'}</p>}
+      {large && active.blocks.length>0 && <details className="agenda-blocks">
+        <summary><span className="chevron" aria-hidden="true"/>Ver blocos do dia</summary>
+        <ul>{active.blocks.map(([path, questions]) => <li key={path.join('›')} className="row">
+          <strong>{path.at(-1)}</strong><span>{count(questions)}</span>
+        </li>)}</ul>
+      </details>}
     </div>}
-  </>;
+  </div>;
 }
 
 function Register({block, day, onClose, onSaved}) {
   const ref = useRef(null);
+  const heading = useRef(null);
   const [payload, setPayload] = useState(() => ({
     request_id: crypto.randomUUID(), day, topic_id: block.id, questions: block.questions,
     correct: '', confident_correct: '', cards_created: '',
@@ -67,19 +95,55 @@ function Register({block, day, onClose, onSaved}) {
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [invalid, setInvalid] = useState('');
   const [result, setResult] = useState(null);
   useEffect(() => {
-    ref.current.showModal();
+    const dialog = ref.current;
+    const previous = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (previous?.isConnected) previous.focus();
+    };
   }, []);
+  useEffect(() => {if (review || result) heading.current?.focus();}, [review, result]);
 
   const field = (key, label, min, max) => <label key={key}>{label}
-    <input type="number" min={min} max={max} step="1" required={['questions', 'correct'].includes(key)}
-      value={payload[key]} onChange={e => setPayload({...payload, [key]: e.target.value})}/>
+    <input type="number" name={key} inputMode="numeric" autoComplete="off" min={min} max={max} step="1"
+      required={['questions', 'correct'].includes(key)} aria-invalid={invalid === key || undefined}
+      aria-describedby={invalid === key ? 'record-error' : undefined}
+      value={payload[key]} onChange={e => {
+        setPayload({...payload, [key]: e.target.value});
+        if (invalid === key) {setInvalid(''); setError('');}
+      }}/>
   </label>;
 
   async function save(event) {
     event.preventDefault();
-    if (!review) {setReview(true); setError(''); return;}
+    if (!review) {
+      const rules = [
+        ['questions', true, 1, 1000000, 'Informe de 1 a 1.000.000 de questões.'],
+        ['correct', true, 0, Number(payload.questions), 'Informe os acertos entre zero e o total de questões.'],
+        ['confident_correct', false, 0, Number(payload.correct), 'A convicção deve ficar entre zero e o total de acertos.'],
+        ['cards_created', false, 0, 5000, 'Informe de zero a 5.000 flashcards.'],
+      ];
+      for (const [key, required, min, max, message] of rules) {
+        const value = payload[key];
+        const number = Number(value);
+        if (value === '' ? required : !Number.isInteger(number) || number < min || number > max) {
+          const control = ref.current.querySelector(`[name="${key}"]`);
+          const details = control.closest('details');
+          if (details) details.open = true;
+          setInvalid(key);
+          setError(message);
+          control.focus();
+          return;
+        }
+      }
+      setReview(true);
+      setError('');
+      return;
+    }
     if (busy) return;
     setBusy(true);
     setError('');
@@ -97,7 +161,7 @@ function Register({block, day, onClose, onSaved}) {
   }
   return <dialog ref={ref} aria-labelledby="record-title" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
     <div className="row">
-      <h2 id="record-title">{result ? 'Registro concluído' : review ? 'Conferir registro' : 'Registrar resultado'}</h2>
+      <h2 id="record-title" ref={heading} tabIndex={-1}>{result ? 'Registro concluído' : review ? 'Conferir registro' : 'Registrar resultado'}</h2>
       <button type="button" className="button close" onClick={onClose} aria-label="Fechar" disabled={busy}>×</button>
     </div>
     <strong>{topic(block)}</strong>
@@ -106,7 +170,7 @@ function Register({block, day, onClose, onSaved}) {
         {result.conviction !== null && ` · ${percent.format(result.conviction)}% com convicção`}</p>
       {result.next_contact && <p>Próximo contato indicado em {date(result.next_contact)}.</p>}
       <div className="actions"><button className="button primary" onClick={onClose}>Voltar ao plano</button></div>
-    </> : <form onSubmit={save}>
+    </> : <form onSubmit={save} noValidate>
       {review ? <p>{count(Number(payload.questions))} · {payload.correct} acertos
         {payload.confident_correct !== '' && ` · ${payload.confident_correct} com convicção`}</p> : <>
         <div className="fields">
@@ -114,9 +178,9 @@ function Register({block, day, onClose, onSaved}) {
           {field('correct', 'Acertos', 0, Number(payload.questions))}
           {field('confident_correct', 'Acertos com convicção', 0, payload.correct === '' ? 0 : Number(payload.correct))}
         </div>
-        <details><summary>Flashcards criados</summary>{field('cards_created', 'Quantidade', 0, 5000)}</details>
+        <details><summary><span className="chevron" aria-hidden="true"/>Flashcards criados</summary>{field('cards_created', 'Quantidade', 0, 5000)}</details>
       </>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="field-error" id="record-error" role="alert">{error}</p>}
       <div className="actions">
         {review && <button type="button" className="button" onClick={() => setReview(false)} disabled={busy}>Voltar</button>}
         <button className="button primary" disabled={busy}>{busy ? 'Salvando…' : review ? 'Salvar resultado' : 'Revisar registro'}</button>
@@ -148,9 +212,13 @@ function Today({data, month, openAgenda, onRecord}) {
   return <>
     <header><h1>Hoje</h1><p className="muted">{data.label}</p></header>
     {data.priorities.length > 0 && <details className="priorities">
-      <summary><strong>Prioridades para as provas</strong><span className="disclosure"/></summary>
-      {data.priorities.map(row => <div className="list-row" key={row.path.join('›')}>
-        <strong>{topic(row)}</strong><small>{row.path[0]}</small>
+      <summary><strong>Prioridades para as provas</strong><span className="disclosure">
+        <span className="show-more">Mostrar mais</span><span className="show-less">Mostrar menos</span>
+        <span className="chevron" aria-hidden="true"/>
+      </span></summary>
+      {data.priorities.map(row => <div className="list-row row" key={row.path.join('›')}>
+        <div><strong>{topic(row)}</strong><small>{row.path[0]}</small></div>
+        <small>{row.results ? `Erros em ${row.results} ${row.results === 1 ? 'prova ou treino' : 'provas ou treinos'}` : 'Pouca prática'}</small>
       </div>)}
       <Existing className="text-button">Ver todos os temas</Existing>
     </details>}
@@ -161,7 +229,7 @@ function Today({data, month, openAgenda, onRecord}) {
             <BlockAction item={hero} writes={data.writes} onRecord={onRecord}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
           {(hero.signals.length > 0 || hero.group.length > 0) && <details>
-            <summary>Opções do bloco</summary>
+            <summary><span className="chevron" aria-hidden="true"/>Opções do bloco</summary>
             {hero.signals.length > 0 && <p>{hero.signals.join(' · ')}</p>}
             {hero.group.length > 0 && <ul>{hero.group.map(p => <li key={p.join('›')}>{p.at(-1)}</li>)}</ul>}
           </details>}
@@ -181,7 +249,7 @@ function Today({data, month, openAgenda, onRecord}) {
           </div>) : planned.map(item => <div className="list-row" key={item.id}>
             <div className="row"><strong>{topic(item)}</strong><small>{count(item.questions)}</small></div>
             <small>{item.path[0]}</small>
-            <BlockAction item={item} writes={data.writes} onRecord={onRecord}/>
+            {data.writes && <BlockAction item={item} writes={data.writes} onRecord={onRecord}/>}
           </div>)}
           {(tab === 'completed' ? !data.completed.length : !planned.length) && <p className="muted">
             {tab === 'pending' && hero ? 'O próximo bloco está destacado acima.' : 'Nenhum bloco neste filtro.'}
@@ -211,6 +279,7 @@ function Today({data, month, openAgenda, onRecord}) {
 
 function App() {
   const [page, setPage] = useState(route);
+  const [reference, setReference] = useState(referenceMonth);
   const [theme, setTheme] = useState(() => localStorage.getItem('ritmo-theme') ||
     (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [panel, setPanel] = useState(false);
@@ -218,16 +287,28 @@ function App() {
   const [month, setMonth] = useState(null);
   const [error, setError] = useState('');
   const [calendarError, setCalendarError] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState(null);
+  const [monthError, setMonthError] = useState('');
   const [block, setBlock] = useState(null);
   const [toast, setToast] = useState('');
+  const menu = useRef(null);
   function loadToday() {setError(''); api('today').then(setData).catch(e => setError(e.message));}
   function loadMonth() {setCalendarError(''); api('agenda').then(setMonth).catch(e => setCalendarError(e.message));}
   useEffect(() => {loadToday(); loadMonth();}, []);
   useEffect(() => {
-    const handler = () => {setPage(route()); setPanel(false);};
+    const handler = () => {setPage(route()); setReference(referenceMonth()); setPanel(false);};
     addEventListener('popstate', handler);
     return () => removeEventListener('popstate', handler);
   }, []);
+  useEffect(() => {
+    if (page !== 'agenda' || !reference || reference === month?.month.slice(0, 7)) return;
+    let current = true;
+    setMonthError('');
+    api(`agenda?month=${encodeURIComponent(reference)}`).then(value => {
+      if (current) setSelectedMonth(value);
+    }).catch(e => {if (current) setMonthError(e.message);});
+    return () => {current = false;};
+  }, [reference, page, month?.month]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('ritmo-theme', theme);
@@ -237,21 +318,37 @@ function App() {
     const timer = setTimeout(() => setToast(''), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
+  function closeMenu(event) {
+    if (event.key === 'Escape' && panel) {setPanel(false); menu.current?.focus();}
+  }
   function navigate(event) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const href = event.currentTarget.getAttribute('href');
     if (href !== location.pathname) history.pushState(null, '', href);
     setPage(route());
+    setReference(referenceMonth());
     setPanel(false);
+    document.querySelector('#main-content')?.focus({preventScroll: true});
     window.scrollTo(0, 0);
   }
+  function moveMonth(next) {
+    const url = next ? `/agenda?mes=${next}` : '/agenda';
+    history.pushState(null, '', url);
+    setReference(next);
+    setMonthError('');
+  }
+  const shownMonth = !reference || reference === month?.month.slice(0, 7) ? month
+    : selectedMonth?.month.slice(0, 7) === reference ? selectedMonth : null;
   return <>
+    <a className="skip" href="#main-content">Ir para o conteúdo</a>
     <div className="mobile">
-      <button className="button" aria-expanded={panel} aria-controls="sidebar" onClick={() => setPanel(!panel)}>Menu</button>
+      <button ref={menu} className="button" aria-expanded={panel} aria-controls="sidebar"
+        onKeyDown={closeMenu} onClick={() => setPanel(!panel)}>{panel ? 'Fechar' : 'Menu'}</button>
       <strong>Ritmo R1</strong>
     </div>
-    <nav id="sidebar" className={panel ? 'open' : ''} aria-label="Navegação">
+    {panel && <div className="nav-overlay" onClick={() => {setPanel(false); menu.current?.focus();}} aria-hidden="true"/>}
+    <nav id="sidebar" className={panel ? 'open' : ''} aria-label="Navegação" onKeyDown={closeMenu}>
       <a className="brand" href="/" onClick={navigate}><span className="brand-mark" aria-hidden="true"/>Ritmo R1</a>
       <a href="/" aria-current={page === 'today' ? 'page' : undefined} onClick={navigate}>Hoje</a>
       <a href="/agenda" aria-current={page === 'agenda' ? 'page' : undefined} onClick={navigate}>Agenda</a>
@@ -260,12 +357,13 @@ function App() {
         {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
       </button>
     </nav>
-    <main>
+    <main id="main-content" tabIndex={-1}>
       {page === 'agenda' ? <>
         <header><h1>Agenda</h1></header>
         <section className="card agenda">
-          {calendarError ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
-            : <Month month={month} large/>}
+          {monthError ? <p role="alert">{monthError} <button className="button" onClick={() => moveMonth('')}>Voltar ao mês atual</button></p>
+            : calendarError && !reference ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
+            : <Month key={shownMonth?.month} month={shownMonth} large moveMonth={moveMonth}/>}
           <Existing>Agendar no app atual</Existing>
         </section>
       </> : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>

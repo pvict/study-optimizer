@@ -2,7 +2,7 @@
 from calendar import Calendar
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import tempfile
 import tomllib
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from google.auth import exceptions as auth_errors
@@ -156,18 +156,20 @@ def _today(service, view, writes):
     }
 
 
-def _month(service, view, today):
-    dates = list(Calendar().itermonthdates(today.year, today.month))
+def _month(service, view, today, reference):
+    dates = list(Calendar().itermonthdates(reference.year, reference.month))
     schedule = next((r for r in reversed(view['agenda']['active']) if r.get('scope') == 'mock_schedule'), {})
     mock_dates = {}
     for row in schedule.get('occurrences', []):
         if row.get('date') and row.get('status') == 'reserved':
             mock_dates.setdefault(row['date'], []).append(row.get('name') or 'Simulado completo')
-    notes, rest = calendar_activity(service, view, today, (dates[-1]-today).days+1, mock_dates,
-                                     MockExams(service.repository).active())
+    horizon = max(1, min(548, (dates[-1]-today).days+1))
+    notes, rest, blocks = calendar_activity(service, view, today, horizon, mock_dates,
+                                             MockExams(service.repository).active())
     return [{'day': d.isoformat(), 'label': date_label(d.isoformat()),
-             'outside': d.month != today.month, 'rest': d.isoformat() in rest,
-             'activities': list(dict.fromkeys(notes[d.isoformat()]))} for d in dates]
+             'outside': d.month != reference.month, 'rest': d.isoformat() in rest,
+             'activities': list(dict.fromkeys(notes[d.isoformat()])),
+             'blocks': blocks.get(d.isoformat(), [])} for d in dates]
 
 
 def _record(service, payload):
@@ -227,10 +229,20 @@ def create_app(config=None):
             return _today(service, service.overview(day), config.allow_writes)
 
     @api.get('/api/agenda', dependencies=[Depends(authenticated)])
-    def agenda():
+    def agenda(month: str | None = Query(default=None, pattern=r'^\d{4}-\d{2}$')):
         day = today_local()
+        lower = (day-timedelta(days=90)).replace(day=1)
+        upper = (day+timedelta(days=547)).replace(day=1)
+        try:
+            reference = date.fromisoformat(f'{month}-01') if month else day.replace(day=1)
+        except ValueError:
+            raise HTTPException(422, 'Escolha um mês válido.') from None
+        if not lower <= reference <= upper:
+            raise HTTPException(422, 'Este mês está fora do período do calendário.')
         with _service(config) as service:
-            return {'today': day.isoformat(), 'days': _month(service, service.overview(day.isoformat()), day)}
+            return {'today': day.isoformat(), 'month': reference.isoformat(), 'first_month': lower.isoformat(),
+                    'last_month': upper.isoformat(),
+                    'days': _month(service, service.overview(day.isoformat()), day, reference)}
 
     @api.post('/api/blocks', dependencies=[Depends(authenticated)])
     def save_block(payload: BlockResult, request: Request):

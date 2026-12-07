@@ -27,7 +27,7 @@ def render_month(service, view, today, mock_dates, results):
     stamp = (service.repository.db_path, view['date'], view['planning_token'])
     cached = st.session_state.get('ritmo_home_calendar_preview')
     if not cached or cached[0] != stamp:
-        notes, rest_days = calendar_activity(service, view, today, (days[-1]-today).days+1, mock_dates, results)
+        notes, rest_days, _ = calendar_activity(service, view, today, (days[-1]-today).days+1, mock_dates, results)
         cells = []
         for day in days:
             key = day.isoformat()

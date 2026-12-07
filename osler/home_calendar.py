@@ -36,6 +36,7 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
             notes[day].append(_quantity(n, 'questão feita', 'questões feitas'))
 
     rest_days = set()
+    blocks = {}
     for plan in service.calendar(horizon, view=view):
         day = plan['date']
         mode = plan.get('routine_override', {}).get('mode')
@@ -54,11 +55,12 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
             first = items[0]['path'][-1]
             more = f' +{len(items)-1}' if len(items)>1 else ''
             notes[day].append(f"{_quantity(total, 'questão', 'questões')} · {first}{more}")
+            blocks[day] = [(item['path'], item['questions']) for item in items]
         if plan['kind'] == 'descanso':
             rest_days.add(day)
 
     rplus = RPlusService(service)
-    for row in rplus.plan(view, weeks=(horizon+12)//7):
+    for row in rplus.plan(view, weeks=min(12, (horizon+12)//7)):
         notes[row['date']].append(f"R+ · {_quantity(row['questions'], 'questão', 'questões')}")
     for row in rplus.results():
         notes[row['day']].append(f"R+ · {_quantity(row['questions'], 'questão feita', 'questões feitas')}")
@@ -77,4 +79,4 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
     for day, n in cards_done.items():
         if n:
             notes[day].append(_quantity(n, 'flashcard feito', 'flashcards feitos'))
-    return notes, rest_days
+    return notes, rest_days, blocks

@@ -20,7 +20,7 @@ def test_today_uses_question_goal_without_time_widget_and_persists_extra(tmp_pat
     assert {b.key for b in app.sidebar.button}=={'nav_today','nav_calendar','nav_mocks','nav_evolution','nav_flashcards','nav_settings'}
     assert app.button(key='nav_register')
     assert not any('tempo total' in s.label.lower() for s in app.select_slider)
-    assert any('0 de 60 questões' in m.value for m in app.markdown)
+    assert any('0 de 60 questões' in h.value for h in app.get('html'))
     app.number_input(key='day_questions').set_value(40)
     app.button(key='today_goal_preview').click().run()
     confirm_action(app.button(key='today_goal_apply').click().run())
