@@ -110,7 +110,6 @@ def render_config_nav(main, view=None):
 def render_app_preferences():
     with st.expander('Interface e acesso'):
         st.toggle('Mostrar explicações', key='show_explanations', value=False)
-        st.caption('Para mudar de tema, abra o menu superior ⋮ e selecione Light ou Dark.')
         online=os.environ.get('OSLER_CLOUD')=='1'
         st.caption(('Seus dados ficam no seu armazenamento online privado.' if online else 'Tudo fica no seu computador.')
                    +' As ações na Osler continuam sendo feitas por você.')

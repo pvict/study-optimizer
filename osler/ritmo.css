@@ -71,8 +71,44 @@
 [data-testid="stApp"] :is([data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]) [data-testid="stMarkdownContainer"] p {
   color:inherit;
 }
-[data-testid="stApp"] :is([data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"],[data-baseweb="select"] > div) {
-  background:var(--o-input); border-color:var(--o-field-line); border-radius:8px;
+/* O preenchimento e o texto acompanham o mesmo tema, inclusive em diálogos. */
+:is(.stApp,[data-testid="stDialog"]) :is(
+  [data-testid="stNumberInputContainer"],
+  [data-testid="stTextInputRootElement"],
+  [data-testid="stTextAreaRootElement"],
+  [data-testid="stDateInputField"],
+  [data-testid="stTimeInputField"],
+  [data-testid="stTimeInput"] [data-baseweb="input"],
+  :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTimeInput"]) .react-aria-ComboBox > [role="group"],
+  [data-baseweb="select"] > div
+) {
+  background:var(--o-input);
+  color:var(--o-ink);
+  border:1px solid var(--o-field-line);
+  border-radius:8px;
+  min-height:44px;
+}
+:is(.stApp,[data-testid="stDialog"]) :is(input:not([type="checkbox"],[type="radio"]),textarea) {
+  color:var(--o-ink);
+  background:transparent;
+}
+:is(.stApp,[data-testid="stDialog"]) :is(input,textarea)::placeholder {color:var(--o-ink-2);opacity:1;}
+:is(.stApp,[data-testid="stDialog"]) [data-baseweb="select"] :is(input,svg) {color:inherit;}
+:is(.stApp,[data-testid="stDialog"]) [data-testid="stMultiSelect"] [data-tag] {
+  background:var(--o-primary-tint);color:var(--o-primary-strong);
+}
+:is(.stApp,[data-testid="stDialog"]) [data-testid="stMultiSelect"] [data-tag] :is(span,button) {color:inherit;}
+:is(.stApp,[data-testid="stDialog"]) :is(
+  [data-testid="stNumberInputContainer"],
+  [data-testid="stTextInputRootElement"],
+  [data-testid="stTextAreaRootElement"],
+  [data-testid="stDateInputField"],
+  [data-testid="stTimeInputField"],
+  [data-testid="stTimeInput"] [data-baseweb="input"],
+  :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stTimeInput"]) .react-aria-ComboBox > [role="group"],
+  [data-baseweb="select"] > div
+):focus-within {
+  outline:none;box-shadow:none;border-color:var(--o-ink-2);
 }
 [data-testid="stApp"] [data-testid="stTabs"] [role="tablist"] { background:var(--o-sand); border-radius:8px; }
 [data-testid="stApp"] [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
@@ -227,12 +263,6 @@
 [data-testid="stDialog"] :is([data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]) p {color:inherit;}
 :is(.stApp,[data-testid="stDialog"]) :is(input,select,textarea):focus,
 :is(.stApp,[data-testid="stDialog"]) label:has(input:focus-visible) {outline:none;box-shadow:none;}
-[data-testid="stDialog"] :is([data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"]) {
-  border:1px solid var(--o-field-line);border-radius:8px;background:var(--o-card);
-}
-:is(.stApp,[data-testid="stDialog"]) :is([data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"],[data-baseweb="select"] > div,[data-baseweb="input"]):focus-within {
-  outline:none;box-shadow:none;border-color:var(--o-ink-2);
-}
 :is(.stApp,[data-testid="stDialog"]) :is([data-baseweb="checkbox"],[data-baseweb="radio"]):has(input:focus-visible) {outline:2px solid var(--o-ink-2);outline-offset:2px;}
 [data-testid="stDialog"] .st-key-ritmo_quick_record .st-key-record-subject {margin-bottom:4px;}
 [data-testid="stDialog"] .st-key-ritmo_quick_record [data-testid="stForm"] [data-testid="stHorizontalBlock"] {
@@ -254,10 +284,11 @@
 [class*="st-key-ritmo_attention_actions_"], [class*="st-key-ritmo_attention_actions_"] > [data-testid="stHorizontalBlock"] {flex-flow:row nowrap!important;align-items:center;gap:4px;}
 [class*="st-key-ritmo_attention_actions_"] [data-testid="stElementContainer"] {flex:none;width:auto;}
 [class*="st-key-ritmo_attention_actions_"] button {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 5px;color:var(--o-primary-strong);white-space:nowrap;}
-[class*="st-key-attention_stats_"] button {width:36px;color:var(--o-ink-2);}
-[class*="st-key-attention_stats_"] button [data-testid="stMarkdownContainer"] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
-[class*="st-key-attention_stats_"] button [data-testid="stIconMaterial"] {font-size:16px;}
+:is([class*="st-key-attention_stats_"],[class*="st-key-home_priority_stats_"]) button {width:36px;color:var(--o-ink-2);}
+:is([class*="st-key-attention_stats_"],[class*="st-key-home_priority_stats_"]) button [data-testid="stMarkdownContainer"] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+:is([class*="st-key-attention_stats_"],[class*="st-key-home_priority_stats_"]) button [data-testid="stIconMaterial"] {font-size:16px;}
 .o-ritmo-attention-title {display:grid;grid-template-columns:1.25rem minmax(0,1fr);column-gap:6px;align-items:baseline;padding:4px 0;}
+.o-ritmo-attention-unranked {grid-template-columns:minmax(0,1fr);}
 .o-ritmo-attention-title > div {min-width:0;overflow-wrap:anywhere;}
 .o-ritmo-attention-title strong {font-size:15px;font-weight:740;}
 .o-ritmo-attention-title p {margin:3px 0 0;color:var(--o-ink-2);font-size:13px;}
@@ -266,9 +297,25 @@
 .o-ritmo-attention-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px 16px;margin:0;padding:10px 0;border-top:1px solid var(--o-line);}
 .o-ritmo-attention-stats dt {font-size:12px;color:var(--o-ink-2);}
 .o-ritmo-attention-stats dd {margin:4px 0 0;font-size:13px;font-weight:690;}
+.st-key-home_priority_body {background:var(--o-card);border-radius:12px;padding:6px 12px 8px;}
+.st-key-home_priority_body [class*="st-key-ritmo_attention_row_home_"] {padding:6px 0;}
+.st-key-home_priority_body [data-testid="stLayoutWrapper"]:first-child > [class*="st-key-ritmo_attention_row_home_"] {border-top:0;}
+.st-key-bento_home_priorities .o-ritmo-attention-stats {grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));}
 .st-key-ritmo_record_actions [data-testid="stElementContainer"] {flex:none;}
 [data-testid="stElementContainer"]:has(.ritmo-mobile-brand) {display:none;}
+[data-testid="stElementContainer"]:has([data-ritmo-theme-template]) {display:none;}
+#ritmo-theme-toggle {
+  position:absolute;inset-block-start:5px;inset-inline-end:52px;z-index:2;width:max-content;
+  min-height:38px;padding:0 10px;display:inline-flex;gap:6px;align-items:center;
+  border:1px solid var(--o-field-line);border-radius:8px;background:var(--o-card);color:var(--o-ink);
+  font:690 13px/1 var(--o-font);white-space:nowrap;cursor:pointer;pointer-events:auto;
+}
+#ritmo-theme-toggle:hover {background:var(--o-hover);}
+#ritmo-theme-toggle svg {width:17px;height:17px;flex:none;}
+#ritmo-theme-toggle [hidden],.ritmo-theme-mobile {display:none;}
 @media(max-width:760px) {
+  #ritmo-theme-toggle [data-theme-label] {display:none;}
+  .ritmo-theme-mobile {display:inline;}
   [data-testid="stElementContainer"]:has(.ritmo-mobile-brand) {
     display:block;position:fixed;z-index:1000;top:10px;left:60px;width:auto;pointer-events:none;
   }

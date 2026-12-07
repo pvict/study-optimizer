@@ -150,7 +150,10 @@ def test_home_shows_recurring_evidence_and_confirms_a_block_within_the_same_goal
     assert not any(b.key and b.key.startswith('home_priority_add_') for b in app.button)
     app.button(key='home_priority_toggle').click().run()
     assert app.button(key='home_priority_toggle').label=='Mostrar menos'
-    assert any('2 simulados completos' in c.value and '4 erros' in c.value for c in app.caption)
+    assert not any('2 simulados completos' in h.value for h in app.get('html'))
+    details=next(b.key for b in app.button if b.key.startswith('home_priority_stats_'))
+    app.button(key=details).click().run()
+    assert any('2 simulados completos' in h.value and '4 erros' in h.value for h in app.get('html'))
     assert not service.overview(DAY)['agenda']['rows']
     add=next(b for b in app.button if b.key.startswith('home_priority_add_'))
     add.click().run();assert not service.overview(DAY)['agenda']['rows']
@@ -159,9 +162,9 @@ def test_home_shows_recurring_evidence_and_confirms_a_block_within_the_same_goal
     after=service.overview(DAY)
     assert after['plan']['target_questions']==40 and after['agenda']['rows']
     assert not any(b.key and b.key.startswith('home_priority_add_') for b in app.button)
-    assert any('Já nos blocos de hoje' in c.value for c in app.caption)
+    assert any('Já nos blocos de hoje' in h.value for h in app.get('html'))
     app.button(key='home_priority_toggle').click().run()
-    assert not any('Já nos blocos de hoje' in c.value for c in app.caption)
+    assert not any('Já nos blocos de hoje' in h.value for h in app.get('html'))
     assert app.button(key='home_priority_toggle').label=='Mostrar mais'
     app.button(key='home_priority_toggle').click().run()
     app.button(key='home_priority_attention').click().run()

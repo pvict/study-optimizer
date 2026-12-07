@@ -50,7 +50,6 @@
 [data-testid="stApp"] button { min-width:44px; }
 [data-testid="stApp"] :is(button,a,summary):focus-visible,
 [data-testid="stApp"] label:has(input:focus-visible) { outline:3px solid var(--o-primary-strong); outline-offset:3px; }
-[data-testid="stApp"] :is([data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"]):focus-within { outline:none; box-shadow:none; border-color:var(--o-primary-strong); }
 [data-testid="stApp"] ::selection { color:var(--o-ink); background:var(--o-primary-tint); }
 [data-testid="stApp"] input,[data-testid="stApp"] textarea { caret-color:var(--o-primary-strong); }
 /* Native controls retain labels, keyboard behavior and Streamlit state. */
@@ -65,8 +64,6 @@
 [data-testid="stApp"] [data-testid="stExpander"] { border-color:var(--o-line); border-radius:12px; }
 [data-testid="stApp"] [data-testid="stExpander"] summary { padding:10px 14px; }
 [data-testid="stApp"] [data-testid="stExpander"] summary:hover { background:rgba(29,29,31,.025); border-radius:12px; }
-[data-testid="stApp"] :is([data-testid="stNumberInputContainer"],[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"]) { border-radius:10px; border-color:var(--o-field-line); background:#FAFAFC; }
-[data-testid="stApp"] [data-baseweb="select"] > div { border-radius:10px; border-color:var(--o-field-line); background:#FAFAFC; }
 [data-testid="stApp"] [data-testid="stWidgetLabel"] p { font-size:13px; font-weight:600; }
 [data-testid="stApp"] [data-testid="stTabs"] [role="tablist"] { width:fit-content; max-width:100%; gap:3px; padding:4px; border:0; border-radius:12px; background:#E9E9ED; }
 [data-testid="stApp"] [data-testid="stTabs"] [role="tab"] { flex-shrink:0; border-radius:9px; padding:8px 16px; color:var(--o-ink-2); }
@@ -226,8 +223,6 @@
 .st-key-bento-record h3 { margin:0; padding:0; overflow-wrap:anywhere; }
 .st-key-bento-record [data-testid="stForm"] { border:0; padding:0; margin-block:8px; }
 .st-key-bento-record [data-testid="stWidgetLabel"] p { font-size:13px; line-height:18px; }
-.st-key-bento-record [data-testid="stNumberInputContainer"] { background:var(--o-bg); border:1px solid var(--o-ink-3); border-radius:var(--o-radius-sm); }
-.st-key-bento-record [data-testid="stNumberInputContainer"]:focus-within { border-color:var(--o-primary-strong); outline:none; box-shadow:none; }
 .st-key-bento-record [data-testid="stForm"] [data-testid="stHorizontalBlock"] { align-items:flex-start; gap:16px; }
 .st-key-bento-record [data-testid="stForm"] [data-testid="stWidgetLabel"] { min-height:36px; align-items:flex-start; }
 .st-key-bento-record [data-testid="stExpander"] { background:transparent; }

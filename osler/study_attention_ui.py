@@ -1,4 +1,5 @@
 """Painel de atenção e lacunas de cobertura."""
+from contextlib import contextmanager
 import hashlib
 from html import escape
 from inspect import signature
@@ -69,26 +70,37 @@ def _attention_detail(row,stats,go_record):
                 st.rerun()
 
 
-def _toggle_focus_stats(topic):
-    key='ritmo_attention_visible_'+topic
-    st.session_state[key]=not st.session_state.get(key,False)
+def _toggle_priority_stats(state_key):
+    st.session_state[state_key]=not st.session_state.get(state_key,False)
+
+
+@contextmanager
+def priority_topic_actions(topic,path,prefix,*,rank=None,level=None):
+    """Mantém a seta e a ação do tema na mesma linha, inclusive no celular."""
+    key=f'{prefix}_stats_{topic}'
+    state_key=key+'_visible'
+    visible=st.session_state.get(state_key,False)
+    badge=f' <span class="o-ritmo-level">{escape(level)}</span>' if level else ''
+    number=f'<span class="o-ritmo-rank">{rank}</span>' if rank is not None else ''
+    style='' if number else ' o-ritmo-attention-unranked'
+    with st.container(key=f'ritmo_attention_head_{prefix}_{topic}',horizontal=True,wrap=False,gap='small'):
+        st.html(f'<div class="o-ritmo-attention-title{style}">{number}'
+                f'<div><strong>{escape(path[-1])}{badge}</strong><p>{escape(path[0])}</p></div></div>')
+        with st.container(key=f'ritmo_attention_actions_{prefix}_{topic}',horizontal=True,wrap=False,gap='small',width='content'):
+            st.button('Recolher estatísticas' if visible else 'Ver estatísticas',key=key,
+                      icon=':material/expand_less:' if visible else ':material/expand_more:',
+                      type='tertiary',on_click=_toggle_priority_stats,args=(state_key,))
+            yield visible
 
 
 def _focus_card(row,today_topics,reservations):
     topic=row['topic_id']
-    visible=st.session_state.get('ritmo_attention_visible_'+topic,False)
-    level='Cobertura' if row['high_incidence_low_practice'] or row['incident_unpracticed'] else 'Alta' if row['study_rank']<=3 else 'Reforçar'
+    rank=row['study_rank']
+    level='Cobertura' if row['high_incidence_low_practice'] or row['incident_unpracticed'] else 'Alta' if rank<=3 else 'Reforçar'
     with st.container(key='ritmo_attention_row_'+topic):
-        with st.container(key='ritmo_attention_head_'+topic,horizontal=True,wrap=False,gap='small'):
-            st.html(f'<div class="o-ritmo-attention-title"><span class="o-ritmo-rank">{row["study_rank"]}</span>'
-                    f'<div><strong>{escape(row["path"][-1])} <span class="o-ritmo-level">{level}</span></strong>'
-                    f'<p>{escape(row["path"][0])}</p></div></div>')
-            with st.container(key='ritmo_attention_actions_'+topic,horizontal=True,wrap=False,gap='small',width='content'):
-                st.button('Recolher estatísticas' if visible else 'Ver estatísticas',key='attention_stats_'+topic,
-                          icon=':material/expand_less:' if visible else ':material/expand_more:',
-                          type='tertiary',on_click=_toggle_focus_stats,args=(topic,))
-                st.button('Abrir tema',key='attention_focus_open_'+topic,type='tertiary',
-                          on_click=lambda:st.session_state.update(ritmo_attention_detail=topic))
+        with priority_topic_actions(topic,row['path'],'attention',rank=rank,level=level) as visible:
+            st.button('Abrir tema',key='attention_focus_open_'+topic,type='tertiary',
+                      on_click=lambda:st.session_state.update(ritmo_attention_detail=topic))
         if visible:st.html(_focus_stats(row,today_topics,reservations))
 
 

@@ -144,26 +144,6 @@
 .stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color: var(--study-primary-deep); background: var(--study-surface); }
 .stApp [data-testid="stTabs"] [role="tablist"] { overflow-x: auto; }
 
-/* Campos nativos com limites visíveis antes do foco. */
-.stApp [data-testid="stNumberInputContainer"],
-.stApp [data-testid="stTextInputRootElement"],
-.stApp [data-testid="stDateInputField"],
-.stApp [data-testid="stSelectbox"] div:has(> input[role="combobox"]),
-.stApp [data-testid="stTextInput"] [data-baseweb="input"],
-.stApp [data-testid="stDateInput"] [data-baseweb="input"],
-.stApp [data-testid="stTextArea"] textarea,
-.stApp [data-baseweb="select"] > div {
-  background: #f7f8fa; border: 1px solid var(--study-field-line); border-radius: 8px; min-height: 44px;
-}
-.stApp [data-testid="stNumberInputContainer"] input,
-.stApp [data-testid="stTextInput"] input,
-.stApp [data-testid="stDateInput"] input { background: transparent; color: var(--study-ink); }
-.stApp [data-testid="stNumberInputContainer"]:focus-within,
-.stApp [data-testid="stTextInputRootElement"]:focus-within,
-.stApp [data-testid="stDateInputField"]:focus-within,
-.stApp [data-testid="stSelectbox"] div:has(> input[role="combobox"]):focus-within,
-.stApp [data-baseweb="input"]:focus-within,
-.stApp [data-baseweb="select"]:focus-within { outline: 2px solid var(--study-primary-deep); outline-offset: 2px; }
 .stApp [data-testid="stWidgetLabel"] p { color: var(--study-ink); }
 .stApp [data-testid="stSliderThumbValue"] { color: var(--study-primary-deep); font-weight: 650; }
 .st-key-study_registration, .st-key-study_settings { max-width: 720px; }
