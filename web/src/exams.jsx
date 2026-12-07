@@ -1,7 +1,7 @@
-import React, {useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, Modal, NumberField, PageTable, ReviewForm, Section,
-  Tabs, Toggle, TopicPicker, dayLabel, labelPath, num, opt, optionalNum, percentLabel, study, useResource,
+  Tabs, Toggle, TopicPicker, dayLabel, fold, labelPath, num, opt, optionalNum, percentLabel, study, useResource,
 } from './study-ui.jsx';
 
 const examTypes = [['prova_anterior', 'Prova anterior'], ['simulado_cursinho', 'Simulado de cursinho'], ['outro', 'Outro']];
@@ -306,7 +306,7 @@ function Corrections({data, selection, setSelection, onSaved}) {
           label={`${r.path.at(-1)} · ${r.name}`}/>)}
       </ReviewForm>
     </Section>}
-    <Section title="Temas errados e reforço">
+    <Section title="Temas errados e reforço" className="exam-correction">
       <Choose label="Escolher simulado ou treino" placeholder="Selecione um resultado" value={selection}
         options={data.results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
         onChange={event => setSelection(event.target.value)}/>
@@ -320,24 +320,76 @@ function Corrections({data, selection, setSelection, onSaved}) {
 
 function ErrorList({context, topics, onSaved}) {
   const [rows, setRows] = useState(() => context.errors.map(row => ({...row, id: crypto.randomUUID()})));
-  const [topicId, setTopicId] = useState('');
-  const current = topics.find(t => t.id === topicId);
+  const [search, setSearch] = useState('');
+  const searchRef = useRef(null);
+  const listRef = useRef(null);
+  const revealLast = useRef(false);
+  const selected = useMemo(() => new Set(rows.map(row => labelPath(row.path))), [rows]);
+  const term = fold(search.trim());
+  const matches = useMemo(() => term ? topics.filter(topic => topic.registered && !selected.has(labelPath(topic.path))
+    && fold(labelPath(topic.path)).includes(term)) : [], [topics, selected, term]);
+  useEffect(() => {
+    if (revealLast.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+    revealLast.current = false;
+  }, [rows]);
+  function addTopic(topic) {
+    if (selected.has(labelPath(topic.path))) return;
+    revealLast.current = true;
+    setRows(previous => [...previous, {path: topic.path, id: crypto.randomUUID(), errors: null}]);
+    setSearch('');
+    searchRef.current?.focus();
+  }
   return <ReviewForm prepare={() => ({key: context.exam.exam_key, version: context.exam.version, annotation_id: context.annotation_id,
     token: context.token, errors: rows.map(r => ({path: r.path, errors: r.errors === '' || r.errors == null ? null : Number(r.errors)}))})}
     save={p => study('exams/errors', p)} label="Salvar temas errados" summary={p => <p>{p.errors.length} temas anotados.</p>}
     onSaved={onSaved}>
     {context.stale && <p className="notice">O resultado mudou. Revise os temas errados para atualizar a correção.</p>}
-    {rows.map(row => <div className="record-row" key={row.id}>
-      <strong>{labelPath(row.path)}</strong>
-      <NumberField label="Quantidade de erros (opcional)" min={1} value={row.errors ?? ''}
-        onChange={e => setRows(rows.map(value => value.id === row.id ? {...value, errors: e.target.value} : value))}/>
-      <Button onClick={() => setRows(rows.filter(value => value.id !== row.id))}>Retirar tema</Button>
-    </div>)}
-    <TopicPicker topics={topics} value={topicId} onChange={setTopicId} label="Adicionar um tema errado" required={false}/>
-    <Button disabled={!current || rows.some(row => labelPath(row.path) === labelPath(current.path))} onClick={() => {
-      setRows([...rows, {path: current.path, id: crypto.randomUUID(), errors: null}]);
-      setTopicId('');
-    }}>Incluir tema errado</Button>
+    <div className="exam-error-search">
+      <label>Adicionar tema errado
+        <input ref={searchRef} type="search" aria-label="Buscar tema errado" value={search}
+          placeholder="Buscar pelo nome do tema" onChange={event => setSearch(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (matches.length === 1) addTopic(matches[0]);
+            }
+            if (event.key === 'Escape' && search) {event.preventDefault(); setSearch('');}
+          }}/>
+      </label>
+      {term && <div className="exam-error-matches" role="region" aria-label="Temas encontrados">
+        {matches.length ? matches.slice(0, 60).map(topic => <button key={topic.id} type="button"
+          className="exam-error-match" aria-label={`Incluir ${labelPath(topic.path)}`} onClick={() => addTopic(topic)}>
+          <span><strong>{topic.path.at(-1)}</strong><small>{labelPath(topic.path.slice(0, -1))}</small></span>
+          <span className="exam-match-add" aria-hidden="true">+</span>
+        </button>) : <p className="muted">Nenhum tema disponível com esse nome.</p>}
+        {matches.length > 60 && <small>Refine a busca para ver os outros temas.</small>}
+      </div>}
+    </div>
+    <div className="exam-error-editor">
+      <div className="row exam-error-heading">
+        <strong aria-live="polite">{rows.length} {rows.length === 1 ? 'tema selecionado' : 'temas selecionados'}</strong>
+        {rows.length > 0 && <small>Erros opcionais</small>}
+      </div>
+      {rows.length ? <div className="exam-error-list" ref={listRef} role="region" aria-label="Temas selecionados" tabIndex={0}>
+        <table className="exam-error-table">
+          <colgroup><col/><col className="exam-error-count-col"/><col className="exam-error-action-col"/></colgroup>
+          <thead><tr><th scope="col">Tema</th><th scope="col">Erros</th><th scope="col"><span className="sr-only">Ação</span></th></tr></thead>
+          <tbody>{rows.map(row => <tr key={row.id}>
+            <td><details className="exam-error-topic">
+              <summary><span>{row.path.at(-1)}</span><span className="chevron" aria-hidden="true"/></summary>
+              <small>{labelPath(row.path)}</small>
+            </details></td>
+            <td><input type="number" inputMode="numeric" min={1} max={1000000} step={1}
+              aria-label={`Quantidade de erros (opcional): ${labelPath(row.path)}`} value={row.errors ?? ''} placeholder="—"
+              onChange={e => setRows(previous => previous.map(value => value.id === row.id ? {...value, errors: e.target.value} : value))}/></td>
+            <td><button type="button" className="exam-error-remove" aria-label={`Retirar tema: ${labelPath(row.path)}`}
+              title="Retirar tema" onClick={() => setRows(previous => previous.filter(value => value.id !== row.id))}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+            </button></td>
+          </tr>)}</tbody>
+        </table>
+      </div> : <p className="exam-error-empty muted">Busque e inclua os temas que você errou.</p>}
+    </div>
   </ReviewForm>;
 }
 

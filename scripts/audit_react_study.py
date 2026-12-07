@@ -69,7 +69,7 @@ def verify(output, channel):
                         expect(dialog.get_by_role('heading',name='Confira antes de aplicar')).to_be_visible()
                         dialog.get_by_role('button',name='Salvar resultado',exact=True).click()
                         expect(page.get_by_role('heading',name='Temas errados e reforço')).to_be_visible()
-                        expect(page.get_by_role('button',name='Incluir tema errado')).to_be_visible()
+                        expect(page.get_by_role('searchbox',name='Buscar tema errado')).to_be_visible()
                         capture('correcao')
 
                     nav('Flashcards')

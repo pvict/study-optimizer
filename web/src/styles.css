@@ -270,6 +270,48 @@ td .more > summary {min-height: 28px}
 .pager {display: flex; align-items: center; justify-content: space-between; gap: 10px}
 .record-row {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px}
 .record-row label {flex: 1 1 130px}
+.exam-correction {width: min(100%, 820px)}
+.exam-error-search {display: grid; gap: 6px; min-width: 0}
+.exam-error-matches {max-height: 220px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px}
+.exam-error-match {display: flex; width: 100%; min-height: 44px; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 8px 12px; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: var(--card); font-size: 13px}
+.exam-error-match:last-child {border-bottom: 0}
+.exam-error-match:hover, .exam-error-match:focus-visible {background: var(--tint)}
+.exam-error-match:focus-visible {outline-offset: -2px}
+.exam-error-match > span:first-child {min-width: 0; overflow-wrap: anywhere}
+.exam-error-match small {display: block; font-size: 12px; margin-top: 2px}
+.exam-match-add {flex: none; color: var(--accent); font-size: 20px; line-height: 1}
+.exam-error-matches > :is(p, small) {display: block; padding: 10px 12px}
+.exam-error-editor {display: grid; gap: 8px; min-width: 0}
+.exam-error-heading {font-size: 14px; flex-wrap: wrap; gap: 4px 12px}
+.exam-error-heading small {font-size: 12px}
+.exam-error-empty {padding: 14px 12px; font-size: 13px; background: var(--base); border-radius: 8px}
+.exam-error-list {max-height: min(360px, 44dvh); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  border: 1px solid var(--line); border-radius: 8px; min-width: 0}
+.exam-error-table {table-layout: fixed; border-collapse: separate; border-spacing: 0}
+.exam-error-count-col {width: 96px}
+.exam-error-action-col {width: 56px}
+.exam-error-table thead {position: sticky; top: 0; z-index: 1}
+.exam-error-table th {padding: 8px 12px; font-size: 12px; text-align: left}
+.exam-error-table th:nth-child(2) {text-align: center}
+.exam-error-table td {vertical-align: middle; padding: 6px 8px}
+.exam-error-table td:first-child {padding-inline-start: 12px}
+.exam-error-table td:last-child {padding-inline: 6px}
+.exam-error-table tbody tr:last-child td {border-bottom: 0}
+.exam-error-table input {height: 44px; min-height: 44px; padding: 6px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield}
+.exam-error-table input::-webkit-inner-spin-button, .exam-error-table input::-webkit-outer-spin-button {appearance: none; margin: 0}
+.exam-error-table input:focus-visible {outline-offset: 1px}
+.exam-error-topic {min-width: 0}
+.exam-error-topic > summary {display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px;
+  font-weight: 700; line-height: 1.4; overflow-wrap: anywhere}
+.exam-error-topic > summary:hover {color: var(--accent)}
+.exam-error-topic > summary .chevron {color: var(--muted)}
+.exam-error-topic > small {margin-block: 0 6px; font-size: 12px; overflow-wrap: anywhere}
+.exam-error-remove {display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--muted);
+  background: transparent; border: 1px solid transparent; border-radius: 8px}
+.exam-error-remove:hover, .exam-error-remove:focus-visible {background: var(--base); color: var(--danger)}
+.exam-error-remove svg {display: block}
+.sr-only {position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0}
 .priority-list {margin: 0; padding-inline-start: 26px}
 .priority-list li {padding: 10px 0; border-bottom: 1px solid var(--line)}
 .priority-list li:last-child {border-bottom: 0}
@@ -301,4 +343,10 @@ td .more > summary {min-height: 28px}
   .section .fields label, .study-form .fields label {grid-template-rows: auto auto}
   .study-modal {padding: 16px}
   .metrics dd {font-size: 21px}
+  .exam-error-count-col {width: 76px}
+  .exam-error-action-col {width: 52px}
+  .exam-error-table td {padding-inline: 6px}
+  .exam-error-table td:first-child {padding-inline-start: 8px}
+  .exam-error-table td:last-child {padding-inline: 4px}
+  .exam-error-topic > summary {gap: 6px}
 }
