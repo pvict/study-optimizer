@@ -33,10 +33,12 @@ Referências: https://supabase.com/pricing ; https://supabase.com/docs/guides/pl
 
 # Cloud Run
 
-O piloto web usa React e FastAPI no mesmo serviço. Hoje, Agenda e o registro de
-blocos comuns reaproveitam o planejador e o histórico existentes. Simulados,
-lotes vinculados, agrupamentos, importações e ajustes continuam disponíveis no
-endereço do Streamlit durante a transição. O piloto inicia em modo de leitura.
+O endereço principal abre a interface completa em `/completo/`, com todas as
+funções do Streamlit hospedadas no Cloud Run. O painel em `/painel/` usa React e
+FastAPI para Hoje, Agenda e registro de blocos comuns. As duas interfaces
+compartilham o mesmo histórico no Supabase e a mesma área de trabalho com lock
+no servidor. O IAP protege o HTTP e o WebSocket da interface completa.
+O endereço do Community Cloud continua disponível como alternativa.
 
 ## Build e acesso
 
@@ -52,27 +54,35 @@ endereço do Streamlit durante a transição. O piloto inicia em modo de leitura
    as chaves `host`, `user` e `password` do papel restrito do Supabase. Monte
    uma versão fixada do segredo em `/etc/ritmo/storage.toml`.
 4. Faça deploy a partir da pasta gerada com acesso autenticado do Cloud Run,
-   verificação IAM ativa, uma instância máxima e zero instâncias mínimas.
-   Configure as variáveis abaixo. Mantenha `RITMO_ENABLE_WRITES=0` na primeira
-   conferência.
+   verificação IAM ativa, uma instância máxima, zero instâncias mínimas e um
+   processo. Configure timeout de 1.800 segundos para o WebSocket e concorrência
+   de 12 para atender conexões abertas junto com as requisições HTTP. Configure
+   as variáveis abaixo. Mantenha `RITMO_ENABLE_WRITES=0` na primeira conferência
+   do painel.
 5. Ative [IAP diretamente no Cloud Run](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run).
    No primeiro uso em projeto pessoal, configure pela console a identidade
    externa do próprio usuário. Conceda `roles/iap.httpsResourceAccessor` no
    serviço apenas à conta do usuário e siga a documentação para a permissão
    invoker da identidade do IAP.
 6. Teste acesso anônimo negado e acesso da conta autorizada no navegador.
-   Confira meta, blocos e calendário contra o app atual. Só habilite a
-   gravação depois de conferir a persistência e o acesso privado.
+   Confira a conexão da interface completa, a meta, os blocos e o calendário.
+   Valide gravação em uma base descartável antes de liberar registros no painel.
 
 | Variável | Valor |
 | --- | --- |
 | `RITMO_IAP_AUDIENCE` | `/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE` |
 | `RITMO_OWNER_EMAIL` | Conta autorizada no IAP |
 | `RITMO_STORAGE_SECRET` | `/etc/ritmo/storage.toml` |
-| `RITMO_ENABLE_WRITES` | `0` durante a conferência, `1` para liberar blocos comuns |
+| `RITMO_ENABLE_WRITES` | `0` durante a conferência, `1` para liberar blocos comuns pelo painel |
 
 Para testar com um banco descartável, instale `cloud/run-dev-requirements.txt`,
 execute `npm ci --prefix web` e `npm run build --prefix web`, defina
 `RITMO_LOCAL_DATA` para a pasta de teste e execute
-`python -m uvicorn osler.run_web:app --host 127.0.0.1`. A configuração local
-é ignorada quando o Cloud Run fornece `K_SERVICE`.
+`python -m uvicorn osler.run_cloud:app --host 127.0.0.1`. Defina também
+`OSLER_DATA_DIR` para a mesma pasta. A configuração local é ignorada quando o
+Cloud Run fornece `K_SERVICE`. O teste de navegador usa dados sintéticos em
+`scripts/audit_cloud_portal.py`.
+
+O Cloud Run tem [limite HTTP/1 de 32 MiB por requisição](https://docs.cloud.google.com/run/quotas).
+Uma [conexão WebSocket aberta](https://docs.cloud.google.com/run/docs/triggering/websockets)
+conta como tempo de instância ativa.

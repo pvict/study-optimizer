@@ -9,7 +9,9 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = (
     'osler', 'cloud/Dockerfile', 'cloud/run-requirements.txt', 'cloud/supabase-ca.crt',
-    'static/ritmo-r1.svg', 'static/fonts/ManropeVariable.woff2', 'static/fonts/Manrope-OFL.txt',
+    'cloud_app.py', '.streamlit/config.toml',
+    'static/ritmo-r1.svg', 'static/ritmo-r1-icon.png',
+    'static/fonts/ManropeVariable.woff2', 'static/fonts/Manrope-OFL.txt',
     'web/index.html', 'web/src', 'web/package.json', 'web/package-lock.json',
 )
 

@@ -11,6 +11,7 @@ pytest.importorskip('cachecontrol')
 pytest.importorskip('google.auth')
 pytest.importorskip('httpx2')
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from osler import run_web
 from osler.adaptive_service import AdaptiveService
@@ -40,6 +41,32 @@ def test_cloud_api_rejects_unsigned_wrong_issuer_and_other_account(monkeypatch, 
     monkeypatch.setenv('RITMO_LOCAL_DATA', str(tmp_path))
     monkeypatch.setenv('K_SERVICE', 'ritmo-r1')
     assert run_web.Config.environment().local is None
+
+
+def test_complete_portal_guards_http_and_websocket(monkeypatch):
+    pytest.importorskip('streamlit')
+    from osler import run_cloud
+
+    config = run_web.Config(audience='service', owner='owner@example.com')
+    token = {'X-Goog-IAP-JWT-Assertion': 'test-token'}
+    claims = {'iss': run_web.IAP_ISSUER, 'email': 'guest@example.com'}
+    monkeypatch.setattr(run_web.id_token, 'verify_token', lambda *args, **kwargs: claims)
+    with TestClient(run_cloud.create_cloud_app(config)) as client:
+        assert client.get('/', follow_redirects=False).status_code == 401
+        assert client.get('/completo/').status_code == 401
+        assert client.get('/completo/_stcore/health', headers=token).status_code == 403
+        with pytest.raises(WebSocketDisconnect) as denied:
+            with client.websocket_connect('/completo/_stcore/stream', headers=token):
+                pytest.fail('Uma conta sem acesso abriu a conexão.')
+        assert denied.value.code == 1008
+
+        claims['email'] = config.owner
+        start = client.get('/', headers=token, follow_redirects=False)
+        assert start.headers['location'] == '/completo/'
+        assert client.get('/completo/', headers=token).status_code == 200
+        assert client.get('/completo/_stcore/health', headers=token).status_code == 200
+        assert client.get('/agenda?mes=2026-12', headers=token,
+                          follow_redirects=False).headers['location'] == '/painel/agenda?mes=2026-12'
 
 
 def test_cold_today_and_agenda_share_the_same_workspace(monkeypatch, tmp_path):

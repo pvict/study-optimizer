@@ -2,13 +2,16 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './styles.css';
 
-const currentApp = 'https://osler-paulo.streamlit.app/';
+const currentApp = '/completo/';
+const prefix = location.pathname.startsWith('/painel/') ? '/painel' : '';
+const todayPath = prefix + '/';
+const agendaPath = prefix + '/agenda';
 const months = new Intl.DateTimeFormat('pt-BR', {month: 'long', year: 'numeric', timeZone: 'UTC'});
 const percent = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1});
 const topic = item => item.path.at(-1);
 const count = n => `${n}\u00a0${n === 1 ? 'questão' : 'questões'}`;
 const date = value => value.slice(0, 10).split('-').reverse().join('/');
-const route = () => location.pathname === '/agenda' ? 'agenda' : 'today';
+const route = () => location.pathname === agendaPath ? 'agenda' : 'today';
 const referenceMonth = () => new URLSearchParams(location.search).get('mes') || '';
 
 function shiftMonth(value, amount) {
@@ -28,7 +31,7 @@ async function api(path, payload) {
   return body;
 }
 
-function Existing({children = 'Abrir no app atual', className = 'button'}) {
+function Existing({children = 'Abrir no app completo', className = 'button'}) {
   return <a href={currentApp} className={className}>{children}</a>;
 }
 
@@ -192,7 +195,7 @@ function Register({block, day, onClose, onSaved}) {
 function BlockAction({item, writes, onRecord}) {
   return item.register && writes
     ? <button className="button" onClick={() => onRecord(item)}>Registrar este bloco</button>
-    : <Existing>Registrar no app atual</Existing>;
+    : <Existing>Registrar no app completo</Existing>;
 }
 
 const stateLabels = {
@@ -237,7 +240,7 @@ function Today({data, month, openAgenda, onRecord}) {
           {['mock', 'external', 'empty'].includes(data.kind) && <Existing/>}</section>}
         {data.area_tasks.filter(t => !t.completed).map(task => <section className="card" key={task.id}>
           <h2>{task.institution} · {task.area}</h2>
-          <p>Treino por área · {count(task.questions)}</p><Existing>Registrar treino no app atual</Existing>
+          <p>Treino por área · {count(task.questions)}</p><Existing>Registrar treino no app completo</Existing>
         </section>)}
         <section className="card">
           <h2>Plano do dia</h2>
@@ -259,7 +262,7 @@ function Today({data, month, openAgenda, onRecord}) {
           <h2>Flashcards de hoje</h2>
           {data.flashcards.map(item => <div className="row list-row" key={item.path.join('›')}>
             <strong>{topic(item)}</strong><small>{item.count} cards</small>
-          </div>)}<Existing>Abrir flashcards no app atual</Existing>
+          </div>)}<Existing>Abrir flashcards no app completo</Existing>
         </section>}
       </div>
       <aside className="stack">
@@ -269,7 +272,7 @@ function Today({data, month, openAgenda, onRecord}) {
           {data.target > 0 && <progress value={Math.min(data.done, data.target)} max={data.target} aria-label="Progresso nas questões de hoje"/>}
         </section>
         <section className="card">
-          <div className="row"><h2>Calendário</h2><a href="/agenda" onClick={openAgenda} className="text-button">Abrir agenda</a></div>
+          <div className="row"><h2>Calendário</h2><a href={agendaPath} onClick={openAgenda} className="text-button">Abrir agenda</a></div>
           <Month month={month}/>
         </section>
       </aside>
@@ -336,7 +339,7 @@ function App() {
     window.scrollTo(0, 0);
   }
   function moveMonth(next) {
-    const url = next ? `/agenda?mes=${next}` : '/agenda';
+    const url = next ? `${agendaPath}?mes=${next}` : agendaPath;
     history.pushState(null, '', url);
     setReference(next);
     setMonthError('');
@@ -352,10 +355,10 @@ function App() {
     </div>
     {panel && <div className="nav-overlay" onClick={() => {setPanel(false); menu.current?.focus();}} aria-hidden="true"/>}
     <nav id="sidebar" className={panel ? 'open' : ''} aria-label="Navegação" onKeyDown={closeMenu}>
-      <a className="brand" href="/" onClick={navigate}><span className="brand-mark" aria-hidden="true"/>Ritmo R1</a>
-      <a href="/" aria-current={page === 'today' ? 'page' : undefined} onClick={navigate}>Hoje</a>
-      <a href="/agenda" aria-current={page === 'agenda' ? 'page' : undefined} onClick={navigate}>Agenda</a>
-      <Existing className="legacy">Abrir app completo ↗</Existing>
+      <a className="brand" href={todayPath} onClick={navigate}><span className="brand-mark" aria-hidden="true"/>Ritmo R1</a>
+      <a href={todayPath} aria-current={page === 'today' ? 'page' : undefined} onClick={navigate}>Hoje</a>
+      <a href={agendaPath} aria-current={page === 'agenda' ? 'page' : undefined} onClick={navigate}>Agenda</a>
+      <Existing className="legacy">Abrir app completo</Existing>
       <button className="theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
         {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
       </button>
@@ -367,7 +370,7 @@ function App() {
           {monthError ? <p role="alert">{monthError} <button className="button" onClick={() => moveMonth('')}>Voltar ao mês atual</button></p>
             : calendarError && !reference ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
             : <Month key={shownMonth?.month} month={shownMonth} large moveMonth={moveMonth}/>}
-          <Existing>Agendar no app atual</Existing>
+          <Existing>Agendar no app completo</Existing>
         </section>
       </> : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>
         : data ? <>

@@ -255,7 +255,7 @@ def run(output, axe_source, channel):
             try:
                 page = browser.new_page(viewport={'width':1440,'height':900})
                 page.goto(url)
-                expect(page.get_by_role('link',name='Registrar no app atual')).to_be_visible()
+                expect(page.get_by_role('link',name='Registrar no app completo')).to_be_visible()
                 expect(page.get_by_role('button',name='Registrar este bloco')).to_have_count(0)
                 page.screenshot(path=output/'09-modo-conferencia.png')
                 page.route('**/api/today',lambda route: route.fulfill(status=503,json={'detail':'Sem resposta do armazenamento.'}))

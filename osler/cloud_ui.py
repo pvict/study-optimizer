@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import time
+import tomllib
 
 import streamlit as st
 
@@ -19,19 +20,39 @@ _attempts, _attempt_lock = deque(), threading.Lock()
 
 def _settings():
     try:
-        config = dict(st.secrets['cloud'])
+        if os.environ.get('K_SERVICE'):
+            with Path(os.environ['RITMO_STORAGE_SECRET']).open('rb') as source:
+                config = {**tomllib.load(source)['cloud'], 'auth_mode': 'cloud_run_iap'}
+        else:
+            config = dict(st.secrets['cloud'])
         mode=config.get('auth_mode','password')
-        if mode not in ('password','streamlit_private'):
+        if mode not in ('password','streamlit_private','cloud_run_iap'):
             raise ValueError()
         if not all(config.get(k) for k in ('host','user','password')) or (mode=='password' and not config.get('password_hash')):
             raise ValueError()
         return config
-    except (KeyError, FileNotFoundError, ValueError):
+    except (KeyError, OSError, ValueError):
         st.error('Acesso online ainda não configurado. Preencha os secrets conforme cloud/secrets.example.toml.')
         st.stop()
 
 
 def _authenticate(config):
+    if config.get('auth_mode') == 'cloud_run_iap':
+        from fastapi import HTTPException
+        from .run_web import Config, _identity
+
+        # O IAP valida cada nova conexão no ASGI. A sessão Streamlit retém
+        # essa verificação durante seus reruns na mesma conexão.
+        if not st.session_state.get('_ritmo_iap_session'):
+            try:
+                if not os.environ.get('K_SERVICE'):
+                    raise HTTPException(403, 'Acesso privado indisponível.')
+                _identity(Config.environment(), st.context.headers.get('X-Goog-IAP-JWT-Assertion'))
+            except HTTPException as exc:
+                st.error(exc.detail)
+                st.stop()
+            st.session_state['_ritmo_iap_session'] = True
+        return
     if config.get('auth_mode')=='streamlit_private':
         # Opt-in administrativo somente depois de confirmar Sharing=private.
         # A autenticação ocorre no proxy nativo do Community Cloud.
@@ -105,7 +126,11 @@ def protected_run(function):
     config = _settings()
     st.session_state['_cloud_auth_mode']=config.get('auth_mode','password')
     _authenticate(config)
-    workspace = _workspace(config['host'],config['user'],config['password'])
+    if config.get('auth_mode') == 'cloud_run_iap':
+        from .run_web import _workspace as web_workspace
+        workspace = web_workspace(os.environ['RITMO_STORAGE_SECRET'])
+    else:
+        workspace = _workspace(config['host'],config['user'],config['password'])
     try:
         with workspace.cycle():
             os.environ['OSLER_DATA_DIR'] = str(workspace.root)

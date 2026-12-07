@@ -12,9 +12,11 @@ WORKDIR /app
 COPY cloud/run-requirements.txt cloud/run-requirements.txt
 RUN pip install --no-cache-dir -r cloud/run-requirements.txt
 COPY osler/ osler/
+COPY cloud_app.py ./
+COPY .streamlit/config.toml .streamlit/config.toml
 COPY cloud/supabase-ca.crt cloud/supabase-ca.crt
-COPY static/ritmo-r1.svg static/
+COPY static/ritmo-r1.svg static/ritmo-r1-icon.png static/
 COPY static/fonts/ManropeVariable.woff2 static/fonts/Manrope-OFL.txt static/fonts/
 COPY --from=interface /app/web/dist web/dist
 USER 65532:65532
-CMD ["sh", "-c", "exec uvicorn osler.run_web:app --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]
+CMD ["sh", "-c", "exec uvicorn osler.run_cloud:app --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]
