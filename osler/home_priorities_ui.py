@@ -62,19 +62,19 @@ def render_home_priorities(service,view,results,go_record):
     with st.container(border=True,key='bento_home_priorities'):
         expanded=st.session_state.get('home_priority_expanded',False)
         with st.container(key='bento_home_priorities_summary'):
-            summary,control=st.columns([5,2],gap='medium',vertical_alignment='center')
+            summary,control=st.columns([5,2],gap='small',vertical_alignment='center')
             with summary:
-                st.subheader('Prioridades para melhorar nas provas')
-                if analysis['areas']:
+                st.subheader('Prioridades para as provas')
+                if expanded and analysis['areas']:
                     area=analysis['areas'][0]
                     st.caption(f"Foco: {area['area']} · {area['correct']}/{area['questions']} acertos ({area['correct']/area['questions']:.0%})")
-                elif rows:
+                elif expanded and rows:
                     st.caption(f"{len(rows)} {'tema em destaque' if len(rows)==1 else 'temas em destaque'} para reforçar.")
-                else:
+                elif expanded:
                     st.caption('Veja os erros registrados nas provas e nos treinos.')
             with control:
                 st.button('Mostrar menos' if expanded else 'Mostrar mais',key='home_priority_toggle',
-                          icon=':material/expand_less:' if expanded else ':material/expand_more:',width='stretch',
+                          icon=':material/expand_less:' if expanded else ':material/expand_more:',width='content',
                           on_click=_set_details,args=(not expanded,))
         if not expanded:return
         st.divider()

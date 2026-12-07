@@ -1,4 +1,4 @@
-from ui_actions import confirm_action
+from ui_actions import confirm_action,review_study
 from streamlit.testing.v1 import AppTest
 
 from osler.adaptive_service import AdaptiveService
@@ -15,7 +15,7 @@ def test_question_form_adds_cards_and_edit_replaces_count_without_extra_session(
     app.number_input(key='study_n').set_value(10)
     app.number_input(key='study_correct').set_value(8)
     app.number_input(key='study_cards_created').set_value(3)
-    confirm_action(next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run())
+    confirm_action(review_study(app))
     assert not app.exception
     assert any('3 flashcards criados' in i.value for i in app.success)
     view=cards.overview('2026-10-15',question_view={'plan':{},'states':[]})
@@ -26,7 +26,7 @@ def test_question_form_adds_cards_and_edit_replaces_count_without_extra_session(
     app.button(key='activity_edit_'+event['session_id']).click().run()
     assert app.number_input(key='study_cards_created').value==3
     app.number_input(key='study_cards_created').set_value(5)
-    confirm_action(next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run())
+    confirm_action(review_study(app))
     assert not app.exception
     assert cards.overview('2026-10-15',question_view={'plan':{},'states':[]})['remaining']==5
     assert len(AdaptiveService(repo).store.active('2026-10-15'))==1

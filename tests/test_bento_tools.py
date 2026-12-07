@@ -44,22 +44,25 @@ def test_optional_name_survives_navigation_without_changing_profile(tmp_path,mon
     app.text_input(key='settings_display_name').set_value('  Paulo  ').run()
     open_view(app,adaptive='Meu dia')
     assert not app.exception
-    assert app.title[0].value=='Olá, Paulo'
+    assert app.title[0].value=='Hoje'
+    assert any('Olá, Paulo' in h.proto.body for h in app.get('html'))
     assert service.store.profile()==before
     open_view(app,adaptive='Ajustes')
     assert app.text_input(key='settings_display_name').value=='Paulo'
     app.text_input(key='settings_display_name').set_value('**Paulo**').run()
     open_view(app,adaptive='Meu dia')
-    assert app.title[0].value==r'Olá, \*\*Paulo\*\*'
+    assert app.title[0].value=='Hoje'
+    assert any('Olá, **Paulo**' in h.proto.body for h in app.get('html'))
     open_view(app,adaptive='Ajustes')
     app.text_input(key='settings_display_name').set_value('').run()
     open_view(app,adaptive='Meu dia')
-    assert app.title[0].value=='Olá'
+    assert app.title[0].value=='Hoje'
 
 
 def test_files_entry_and_backup_keep_library_accessible(tmp_path,monkeypatch,project_root):
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
+    app.button(key='nav_settings').click().run()
     app.button(key='nav_files').click().run()
     assert not app.exception
     assert any(t.label=='Biblioteca' for t in app.tabs)
@@ -68,7 +71,7 @@ def test_files_entry_and_backup_keep_library_accessible(tmp_path,monkeypatch,pro
     app.button(key='open_backup').click().run()
     assert not app.exception
     assert app.session_state['advanced_view']=='Backup e restauração'
-    app.button(key='files_library').click().run()
+    app.button(key='nav_files').click().run()
     assert app.session_state['advanced_view']=='Dados e classificação'
     assert any(t.label=='Biblioteca' for t in app.tabs)
 

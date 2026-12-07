@@ -75,6 +75,7 @@ from osler.adaptive_service import AdaptiveService
 from osler.study_day_ui import render_study_day
 def register(topic,quantity,mode):
     st.session_state['registration']=(topic,quantity,mode)
+st.session_state.setdefault('today_blocks_tab','Opcionais')
 render_study_day(AdaptiveService(Repository(os.environ['OPTIONAL_ROOT'])),register,lambda *args:None)
 """,default_timeout=60).run()
     assert not app.exception

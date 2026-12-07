@@ -1,7 +1,7 @@
 """Interface local do Marco 1: biblioteca, importação, inspeção e auditoria."""
 from .ui_help import explain
 from .action_feedback import confirm_button,confirm_submit,notify_success
-from .action_feedback import bind_actions,flush_toast
+from .action_feedback import bind_actions,flush_toast,preserve_drafts
 
 from dataclasses import asdict
 import os
@@ -151,7 +151,8 @@ def _validation(report, repo: Repository):
 
 
 def run():
-    st.set_page_config(page_title="Osler · Meu estudo", layout="wide")
+    icon = Path(__file__).resolve().parents[1] / "static" / "ritmo-r1-icon.png"
+    st.set_page_config(page_title="Ritmo R1", page_icon=str(icon), layout="wide")
     apply_study_style()
     project_root = Path(__file__).resolve().parents[1]
     try:
@@ -176,8 +177,10 @@ def run():
                     st.error(str(recovery_error))
         return
     bind_actions(repo)
-    from .study_navigation_ui import render_navigation
+    from .study_navigation_ui import brand_markup,render_navigation,render_config_nav
+    preserve_drafts('show_explanations')
     view=render_navigation()
+    st.markdown('<div class="ritmo-mobile-brand">'+brand_markup()+'</div>',unsafe_allow_html=True)
     if view == "Plano de questões":
         from .adaptive_ui import render_adaptive
         render_adaptive(repo)
@@ -190,6 +193,7 @@ def run():
         return
     if view == 'Atualizar dados':
         from .data_updates_ui import render_updates
+        render_config_nav(view)
         render_updates(repo)
         flush_toast()
         return
@@ -200,16 +204,10 @@ def run():
 def _advanced_tools(repo, project_root):
     st.title("Arquivos e ferramentas")
     st.caption("Seus relatórios, importações e cópias de segurança.")
-    from .data_updates_ui import open_updates
-    st.button('Atualizar Planner e cards de erros',key='files_updates',on_click=open_updates)
+    from .study_navigation_ui import render_config_nav
+    render_config_nav('Ferramentas')
     all_entries = repo.list_reports()
     entries = repo.list_reports(include_duplicates=False)
-    def open_backup(): st.session_state['advanced_view']='Backup e restauração'
-    def open_library(): st.session_state['advanced_view']='Dados e classificação'
-    with st.container(key='bento-files-navigation'):
-        left,right=st.columns(2)
-        left.button('Biblioteca e importação',key='files_library',on_click=open_library,width='stretch')
-        right.button('Backup e restauração',key='open_backup',on_click=open_backup,width='stretch')
     content=st.container()
     advanced_controls=st.expander("Avançado · selecionar relatório ou ferramenta")
     show_equivalent = advanced_controls.checkbox("Mostrar relatórios equivalentes", value=False)

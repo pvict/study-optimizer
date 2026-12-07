@@ -1,7 +1,9 @@
 """Uma meta em questões, próximos blocos e revisões extras escolhidas pelo aluno."""
 from .action_feedback import confirm_button,confirm_submit,notify_success
+from .ui_help import explain
 
 import streamlit as st
+from contextlib import nullcontext
 from dataclasses import replace
 from .topic_picker_ui import pick_topic
 from .study_models import AdaptiveProfile
@@ -23,35 +25,38 @@ def _change_extra(service,day,topic_id,questions,revision,remove=False,topic_nam
     except ValueError as exc: st.session_state['adaptive_error']=str(exc)
 
 
-def _day_settings(service,view,day):
+def _day_settings(service,view,day,expanded=False,standalone=False):
     plan=view['plan']
-    with st.expander('Ajustar meu dia'):
-        st.markdown('**Meta de hoje**')
+    with (nullcontext() if standalone else st.expander('Ajustar meu dia',expanded=expanded)):
+        if not standalone:st.markdown('**Meta de hoje**')
         from .day_goal_ui import render_day_goal
-        render_day_goal(service,view,day)
-        st.divider()
-        st.markdown('**Temas e divisão da rotina**')
-        record=st.session_state.setdefault('distribution_profile_snapshot',service.store.profile())
-        p=AdaptiveProfile(**record['configured_profile'])
-        with st.form('today_distribution'):
-            max_topics=st.number_input('Máximo de temas por dia',min_value=1,max_value=10,value=p.max_topics,step=1,key='today_max_topics',
-                                       help='Limite padrão dos blocos planejados. Vale para hoje e os próximos dias; revisões extras adicionadas manualmente podem ultrapassá-lo.')
-            share=st.slider('Questões em temas novos (%)',0,100,round(p.new_share*100),step=5,key='today_new_share')
-            minimum_share=st.slider('Piso de questões em temas novos (%)',0,100,round(p.minimum_new_share*100),step=5,key='today_minimum_new_share',
-                                    help='No adaptativo, preserva esta parcela quando há candidatos e capacidade para um bloco. Nunca ultrapassa a proporção desejada acima. Descanso e compromissos explícitos são preservados.')
-            workload_mode=st.radio('Distribuição',['adaptive','fixed'],index=0 if p.workload_mode=='adaptive' else 1,
-                                   format_func={'adaptive':'Adaptativa','fixed':'Fixa'}.get,key='today_workload_mode',horizontal=True)
-            st.caption(f"Em uma meta de {plan['base_questions']}: {round(plan['base_questions']*share/100)} questões em temas novos e {plan['base_questions']-round(plan['base_questions']*share/100)} em revisões. Revisões incluem diagnóstico de temas já estudados; questões novas do banco podem aparecer nos dois grupos.")
-            save_share=confirm_submit('Salvar divisão da rotina',key='save_today_distribution',action_key='study_day_ui_47',
-                                      details=f'Máximo de {max_topics} temas por dia, {share}% em temas novos e piso adaptativo de {min(share,minimum_share)}%. Hoje e os próximos dias serão recalculados.')
-        if save_share:
-            try: notify_success(service.store.save_profile(replace(p,new_share=share/100,minimum_new_share=minimum_share/100,workload_mode=workload_mode,max_topics=int(max_topics)),record['id']),'Alterações salvas.')
-            except ValueError:
-                st.session_state.pop('distribution_profile_snapshot',None)
-                raise
+        render_day_goal(service,view,day,compact=standalone)
+        with st.expander('Temas por dia e divisão da rotina'):
+            _distribution_settings(service,plan)
+
+
+def _distribution_settings(service,plan):
+    record=st.session_state.setdefault('distribution_profile_snapshot',service.store.profile())
+    p=AdaptiveProfile(**record['configured_profile'])
+    with st.form('today_distribution'):
+        max_topics=st.number_input('Máximo de temas por dia',min_value=1,max_value=10,value=p.max_topics,step=1,key='today_max_topics',
+                                   help='Limite padrão dos blocos planejados. Vale para hoje e os próximos dias; revisões extras adicionadas manualmente podem ultrapassá-lo.')
+        share=st.slider('Questões em temas novos (%)',0,100,round(p.new_share*100),step=5,key='today_new_share')
+        minimum_share=st.slider('Piso de questões em temas novos (%)',0,100,round(p.minimum_new_share*100),step=5,key='today_minimum_new_share',
+                                help='No adaptativo, preserva esta parcela quando há candidatos e capacidade para um bloco. Nunca ultrapassa a proporção desejada acima. Descanso e compromissos explícitos são preservados.')
+        workload_mode=st.radio('Distribuição',['adaptive','fixed'],index=0 if p.workload_mode=='adaptive' else 1,
+                               format_func={'adaptive':'Adaptativa','fixed':'Fixa'}.get,key='today_workload_mode',horizontal=True)
+        explain(f"Em uma meta de {plan['base_questions']}: {round(plan['base_questions']*share/100)} questões em temas novos e {plan['base_questions']-round(plan['base_questions']*share/100)} em revisões.")
+        save_share=confirm_submit('Salvar divisão da rotina',key='save_today_distribution',action_key='study_day_ui_47',
+                                  details=f'Máximo de {max_topics} temas por dia, {share}% em temas novos e piso adaptativo de {min(share,minimum_share)}%. Hoje e os próximos dias serão recalculados.')
+    if save_share:
+        try: notify_success(service.store.save_profile(replace(p,new_share=share/100,minimum_new_share=minimum_share/100,workload_mode=workload_mode,max_topics=int(max_topics)),record['id']),'Alterações salvas.')
+        except ValueError:
             st.session_state.pop('distribution_profile_snapshot',None)
-            st.session_state['adaptive_notice']='Divisão atualizada. Hoje e os próximos dias foram recalculados.'
-            st.rerun()
+            raise
+        st.session_state.pop('distribution_profile_snapshot',None)
+        st.session_state['adaptive_notice']='Divisão atualizada. Hoje e os próximos dias foram recalculados.'
+        st.rerun()
 
 
 def _block_controls(service,view,item,day,go_record,go_review,hero=False):
@@ -71,7 +76,11 @@ def _block_controls(service,view,item,day,go_record,go_review,hero=False):
     else:
         st.button('Registrar complemento' if (item.get('planner_supply') or {}).get('external_only') else 'Registrar este bloco',key=f"study_{item['topic_id']}",type='primary' if hero else 'secondary',
                   on_click=go_record,args=(item['topic_id'],min(1000000,item['questions']),mode))
+
+
+def _block_options(service,view,item,day,hero=False,details=None):
     with st.container(key=f"today-options-{item['topic_id']}"), st.expander('Opções do bloco'):
+        if details:st.html(details)
         if not item.get('manual_pending'):
             render_swap_controls(service,day,item)
             from .return_deferral_ui import render_return_deferral
@@ -88,13 +97,13 @@ def _block_controls(service,view,item,day,go_record,go_review,hero=False):
             trajectory_detail(item,AdaptiveProfile(**view['profile']),day,limit=5)
 
 
-def _extra_controls(service,view,day,advance=False):
-    _day_settings(service,view,day)
+def _extra_controls(service,view,day,advance=False,*,standalone=False):
+    if not standalone:_day_settings(service,view,day)
     plan=view['plan']
     override=plan['routine_override']
     mock_day=override.get('mode') in MOCK_DAY_MODES
     if view['states'] and not plan.get('not_started') and (plan['kind']!='descanso' or mock_day):
-        with st.expander('Adicionar tema ao dia',expanded=advance or bool(st.session_state.get('extra_topic'))):
+        with (nullcontext() if standalone else st.expander('Adicionar tema ao dia',expanded=advance or bool(st.session_state.get('extra_topic')))):
             catalog,_=service.catalog(day)
             catalog=list({t['topic_id']:t for t in [*catalog,*[t for t in view['planning_states'] if t.get('group_members')]]}.values())
             chosen=pick_topic(catalog,'extra',st.session_state.get('extra_topic'))

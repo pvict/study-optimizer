@@ -25,56 +25,71 @@ def _open_topic(path):
     go_view('Plano de questões','Temas e estatísticas')
 
 
-def _focus_card(row, today_topics, reservations, go_record):
-    topic = row['topic_id']
-    rank = row['study_rank']
-    first = rank == 1
-    source = next((i for i in row['incidences'] if i['exact']), None)
-    metrics = [('Questões no app', str(row['recorded_attempts']))]
+def _focus_stats(row, today_topics, reservations):
+    source=next((item for item in row['incidences'] if item['exact']),None)
+    incidence='Sem dado'
     if source is not None:
-        incidence = f"{source['value']:g}".replace('.', ',')
-        incidence += '%' if source['unit'] == 'percentual' else ' questão' if source['value'] == 1 else ' questões'
-        metrics.append(('Incidência nas bancas', incidence))
-    if row['recent_attempts']:
-        metrics.append(('Acertos recentes', f"{row['recent_correct']}/{row['recent_attempts']}"))
-    stats = ''.join(
-        f'<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>'
-        for label, value in metrics
-    )
-    reasons = list(row['priority_reasons'])
-    if topic in today_topics:
+        incidence=f"{source['value']:g}".replace('.',',')
+        incidence+='%' if source['unit']=='percentual' else ' questão' if source['value']==1 else ' questões'
+    n=row['recent_attempts']
+    accuracy=f"{row['recent_correct']}/{n} acertos ({row['recent_correct']/n:.0%})" if n else 'Sem amostra recente'
+    days=row['days_without_contact']
+    contact='Sem registro' if days is None else 'Hoje' if days==0 else f'Há {days} '+('dia' if days==1 else 'dias')
+    measures=[('Incidência nas bancas',incidence),('Acerto recente',accuracy),('Último contato',contact),
+              ('Questões no app',str(row['recorded_attempts']))]
+    reasons=list(row['priority_reasons'])
+    if row['topic_id'] in today_topics:
         reasons.append('No plano de hoje')
-    elif topic in reservations:
-        reasons.append('Reserva em ' + '/'.join(reversed(reservations[topic].split('-'))))
-    detail = f'<p class="o-attention-reason">{escape(" · ".join(reasons))}</p>' if reasons else ''
-    card_type = 'lead' if first else 'item'
-    with st.container(key=f'attention-card-{card_type}-{topic}'):
-        st.html(
-            f'<h3 class="o-attention-name"><span class="o-attention-rank">{rank}.</span>'
-            f'{escape(row["path"][-1])}</h3>'
-            f'<dl class="o-attention-stats">{stats}</dl>{detail}'
-        )
-        st.button('Registrar prática', key='attention_focus_record_'+topic, on_click=go_record,
-                  args=(topic, row['questions']), type='primary' if first else 'secondary')
+    elif row['topic_id'] in reservations:
+        reasons.append('Reserva em '+'/'.join(reversed(reservations[row['topic_id']].split('-'))))
+    if reasons:measures.append(('Motivo da prioridade',' · '.join(reasons)))
+    return '<dl class="o-ritmo-attention-stats">'+''.join(
+        f'<div><dt>{escape(label)}</dt><dd>{escape(value)}</dd></div>' for label,value in measures
+    )+'</dl>'
 
 
-def _render_focus(rows, view, go_record):
-    focus = [row for row in rows[:FOCUS_LIMIT] if row['study_rank'] is not None]
-    with st.container(key='attention-focus-heading'):
-        st.subheader('Estude primeiro')
-    if not focus:
-        st.caption('Registre resultados por tema para receber sugestões com base no seu desempenho.')
-        return
-    today_topics = {item['topic_id'] for item in view.get('plan', {}).get('items', [])}
-    reservations = {row['topic_id']: row['date'] for row in view.get('agenda', {}).get('rows', [])
-                    if row.get('remaining', 0) > 0}
-    _focus_card(focus[0], today_topics, reservations, go_record)
-    with st.container(key='attention-card-grid'):
-        for start in range(1, len(focus), 2):
-            columns = st.columns(2, gap='medium')
-            for column, row in zip(columns, focus[start:start+2]):
-                with column:
-                    _focus_card(row, today_topics, reservations, go_record)
+def _attention_detail_close():
+    st.session_state.pop('ritmo_attention_detail',None)
+
+
+@st.dialog('Detalhes do tema',width='medium',on_dismiss=_attention_detail_close)
+def _attention_detail(row,stats,go_record):
+    with st.container(key='ritmo_attention_dialog'):
+        st.subheader(row['path'][-1])
+        st.caption(' › '.join(row['path'][:-1]))
+        st.html(stats)
+        with st.container(horizontal=True,horizontal_alignment='right'):
+            if st.button('Ver histórico'):
+                _attention_detail_close()
+                _open_topic(row['path'])
+                st.rerun()
+            if st.button('Registrar prática',key='attention_focus_record_'+row['topic_id'],type='primary'):
+                _attention_detail_close()
+                go_record(row['topic_id'],row['questions'])
+                st.rerun()
+
+
+def _toggle_focus_stats(topic):
+    key='ritmo_attention_visible_'+topic
+    st.session_state[key]=not st.session_state.get(key,False)
+
+
+def _focus_card(row,today_topics,reservations):
+    topic=row['topic_id']
+    visible=st.session_state.get('ritmo_attention_visible_'+topic,False)
+    level='Cobertura' if row['high_incidence_low_practice'] or row['incident_unpracticed'] else 'Alta' if row['study_rank']<=3 else 'Reforçar'
+    with st.container(key='ritmo_attention_row_'+topic):
+        with st.container(key='ritmo_attention_head_'+topic,horizontal=True,wrap=False,gap='small'):
+            st.html(f'<div class="o-ritmo-attention-title"><span class="o-ritmo-rank">{row["study_rank"]}</span>'
+                    f'<div><strong>{escape(row["path"][-1])} <span class="o-ritmo-level">{level}</span></strong>'
+                    f'<p>{escape(row["path"][0])}</p></div></div>')
+            with st.container(key='ritmo_attention_actions_'+topic,horizontal=True,wrap=False,gap='small',width='content'):
+                st.button('Recolher estatísticas' if visible else 'Ver estatísticas',key='attention_stats_'+topic,
+                          icon=':material/expand_less:' if visible else ':material/expand_more:',
+                          type='tertiary',on_click=_toggle_focus_stats,args=(topic,))
+                st.button('Abrir tema',key='attention_focus_open_'+topic,type='tertiary',
+                          on_click=lambda:st.session_state.update(ritmo_attention_detail=topic))
+        if visible:st.html(_focus_stats(row,today_topics,reservations))
 
 
 def render_attention(service,view,day,go_record,*,results=(),records=()):
@@ -83,11 +98,24 @@ def render_attention(service,view,day,go_record,*,results=(),records=()):
         if not model['rows']:
             st.caption('Importe um relatório com temas específicos para cruzar incidência, resultados e contatos.')
             return
-        model['rows']=rank_attention(model['rows'],view,day,results,records)
-        model['counts']['Atenção']=sum(row['attention'] for row in model['rows'])
-        _render_focus(model['rows'],view,go_record)
-        with st.expander('Consultar lista completa'):
-            _render_attention_catalog(model,go_record)
+        rows=rank_attention(model['rows'],view,day,results,records)
+        model['rows']=rows
+        model['counts']['Atenção']=sum(row['attention'] for row in rows)
+        focus=[row for row in rows[:FOCUS_LIMIT] if row['study_rank'] is not None]
+        today_topics={item['topic_id'] for item in view.get('plan',{}).get('items',[])}
+        reservations={row['topic_id']:row['date'] for row in view.get('agenda',{}).get('rows',[])
+                      if row.get('remaining',0)>0}
+        with st.container(key='ritmo_attention_panel',border=True):
+            st.subheader('Estude primeiro')
+            first,all_topics=st.tabs(['Os primeiros','Todos'])
+            with first:
+                for row in focus:_focus_card(row,today_topics,reservations)
+                if not focus:st.caption('Registre resultados para receber sugestões de estudo.')
+            with all_topics:_render_attention_catalog(model,go_record)
+        topic=st.session_state.get('ritmo_attention_detail')
+        chosen=next((row for row in focus if row['topic_id']==topic),None)
+        if chosen and not st.session_state.get('_action_pending'):
+            _attention_detail(chosen,_focus_stats(chosen,today_topics,reservations),go_record)
 
 
 def _render_attention_catalog(model,go_record):

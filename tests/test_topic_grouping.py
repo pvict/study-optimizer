@@ -106,6 +106,7 @@ def test_grouping_screen_and_preview_are_read_only(tmp_path,sample_pdf,monkeypat
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     from pathlib import Path
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=60).run()
+    app.button(key='nav_settings').click().run()
     app.button(key='nav_grouping').click().run()
     assert not app.exception
     from osler.adaptive_service import AdaptiveService
@@ -138,6 +139,7 @@ def test_grouping_progress_and_failure_feedback(tmp_path,sample_pdf,monkeypatch)
     monkeypatch.setattr(ui,'preview_grouping',fail)
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=60).run()
+    app.button(key='nav_settings').click().run()
     app.button(key='nav_grouping').click().run()
     next(b for b in app.button if b.label=='Comparar calendário').click().run()
     assert not app.exception and app.status[0].state=='error'

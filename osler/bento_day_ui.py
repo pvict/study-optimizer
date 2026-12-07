@@ -1,13 +1,15 @@
 """Composição de Hoje; os controles e regras existentes continuam em seus módulos."""
 from .ui_help import explain
+from calendar import Calendar
+from datetime import date, timedelta
 from html import escape
 from math import ceil
 from time import monotonic
-from datetime import timedelta
 
 import streamlit as st
 
 from .bento import area_slug,AREA_LABELS,chip,bar
+from .cloud_boundary import cloud_boundary
 from .planner_service import today_local
 from .study_dashboard import date_label,hero_state,pause_remaining,week_summary
 from .study_feedback import day_activity,study_signal_labels
@@ -20,7 +22,6 @@ from .exam_goals import ExamGoals,principal_exam
 from .final_review_ui import render_approach
 from .weekly_review_ui import render_absence_notice,render_weekly_review
 from .home_priorities_ui import render_home_priorities
-from .mentor_ui import render_mentor_home
 
 
 def _import():
@@ -29,7 +30,7 @@ def _import():
 
 
 def _advance():
-    st.session_state['bento_advance_open']=True
+    st.session_state['ritmo_day_panel']='extra'
 
 
 def _reschedule_area():
@@ -78,7 +79,7 @@ def _pause():
 
 
 def _block(service,view,item,day,go_record,go_review,hero=False):
-    from .study_day_ui import _block_controls
+    from .study_day_ui import _block_controls,_block_options
     home_priority=any(r.get('home_priority') and r['topic_id']==item['topic_id'] and r['date']<=day
                       for r in view.get('agenda',{}).get('rows',[]))
     slug=area_slug(item['path'])
@@ -88,17 +89,28 @@ def _block(service,view,item,day,go_record,go_review,hero=False):
         n=item['questions'];dose=f"{n} "+('questão' if n==1 else 'questões')
         text=('<div class="o-block-title"><h3>'+escape(item['path'][-1])+'</h3>'
               '<strong>'+dose+'</strong></div><p class="o-today-area">'+escape(label)+'</p>')
+        detail_html=''
         if hero:
-            errors=next((s.get('open_error_count',0) for s in view['planning_states'] if s['topic_id']==item['topic_id']),0)
+            title=escape(item['path'][-1])
+            stage=escape(item['stage'])
+            noun='questão' if n==1 else 'questões'
+            quantity=f'{n:,}'.replace(',','.')
+            text=(
+                f'<div class="o-ritmo-feature-heading"><div><p>Próximo bloco</p>'
+                f'<h2>{title}</h2><p>{escape(label)} · {stage}</p></div>'
+                f'<div class="o-ritmo-dose"><strong>{quantity}</strong><span>{noun}</span></div></div>'
+            )
+            errors=next((r.get('open_error_count',0) for r in view['planning_states'] if r['topic_id']==item['topic_id']),0)
             if len(item['path'])>2:
-                text+='<p class="o-path">'+escape(' › '.join(item['path'][1:-1]))+'</p>'
-            text+='<div class="o-block-context">'+(chip('',state) if state!='alerta' else '')+chip(item['stage'])
-            if errors:text+=chip(str(errors)+(' erro aberto' if errors==1 else ' erros abertos'))
-            elif state=='alerta' and not study_signal_labels(item,day):text+=chip('',state)
-            text+='</div>'
+                detail_html='<p class="o-path">'+escape(' › '.join(item['path'][1:-1]))+'</p>'
+            detail_html+='<div class="o-block-context">'+(chip('',state) if state!='alerta' else '')+chip(item['stage'])
+            if errors:detail_html+=chip(str(errors)+(' erro aberto' if errors==1 else ' erros abertos'))
+            elif state=='alerta' and not study_signal_labels(item,day):detail_html+=chip('',state)
+            detail_html+='</div>'
             if st.session_state.get('show_explanations',False):
-                text+='<p class="o-reason">'+escape('Reforço escolhido nas prioridades para as provas' if home_priority else item['reason'])+'</p>'
+                detail_html+='<p class="o-reason">'+escape('Reforço escolhido nas prioridades para as provas' if home_priority else item['reason'])+'</p>'
         st.html(text)
+        if hero:_block_controls(service,view,item,day,go_record,go_review,True)
         from .daily_optional_ui import render_optional_balance
         render_optional_balance(item)
         if item.get('is_new_for_day'):
@@ -116,22 +128,26 @@ def _block(service,view,item,day,go_record,go_review,hero=False):
                     st.write(' › '.join(path[len(parent or []):] or path[-1:]))
         if hero and view['time_source']=='Mediana de blocos registrados':
             minutes=ceil(n*view['plan']['effective_profile']['minutes_per_question'])
-            st.caption(f'≈ {minutes} min')
+            detail_html+=f'<p class="o-path">≈ {minutes} min</p>'
         render_planner_supply(item)
         render_bank_scope(item,view['profile']['min_block'])
         notices=study_signal_labels(item,day)
         if item.get('review_kind')=='lot_only':notices.append('Retorno de respostas sem convicção · a revisão completa mantém sua própria data.')
         if item.get('preventive_priority'):notices.append('Prioridade do plano preventivo')
         if item.get('swap_return'):notices.append('Tema remanejado após troca · reserva a partir de '+ '/'.join(reversed(item['reschedule_date'].split('-'))))
-        elif (item.get('planner_supply') or {}).get('external_only'):notices.append('Complemento no banco completo')
+        elif (item.get('planner_supply') or {}).get('external_only'):st.caption('Complemento no banco completo')
         elif item.get('correction'):notices.append('Reforço dos erros do simulado · data reservada '+date_label(item['reschedule_date']))
         elif home_priority:notices.append('Reforço escolhido para as provas · dentro da meta de hoje')
         elif item.get('rescheduled'):notices.append('Recuperação agendada · atraso original desde '+item['original_due'])
-        if item['added_by_user']:notices.append(f"{item['extra_pending']} questões extras para hoje")
+        if item['added_by_user']:st.caption(f"{item['extra_pending']} questões extras para hoje")
         if item.get('manual_pending') and item['questions']>item['total']:
             notices.append(f"Acervo conhecido: {item['total']}. Complete com o banco completo ou questões repetidas.")
-        if notices:st.caption(' · '.join(notices))
-        _block_controls(service,view,item,day,go_record,go_review,hero)
+        if notices:
+            signal=' · '.join(notices)
+            if hero:detail_html+='<p class="o-path">'+escape(signal)+'</p>'
+            else:st.caption(signal)
+        if not hero:_block_controls(service,view,item,day,go_record,go_review)
+        _block_options(service,view,item,day,hero,detail_html)
 
 
 def _hero_empty(state,plan):
@@ -162,14 +178,16 @@ def _hero_empty(state,plan):
 
 def _today_progress(plan):
     target=plan['target_questions']; done=plan['done_questions']
-    with st.container(key='today-progress'):
+    with st.container(key='today-progress',border=True):
+        st.subheader('Carga de hoje')
         if not target:
             st.caption(f'{done} questões registradas · sem meta de blocos hoje')
             if plan.get('manual_extra_questions'):
                 st.caption(f"Lista extra · {plan['manual_extra_done']} de {plan['manual_extra_questions']} questões feitas")
             return
         label=f'{done} de {target} questões'
-        st.markdown(f'**{label}** · Restam {plan["questions"]} no plano')
+        planned=plan['questions']
+        st.html(f'<div class="o-ritmo-progress-label"><strong>{label}</strong><span>{planned} previstas</span></div>')
         st.html(bar(done/target,'clinica',label=label))
         dist=plan['distribution']
         text=f"{dist['planned_new']} em temas novos · {dist['planned_reviews']} em revisões e diagnósticos."
@@ -177,7 +195,7 @@ def _today_progress(plan):
         if area_pending:text+=f' {area_pending} em treino por área.'
         manual_pending=sum(t.get('manual_pending',0) for t in plan.get('items',[]))
         if manual_pending:text+=f' {manual_pending} extras livres.'
-        st.caption(text)
+        explain(text)
 
 
 def _rhythm(summary):
@@ -217,11 +235,11 @@ def _open_mock_section(section):
     go_view('Plano de questões','Simulados')
 
 
-def _full_mocks_today(service,plan,day,results=None):
+def _full_mocks_today(service,plan,day,results=None,schedule=None):
     from .mock_exams import MockExams
     results=[r for r in (MockExams(service.repository).active() if results is None else results)
              if r['exam']['day']==day and not r['exam'].get('practice_id')]
-    scheduled=[r for r in (service.mock_schedule(day) or {}).get('occurrences',[])
+    scheduled=[r for r in (schedule or {}).get('occurrences',[])
                if r.get('date')==day and r.get('status')=='reserved']
     rows=[]
     for item in scheduled:
@@ -291,25 +309,116 @@ def _render_original_feedback(service,view,results):
         if len(due)>len(chosen):st.caption('O restante da fila de conferência permanece pendente.')
 
 
+def _open_agenda_day(day):
+    st.session_state['calendar_reference']=day
+    st.session_state['calendar_selected']=day.isoformat()
+    go_view('Plano de questões','Calendário')
+
+
+def _home_agenda(view, today, schedule):
+    agenda=view['agenda']
+    dates={}
+    for row in (schedule or {}).get('occurrences',[]):
+        if row.get('date') and row.get('status')=='reserved':
+            dates.setdefault(row['date'],[]).append(row.get('name') or 'Simulado completo')
+    completed={r['exam']['practice_id'] for r in agenda.get('area_results',[])}
+    for task in agenda.get('area_practice',[]):
+        if task.get('date') and task.get('status')!='blocked' and task['id'] not in completed:
+            dates.setdefault(task['date'],[]).append(task['institution']+' · '+task['area'])
+    months=('janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro')
+    with st.container(border=True,key='ritmo_home_calendar'):
+        with st.container(horizontal=True,horizontal_alignment='distribute',vertical_alignment='center'):
+            st.subheader('Calendário')
+            st.button('Abrir agenda',key='ritmo_open_agenda',on_click=_open_agenda_day,args=(today,),type='tertiary')
+        cells=[f'<span class="o-ritmo-weekday">{label}</span>' for label in ('Seg','Ter','Qua','Qui','Sex','Sáb','Dom')]
+        for cell in Calendar().itermonthdates(today.year,today.month):
+            classes=[]
+            if cell==today:classes.append('o-ritmo-today')
+            if cell.month!=today.month:classes.append('o-ritmo-outside')
+            if cell.isoformat() in dates:classes.append('o-ritmo-booked')
+            label=date_label(cell.isoformat())+(' · com compromisso' if cell.isoformat() in dates else '')
+            cells.append(f'<span class="{" ".join(classes)}" title="{escape(label,quote=True)}">{cell.day}</span>')
+        st.html(f'<h4>{months[today.month-1]} de {today.year}</h4>'
+                +'<div class="o-ritmo-calendar">'+''.join(cells)+'</div>')
+    with st.container(border=True,key='ritmo_home_commitments'):
+        st.subheader('Compromissos')
+        upcoming=[(day,name) for day,names in sorted(dates.items()) if day>=today.isoformat() for name in names]
+        for day,name in upcoming[:3]:
+            st.markdown('**'+escape(name)+'**')
+            st.caption(date.fromisoformat(day).strftime('%d/%m'))
+        if not upcoming:
+            st.caption('Nenhuma prova ou treino reservado.')
+
+
+def _open_day_settings():
+    st.session_state['ritmo_day_panel']='settings'
+
+
+def _close_day_panel():
+    st.session_state.pop('ritmo_day_panel',None)
+    st.session_state.pop('_action_pending',None)
+    st.session_state.pop('_action_approved',None)
+    st.session_state.pop('ritmo_grouped_extra_review',None)
+    st.session_state.pop('ritmo_grouped_extra_fields',None)
+    st.session_state.pop('ritmo_extra_mode',None)
+
+
+def _render_day_dialog(service,view,day,panel):
+    from .action_feedback import embedded_confirmation,render_embedded_confirmation
+    from .study_day_ui import _extra_controls,_day_settings
+    with st.container(key='ritmo_day_dialog'), embedded_confirmation():
+        if panel=='extra':
+            if st.session_state.get('ritmo_grouped_extra_review'):
+                choice='Registrar agrupamento'
+            else:
+                choice=st.segmented_control('Lista extra',['Adicionar ao plano','Registrar agrupamento'],
+                                            default='Adicionar ao plano',required=True,key='ritmo_extra_mode',
+                                            label_visibility='collapsed')
+            if choice=='Registrar agrupamento':
+                from .grouped_extra_ui import render_grouped_extra
+                render_grouped_extra(service,view,day)
+            else:_extra_controls(service,view,day,True,standalone=True)
+        else:_day_settings(service,view,day,standalone=True)
+        if st.session_state.get('_action_pending'):
+            st.divider()
+            render_embedded_confirmation()
+
+
+@st.dialog('Adicionar lista extra',width='medium',on_dismiss=_close_day_panel)
+@cloud_boundary
+def _extra_dialog(service,view,day):
+    _render_day_dialog(service,view,day,'extra')
+
+
+@st.dialog('Ajustar dia',width='medium',on_dismiss=_close_day_panel)
+@cloud_boundary
+def _settings_dialog(service,view,day):
+    _render_day_dialog(service,view,day,'settings')
+
+
 def render_today(service,go_record,go_review,go_edit=None):
     from .error_cards_ui import render_cards_summary
     from .study_day_ui import _extra_controls
     study_today=today_local();day=study_today.isoformat()
-    with st.container(key='bento_header'):
-        heading,stamp=st.columns([2,1],gap='medium',vertical_alignment='center')
-        with heading:
-            name=st.session_state.get('interface_name','')
-            if name:
-                import re
-                name=re.sub(r'([\\`*_{}\[\]()#+\-.!|>])',r'\\\1',name)
-            st.title('Olá'+(', '+name if name else ''))
-        with stamp:st.html('<span class="o-date">'+escape(date_label(day))+'</span>')
     with st.spinner('Preparando seu plano…'):
         view=service.overview(day)
         service.remember_day(view)
         if service.agenda.token()!=view['planning_token']:
             view=service.overview(day)
     plan=view['plan'];state=hero_state(view);activity=day_activity(view)
+    external=plan.get('routine_override',{}).get('mode')=='external_day'
+    with st.container(key='bento_header'):
+        heading,actions=st.columns([2.4,1],gap='medium',vertical_alignment='center')
+        with heading:
+            st.title('Hoje')
+            name=st.session_state.get('interface_name','')
+            greeting=f' · Olá, {name}' if name else ''
+            st.html('<p class="o-date">'+escape(date_label(day).lower()+greeting)+'</p>')
+        if not external:
+            with actions, st.container(key='ritmo_day_toolbar',horizontal=True,horizontal_alignment='right'):
+                if view['states'] and (state not in {'not_started','rest'}):
+                    st.button('Lista extra',key='ritmo_list_extra',icon=':material/add:',on_click=_advance)
+                st.button('Ajustar dia',key='ritmo_adjust_day',on_click=_open_day_settings)
     exam=principal_exam(AdaptiveProfile(**view['profile']),ExamGoals(service.repository).active(),day)
     exam=exam['target'] if exam else None
     summary=week_summary(view,service.store.days(),service.guide.days(),exam,service.recorded_mock_days())
@@ -317,7 +426,8 @@ def render_today(service,go_record,go_review,go_edit=None):
     from .mock_exams import MockExams
     mock_results=MockExams(service.repository).active()
     render_home_priorities(service,view,mock_results,go_record)
-    scheduled=_full_mocks_today(service,plan,day,mock_results)
+    schedule=next((r for r in reversed(view['agenda']['active']) if r.get('scope')=='mock_schedule'),None)
+    scheduled=_full_mocks_today(service,plan,day,mock_results,schedule)
     mock_open=bool(scheduled or st.session_state.get('today_mock_flow_pending') or st.session_state.get('today_mock_flow_selected'))
     if plan.get('routine_override',{}).get('mode')=='external_day':
         from .action_feedback import confirm_button,notify_success
@@ -332,77 +442,88 @@ def render_today(service,go_record,go_review,go_edit=None):
                 record=next(r for r in view['agenda']['active'] if r.get('scope')=='external_day' and r['created_day']==day)
                 notify_success(service.cancel_replan(record['id'],view['planning_token']),'Plano de hoje retomado.')
                 st.rerun()
-        render_mentor_home(view,mock_results)
-        _render_due_corrections(service,day,mock_results)
+        with st.expander('Mais opções do dia'):
+            _render_due_corrections(service,day,mock_results)
         render_cards_summary(service.repository,view)
         render_today_replanning(service,view)
         render_approach(service)
         _render_full_mocks_today(service,expanded=mock_open)
         return
-    with st.container(key='bento_top'):
-        if state=='study':_block(service,view,plan['items'][0],day,go_record,go_review,True)
-        else:_hero_empty(state,plan)
-        _today_progress(plan)
-    render_mentor_home(view,mock_results)
-    _render_original_feedback(service,view,mock_results)
-    render_cards_summary(service.repository,view)
-    from .rplus_ui import render_rplus_today
-    render_rplus_today(service,view)
-    if scheduled:
-        _render_full_mocks_today(service,expanded=mock_open)
-    from .new_floor_ui import render_new_floor_notice
-    render_new_floor_notice(service,view)
-    for task in plan.get('area_tasks',[]):
-        with st.container(border=True,key='bento-area-today-'+task['id']):
-            st.subheader(task['institution']+' · '+task['area'])
-            if task.get('recovery'):st.warning('Treino atrasado desde '+date_label(task['missed_date'])+' · recuperado no plano de hoje.')
-            st.write(f"Treino por área · {task['done']} questões registradas" if task['completed'] else f"Treino por área · {task['questions']} questões dentro da meta de hoje")
-            explain('Misture os temas dessa área no banco da instituição. O resultado da área fica separado dos percentuais por tema.')
-            st.button('Ver resultado e corrigir' if task['completed'] else 'Registrar treino por área',key='area_today_'+task['id'],on_click=_open_area,args=(task,))
-            if not task['completed']:
-                st.button('Reagendar treino',key='move_area_today_'+task['id'],on_click=_reschedule_area)
-    _render_due_corrections(service,day,mock_results)
-    with st.container(key='bento_body'):
-        with st.container(key='bento_work'):
-            st.subheader('Blocos de questões')
-            done_label=f"Feito hoje ({activity['questions']})"
-            if st.session_state.pop('show_pending_today_blocks',False):
-                st.session_state['today_blocks_tab']='Para fazer'
-            elif st.session_state.get('today_blocks_tab','').startswith('Feito hoje'):
-                st.session_state['today_blocks_tab']=done_label
-            remaining,completed=st.tabs(['Para fazer',done_label],key='today_blocks_tab',on_change='rerun')
-            if completed.open:
-                with completed:render_day_activity(view,go_edit)
-            if remaining.open:
-              with remaining:
-                if plan.get('excess_done_questions'):st.write(f"{plan['excess_done_questions']} questões além dos blocos previstos. Elas contam na meta e no desempenho.")
-                items=plan['items'][1:] if state=='study' else plan['items']
-                for item in items:_block(service,view,item,day,go_record,go_review)
-                if not items:st.caption('O próximo bloco está destacado acima.' if state=='study' else
-                    'Nenhum bloco obrigatório restante.' if plan.get('optional_items') else 'Nenhum outro bloco para hoje.')
-                from .daily_optional_ui import render_optional_blocks
-                render_optional_blocks(view,go_record,go_review)
-                freed=sum(r['skipped_questions'] for r in plan.get('planner_completions',[]))
-                if plan['kind']!='descanso' and view['states'] and plan['questions']<max(0,plan['target_questions']-plan['done_questions']-freed):
-                    if plan.get('daily_anchor_id'):
-                        st.caption('O plano do dia não recebe novos blocos automaticamente. Se quiser usar a carga livre, adicione um tema.')
-                    else:
-                        st.info('Parte da meta não pôde ser distribuída com os temas e limites atuais. Adicione outro tema ao dia ou ajuste o número de temas em Ajustes.')
-            from .planner_completion_ui import render_completions
-            render_completions(service,view)
-        with st.container(key='bento-tools'):
-            st.subheader('Ajustes rápidos')
-            advance=st.session_state.pop('bento_advance_open',False)
-            _extra_controls(service,view,day,advance)
-            render_today_replanning(service,view)
-            if not scheduled:
+    panel=st.session_state.get('ritmo_day_panel')
+    with st.container(key='ritmo_today_grid'):
+        work,rail=st.columns([2.38,1],gap='large')
+        with work:
+            with st.container(key='bento_top'):
+                if state=='study':_block(service,view,plan['items'][0],day,go_record,go_review,True)
+                else:_hero_empty(state,plan)
+            from .rplus_ui import render_rplus_today
+            render_rplus_today(service,view)
+            if scheduled:
                 _render_full_mocks_today(service,expanded=mock_open)
-            render_approach(service)
-            if st.session_state.get('bento_pause_day')!=day:
-                st.session_state['bento_pause_day']=day
-                st.session_state.pop('bento_pause_dismissed',None)
-                st.session_state.pop('bento_pause_until',None)
-            if activity['blocks'] and not st.session_state.get('bento_pause_dismissed'):_pause()
+            from .new_floor_ui import render_new_floor_notice
+            render_new_floor_notice(service,view)
+            for task in plan.get('area_tasks',[]):
+                with st.container(border=True,key='bento-area-today-'+task['id']):
+                    st.subheader(task['institution']+' · '+task['area'])
+                    if task.get('recovery'):st.warning('Treino atrasado desde '+date_label(task['missed_date'])+' · recuperado no plano de hoje.')
+                    st.write(f"Treino por área · {task['done']} questões registradas" if task['completed'] else f"Treino por área · {task['questions']} questões dentro da meta de hoje")
+                    explain('Misture os temas dessa área no banco da instituição. O resultado da área fica separado dos percentuais por tema.')
+                    st.button('Ver resultado e corrigir' if task['completed'] else 'Registrar treino por área',key='area_today_'+task['id'],on_click=_open_area,args=(task,))
+                    if not task['completed']:
+                        st.button('Reagendar treino',key='move_area_today_'+task['id'],on_click=_reschedule_area)
+            with st.container(key='bento_body'):
+                with st.container(key='bento_work'):
+                    st.subheader('Plano do dia')
+                    done_label=f"Feitas ({activity['blocks']})"
+                    if st.session_state.pop('show_pending_today_blocks',False):
+                        st.session_state['today_blocks_tab']='Para fazer'
+                    elif st.session_state.pop('ritmo_show_done',False):
+                        st.session_state['today_blocks_tab']=done_label
+                    elif st.session_state.get('today_blocks_tab','').startswith(('Feito hoje','Feitas')):
+                        st.session_state['today_blocks_tab']=done_label
+                    remaining,completed,optional=st.tabs(['Para fazer',done_label,'Opcionais'],key='today_blocks_tab',on_change='rerun')
+                    if optional.open:
+                        with optional:
+                            from .daily_optional_ui import render_optional_blocks
+                            render_optional_blocks(view,go_record,go_review)
+                            if not plan.get('optional_items'):st.caption('Nenhum bloco opcional pendente.')
+                    if completed.open:
+                        with completed:render_day_activity(view,go_edit)
+                    if remaining.open:
+                      with remaining:
+                        if plan.get('excess_done_questions'):st.write(f"{plan['excess_done_questions']} questões além dos blocos previstos. Elas contam na meta e no desempenho.")
+                        items=plan['items'][1:] if state=='study' else plan['items']
+                        for item in items:_block(service,view,item,day,go_record,go_review)
+                        if not items:st.caption('O próximo bloco está destacado acima.' if state=='study' else
+                            'Nenhum bloco obrigatório restante.' if plan.get('optional_items') else 'Nenhum outro bloco para hoje.')
+                        freed=sum(r['skipped_questions'] for r in plan.get('planner_completions',[]))
+                        if plan['kind']!='descanso' and view['states'] and plan['questions']<max(0,plan['target_questions']-plan['done_questions']-freed):
+                            if plan.get('daily_anchor_id'):
+                                st.caption('O plano do dia não recebe novos blocos automaticamente. Se quiser usar a carga livre, adicione um tema.')
+                            else:
+                                st.info('Parte da meta não pôde ser distribuída com os temas e limites atuais. Adicione outro tema ao dia ou ajuste o número de temas em Ajustes.')
+                    from .planner_completion_ui import render_completions
+                    render_completions(service,view)
+                render_cards_summary(service.repository,view)
+                with st.container(key='bento-tools'):
+                    with st.expander('Mais opções do dia'):
+                        from .study_navigation_ui import register_view
+                        st.button('Registrar outro estudo',key='nav_register',on_click=register_view)
+                        if not panel:_extra_controls(service,view,day)
+                        _render_due_corrections(service,day,mock_results)
+                        _render_original_feedback(service,view,mock_results)
+                        render_today_replanning(service,view)
+                        if not scheduled:
+                            _render_full_mocks_today(service,expanded=mock_open)
+                        render_approach(service)
+                        if st.session_state.get('bento_pause_day')!=day:
+                            st.session_state['bento_pause_day']=day
+                            st.session_state.pop('bento_pause_dismissed',None)
+                            st.session_state.pop('bento_pause_until',None)
+                        if activity['blocks'] and not st.session_state.get('bento_pause_dismissed'):_pause()
+        with rail:
+            _today_progress(plan)
+            _home_agenda(view,study_today,schedule)
     with st.expander('Resumo da semana'):
         _metrics(summary,exam)
         _rhythm(summary)
@@ -442,7 +563,10 @@ def render_today(service,go_record,go_review,go_edit=None):
         render_weekly_review(service,day)
         _plan_download(service,view)
     from .recovery_ui import render_recovery
-    render_recovery(service,view)
+    with st.expander('Retomada e retornos externos'):
+        render_recovery(service,view)
+    if panel=='extra':_extra_dialog(service,view,day)
+    elif panel=='settings':_settings_dialog(service,view,day)
 
 
 def _plan_download(service,view):

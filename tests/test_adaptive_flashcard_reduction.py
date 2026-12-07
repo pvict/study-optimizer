@@ -91,6 +91,7 @@ def test_mentor_opens_adaptive_manager_and_saves_load_only(tmp_path,monkeypatch,
     repo,adaptive,service,*_=ready_service(tmp_path,sample_pdf)
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
+    app.button(key='nav_evolution').click().run()
     app.button(key='nav_mentor').click().run()
     assert not app.exception
     app.button(key='mentor_flashcard_manager').click().run()

@@ -11,18 +11,42 @@ enableXsrfProtection = true
 gatherUsageStats = false
 
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"
 
 [theme]
-base = "light"
-primaryColor = "#0066CC"
-backgroundColor = "#F5F5F7"
-secondaryBackgroundColor = "#EEEEF0"
-textColor = "#1D1D1F"
-font = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Inter, sans-serif'
+font = "Manrope, sans-serif"
+headingFont = "Manrope, sans-serif"
+baseFontSize = 15
+buttonRadius = "8px"
+baseRadius = "8px"
+showSidebarBorder = true
 
 [[theme.fontFaces]]
-family = "Inter"
-url = "app/static/fonts/InterVariable.woff2"
-weight = "100 900"
+family = "Manrope"
+url = "app/static/fonts/ManropeVariable.woff2"
+weight = "400 800"
 style = "normal"
+
+[theme.light]
+primaryColor = "#503BB9"
+backgroundColor = "#F5F6FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#19192E"
+borderColor = "#E1E2ED"
+dataframeHeaderBackgroundColor = "#F5F6FB"
+
+[theme.light.sidebar]
+backgroundColor = "#FAFAFE"
+secondaryBackgroundColor = "#EEEBFF"
+
+[theme.dark]
+primaryColor = "#C4B5FF"
+backgroundColor = "#141416"
+secondaryBackgroundColor = "#202023"
+textColor = "#F1EFF5"
+borderColor = "#3A383E"
+dataframeHeaderBackgroundColor = "#29282D"
+
+[theme.dark.sidebar]
+backgroundColor = "#19191C"
+secondaryBackgroundColor = "#312847"

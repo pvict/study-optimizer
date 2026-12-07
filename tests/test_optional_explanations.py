@@ -4,9 +4,10 @@ from streamlit.testing.v1 import AppTest
 def test_explanations_are_optional_and_survive_navigation_without_changing_plan():
     app=AppTest.from_string('''
 import streamlit as st
-from osler.study_navigation_ui import render_navigation
+from osler.study_navigation_ui import render_navigation,render_app_preferences
 from osler.ui_help import explain
 render_navigation()
+render_app_preferences()
 st.metric('Questões',120)
 st.warning('Confirme a data antes de salvar.')
 explain('Explicação técnica opcional.')
@@ -16,7 +17,7 @@ explain('Explicação técnica opcional.')
     assert app.metric[0].value=='120' and app.warning[0].value=='Confirme a data antes de salvar.'
     app.toggle(key='show_explanations').set_value(True).run()
     assert any(c.value=='Explicação técnica opcional.' for c in app.caption)
-    app.button(key='nav_topics').click().run()
+    app.button(key='nav_evolution').click().run()
     assert app.toggle(key='show_explanations').value
     assert app.metric[0].value=='120'
     app.toggle(key='show_explanations').set_value(False).run()

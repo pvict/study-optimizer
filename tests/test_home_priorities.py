@@ -144,7 +144,7 @@ def test_home_shows_recurring_evidence_and_confirms_a_block_within_the_same_goal
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
     assert not app.exception
-    assert app.subheader[0].value=='Prioridades para melhorar nas provas'
+    assert app.subheader[0].value=='Prioridades para as provas'
     assert app.button(key='home_priority_toggle').label=='Mostrar mais'
     assert not any('2 simulados completos' in c.value for c in app.caption)
     assert not any(b.key and b.key.startswith('home_priority_add_') for b in app.button)

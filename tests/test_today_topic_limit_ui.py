@@ -13,11 +13,14 @@ def test_today_topic_limit_requires_confirmation_and_persists(tmp_path,sample_pd
     before=service.store.profile()['configured_profile'];events=service.store.events()
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
+    app.button(key='ritmo_adjust_day').click().run()
+    assert app.session_state['ritmo_day_panel']=='settings'
     field=app.number_input(key='today_max_topics')
     assert field.value==4
     field.set_value(7)
     app.slider(key='today_minimum_new_share').set_value(25)
     app.button(key='save_today_distribution').click().run()
+    assert app.session_state['ritmo_day_panel']=='settings'
     assert service.store.profile()['configured_profile']==before
     confirm_action(app)
     assert not app.exception

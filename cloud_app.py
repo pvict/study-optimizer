@@ -6,7 +6,7 @@ os.environ['OSLER_CLOUD'] = '1'
 import streamlit as st
 from osler.cloud_ui import protected_run
 
-st.set_page_config(page_title='Osler · Meu estudo',layout='wide')
+st.set_page_config(page_title='Ritmo R1',layout='wide')
 
 
 def open_app():

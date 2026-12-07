@@ -1,5 +1,5 @@
 from streamlit.testing.v1 import AppTest
-from ui_actions import confirm_action
+from ui_actions import confirm_action,review_study
 from test_assessments import setup_assessment
 from osler.adaptive_service import AdaptiveService
 from osler.study_models import StudyEntry
@@ -30,7 +30,7 @@ flush_toast()
  app.number_input(key='study_n').set_value(27)
  app.number_input(key='study_correct').set_value(19)
  app.number_input(key='study_confident').set_value(11)
- next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run()
+ review_study(app)
  assert not app.exception and any('27 questões' in e.value and '20 disponíveis' in e.value for e in app.error)
  assert len(s.store.events())==1
  app.button(key='study_detach_review').click().run()
@@ -39,7 +39,7 @@ flush_toast()
  assert app.number_input(key='study_correct').value==19
  assert app.number_input(key='study_confident').value==11
  assert app.selectbox(key='study_mode').value=='mistas'
- confirm_action(next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run())
+ confirm_action(review_study(app))
  assert not app.exception
  saved=[r['entry'] for r in s.store.active('2026-10-15') if r['session_id']!='origin']
  assert len(saved)==1 and saved[0]['questions']==27 and saved[0]['review_of'] is None

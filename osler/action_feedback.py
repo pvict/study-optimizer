@@ -1,6 +1,7 @@
 """Confirmação explícita na UI; serviços mantêm validação e concorrência."""
 from datetime import date,datetime
-from contextlib import closing
+from contextlib import closing,contextmanager
+from contextvars import ContextVar
 import hashlib
 import io
 import json
@@ -13,6 +14,17 @@ import os
 from .cloud_boundary import cloud_boundary
 
 PREFIX='_action_'
+_EMBEDDED=ContextVar('embedded_confirmation',default=False)
+
+
+@contextmanager
+def embedded_confirmation():
+    token=_EMBEDDED.set(True)
+    try:
+        yield
+    finally:
+        _EMBEDDED.reset(token)
+
 
 
 def preserve_drafts(*keys, prefixes=()):
@@ -150,6 +162,10 @@ def _request(key,label,details,callback,args,kwargs):
 @st.dialog('Confirmar ação',width='small',on_dismiss=_cancel)
 @cloud_boundary
 def _dialog():
+    render_embedded_confirmation()
+
+
+def render_embedded_confirmation():
     pending=st.session_state.get(PREFIX+'pending')
     if not pending:return
     st.subheader(pending['label'])
@@ -196,7 +212,8 @@ def _button(widget,label,*,action_key,details=None,**options):
         except ValueError as exc:
             st.error(str(exc));return False
         _request(action_key,label,details,None,args,kwargs)
-    if st.session_state.get(PREFIX+'pending',{}).get('key')==action_key:_dialog()
+    if st.session_state.get(PREFIX+'pending',{}).get('key')==action_key:
+        if not _EMBEDDED.get():_dialog()
     return False
 
 

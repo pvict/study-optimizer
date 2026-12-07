@@ -201,7 +201,7 @@ def render_calendar(service,go_record,go_review=None):
                         _date_button(day,plan,selected)
                         _day_summary(day,plan,context,today)
     with st.container(key='calendar_selected_detail'):
-        if selected in by_date:_render_selected_day(service,go_record,go_review,today,start_date,selected,by_date[selected],context['view'])
+        if selected in by_date:_render_selected_day(service,go_record,go_review,today,start_date,selected,by_date[selected],context)
         else:st.info('Fora do período disponível. Escolha outra data no calendário.')
         from .error_cards_ui import render_cards_summary
         render_cards_summary(service.repository,context['view'],selected)
@@ -221,12 +221,13 @@ def render_calendar(service,go_record,go_review=None):
         render_mock_days(service)
 
 
-def _render_selected_day(service,go_record,go_review,today,start_date,selected,plan,current_view):
-    strategy=service.store.profile()['profile'].get('review_strategy')
+def _render_selected_day(service,go_record,go_review,today,start_date,selected,plan,context):
+    current_view=context['view']
+    strategy=current_view['profile'].get('review_strategy')
     st.subheader('Blocos de '+ '/'.join(reversed(selected.split('-'))))
     from .rplus_ui import render_rplus_calendar
     render_rplus_calendar(service,current_view,selected)
-    for correction in service.exam_learning_agenda():
+    for correction in context['correction_days']:
         if correction['date']==selected:
             st.info('Correção de '+correction['name']+'. '+('Informe os temas errados na aba Simulados → Correção para distribuir a prática.' if correction['needs_details'] else 'Os temas de reforço usam parte da meta normal deste dia.'))
     for task in plan.get('area_tasks',[]):
@@ -237,9 +238,9 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
         st.info(f"{override['recovery_reserved']} revisões de questões na Osler · apenas quantidade · já reservadas dentro do total de {override['recovery_limit']} questões.")
     if override.get('mode')=='mock_day': st.success(f"Dia feito por simulado · {override['mock_questions']} questões, separadas dos blocos.")
     elif override.get('mode')=='mock_reserved':
-        recorded=selected in service.recorded_mock_days()
+        recorded=selected in context['mock_result_days']
         st.info('Resultado do simulado registrado. Consulte os detalhes em Simulados → Resultados.' if recorded else 'Simulado programado. Os blocos normais foram dispensados; veja ou altere a data em Programar ou mudar datas dos simulados.')
-        series=service.mock_schedule()
+        series=next((r for r in reversed(current_view['agenda']['active']) if r.get('scope')=='mock_schedule'),None)
         moved=[r for r in (series or {}).get('topic_changes',[]) if r['before_date']==selected]
         if moved:
             import pandas as pd

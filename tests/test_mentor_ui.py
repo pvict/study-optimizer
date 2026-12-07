@@ -3,13 +3,15 @@ from test_assessments import setup_assessment
 from osler.adaptive_service import AdaptiveService
 from ui_actions import confirm_action
 
-def test_mentor_page_and_home_link_without_mutating_schedule(tmp_path,monkeypatch,project_root,sample_pdf):
+def test_mentor_page_under_progress_without_mutating_schedule(tmp_path,monkeypatch,project_root,sample_pdf):
     repo,*_=setup_assessment(tmp_path,sample_pdf)
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
     assert not app.exception
     before=AdaptiveService(repo).agenda.records()
-    app.button(key='home_mentor').click().run()
+    assert not any(button.key=='home_mentor' for button in app.button)
+    app.button(key='nav_evolution').click().run()
+    app.button(key='nav_mentor').click().run()
     assert not app.exception and app.title[0].value=='Mentor'
     assert AdaptiveService(repo).agenda.records()==before
     assert any('probabilidade' in c.value.lower() for c in app.caption)
@@ -28,6 +30,7 @@ def test_mentor_page_and_home_link_without_mutating_schedule(tmp_path,monkeypatc
 def test_mentor_empty_history_is_honest(tmp_path,monkeypatch,project_root):
     monkeypatch.setenv('OSLER_DATA_DIR',str(tmp_path))
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
+    app.button(key='nav_evolution').click().run()
     app.button(key='nav_mentor').click().run()
     assert not app.exception and not app.error
     assert any('Sem provas completas' in c.value for c in app.caption)

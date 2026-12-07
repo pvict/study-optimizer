@@ -1,4 +1,4 @@
-from ui_actions import confirm_action
+from ui_actions import confirm_action,review_study
 from conftest import open_view
 from streamlit.testing.v1 import AppTest
 
@@ -13,13 +13,13 @@ def test_daily_plan_has_integer_questions_and_result_shortcut(tmp_path,monkeypat
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=30).run()
     assert not app.exception
     assert app.session_state['main_view']=='Plano de questões'
-    assert any('questões' in x.value.lower() for x in app.subheader)
+    assert any(x.value=='Plano do dia' for x in app.subheader)
     next(b for b in app.button if b.label=='Registrar este bloco').click().run()
     assert not app.exception
     assert app.session_state['adaptive_view']=='Registrar resultados'
     app.number_input(key='study_n').set_value(10)
     app.number_input(key='study_correct').set_value(7)
-    confirm_action(next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run())
+    confirm_action(review_study(app))
     assert not app.exception
     assert len(AdaptiveService(repo).store.active('2026-10-15'))==1
 

@@ -17,8 +17,8 @@ def start(tmp_path,monkeypatch,project_root,sample_pdf):
 def test_today_uses_question_goal_without_time_widget_and_persists_extra(tmp_path,monkeypatch,project_root,sample_pdf):
     repo,app=start(tmp_path,monkeypatch,project_root,sample_pdf)
     assert not app.exception
-    assert {'nav_today','nav_flashcards','nav_files'} <= {b.key for b in app.button}
-    assert {'nav_today','nav_calendar','nav_evolution','nav_topics','nav_register','nav_settings'} <= {b.key for b in app.button}
+    assert {b.key for b in app.sidebar.button}=={'nav_today','nav_calendar','nav_mocks','nav_evolution','nav_flashcards','nav_settings'}
+    assert app.button(key='nav_register')
     assert not any('tempo total' in s.label.lower() for s in app.select_slider)
     assert any('0 de 60 questões' in m.value for m in app.markdown)
     app.number_input(key='day_questions').set_value(40)
@@ -102,7 +102,7 @@ def test_full_mock_today_offers_manual_extra_from_hero(tmp_path,monkeypatch,proj
     service.apply_mock_schedule(service.preview_mock_schedule(day,7))
     app.run()
     app.button(key='bento_advance').click().run()
-    assert next(e for e in app.expander if e.label=='Adicionar tema ao dia').proto.expanded
+    assert app.session_state['ritmo_day_panel']=='extra'
     topic=service.catalog(day)[0][0]
     app.text_input(key='extra_search').set_value(topic['path'][-1]).run()
     field=next(n for n in app.number_input if n.key.startswith('extra_count_'))

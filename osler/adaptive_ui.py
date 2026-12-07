@@ -14,6 +14,8 @@ from .planner_service import today_local
 from .study_models import AdaptiveProfile
 from .topic_picker_ui import reset_picker
 from .exam_goals import ExamGoals
+from .cloud_boundary import cloud_boundary
+from .study_navigation_ui import CONFIG,PROGRESS,render_config_nav,render_progress_nav,render_app_preferences
 
 VIEWS=['Meu dia','Mentor','Temas em atenção','Calendário','Evolução','Temas e estatísticas','Registrar resultados','Simulados','Ajustes','Agrupamentos']
 
@@ -21,6 +23,12 @@ VIEWS=['Meu dia','Mentor','Temas em atenção','Calendário','Evolução','Temas
 def _go_record(topic_id,questions,mode=None):
     reset_picker('record')
     st.session_state.pop('study_saved',None)
+    origin=st.session_state.get('adaptive_view')
+    if origin!='Registrar resultados':st.session_state['study_origin']=origin or 'Meu dia'
+    st.session_state['study_quick']=True
+    st.session_state.pop('ritmo_day_panel',None)
+    st.session_state.pop('study_quick_fields',None)
+    st.session_state.pop('study_confirm_entry',None)
     st.session_state['adaptive_view']='Registrar resultados'
     st.session_state['adaptive_topic']=topic_id
     st.session_state['study_n']=questions
@@ -56,8 +64,10 @@ def render_adaptive(repo):
         previous=[r for r in service.store.active(today_local().isoformat()) if r['entry']['kind']=='bloco']
         st.session_state['last_study_mode']=max(previous,key=lambda r:r['id'])['entry']['mode'] if previous else 'novas'
     if st.session_state.get('adaptive_view') not in VIEWS: st.session_state['adaptive_view']='Meu dia'
-    view=st.session_state['adaptive_view']
-    current=st.session_state['adaptive_view']
+    route=st.session_state['adaptive_view']
+    quick=route=='Registrar resultados' and st.session_state.get('study_quick')
+    view=st.session_state.get('study_origin','Meu dia') if quick else route
+    current=view
     if current not in {'Meu dia','Registrar resultados'}: st.title({'Meu dia':'Seu plano de hoje','Calendário':'Calendário de estudos','Temas e estatísticas':'Temas e desempenho',
               'Mentor':'Mentor','Temas em atenção':'Temas em atenção','Registrar resultados':'Registrar resultado','Ajustes':'Ajustes do plano','Evolução':'Sua evolução','Simulados':'Seus simulados','Agrupamentos':'Divisão das revisões'}[current])
     if current not in {'Meu dia','Registrar resultados'}: explain({'Meu dia':'Faça os blocos abaixo e registre o resultado para atualizar o plano.',
@@ -68,6 +78,8 @@ def render_adaptive(repo):
                 'Registrar resultados':'Registre o que fez. O próximo plano acompanha seus resultados.',
                 'Ajustes':'Defina sua rotina uma vez. Ajuste quando precisar.','Evolução':'Enxergue o que já construiu e explore os próximos capítulos da preparação.',
                 'Simulados':'Acompanhe simulados, treinos por área e a correção dos erros.','Agrupamentos':'Compare os temas separados com uma divisão por categorias específicas.'}[current])
+    if current in PROGRESS:render_progress_nav(current)
+    if current in CONFIG:render_config_nav('Plano de questões',current)
     if 'adaptive_notice' in st.session_state: st.success(st.session_state.pop('adaptive_notice'))
     if 'adaptive_error' in st.session_state: st.error(st.session_state.pop('adaptive_error'))
     if view!='Ajustes': st.session_state.pop('adaptive_profile_snapshot',None)
@@ -94,6 +106,8 @@ def render_adaptive(repo):
             from .study_calendar_ui import render_calendar
             render_calendar(service,_go_record,_go_review)
         elif view=='Registrar resultados':
+            from .study_navigation_ui import register_view
+            st.button('Registrar bloco',key='nav_register',on_click=register_view)
             with st.container(key='study_registration'):
                 with st.container(key='registration_header'):
                     st.title('Registrar resultado')
@@ -144,6 +158,7 @@ def render_adaptive(repo):
                         render_review_strategy(service)
                         render_mock_settings(service)
                         render_parameter_settings(service)
+                render_app_preferences()
             elif settings=='Minhas provas':
                 from .exam_goals_ui import render_exam_goals
                 from .final_review_ui import render_exam_weights
@@ -154,8 +169,25 @@ def render_adaptive(repo):
                 from .guide_settings_ui import render_guide_settings
                 with st.container(key='bento-settings-incidence'):
                     render_guide_settings(repo,incidence_only=True)
+        if quick and not st.session_state.get('_action_pending'):
+            _register_dialog(service)
     except (ValueError,sqlite3.Error,OSError) as exc:
         st.error(str(exc))
+
+
+def _dismiss_registration():
+    from .study_registration_ui import _discard_quick
+    _discard_quick()
+
+
+@st.dialog('Registrar resultado',width='medium',on_dismiss=_dismiss_registration)
+@cloud_boundary
+def _register_dialog(service):
+    from .study_registration_ui import render_registration
+    with st.container(key='ritmo_quick_record'):
+        render_registration(service,_go_record,_go_review,_back_to_plan,_edit,compact=True)
+    from .action_feedback import flush_toast
+    flush_toast()
 
 
 def _register(service):
@@ -166,10 +198,15 @@ def _register(service):
 
 def _edit(event):
     from .models import stable_topic_id
+    e=event['entry']
+    origin=st.session_state.get('adaptive_view')
+    if origin!='Registrar resultados':st.session_state['study_origin']=origin or 'Meu dia'
+    st.session_state['study_quick']=e['kind']=='bloco' and e['percent'] is None
+    st.session_state.pop('study_quick_fields',None)
+    st.session_state.pop('study_confirm_entry',None)
     reset_picker('record')
     st.session_state['adaptive_view']='Registrar resultados'
     st.session_state.pop('study_saved',None)
-    e=event['entry']
     st.session_state['study_edit']=event
     st.session_state.pop('record_search',None)
     st.session_state['study_review_of']=e.get('review_of')

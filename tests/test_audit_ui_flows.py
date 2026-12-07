@@ -1,3 +1,4 @@
+from ui_actions import review_study
 from streamlit.testing.v1 import AppTest
 
 from test_assessments import setup_assessment
@@ -32,7 +33,7 @@ def test_invalid_study_result_is_rejected_before_confirmation(tmp_path, monkeypa
     next(b for b in app.button if b.label == 'Registrar este bloco').click().run()
     app.number_input(key='study_n').set_value(10)
     app.number_input(key='study_correct').set_value(11)
-    next(b for b in app.button if b.label == 'Salvar resultado e atualizar meu plano').click().run()
+    review_study(app)
     assert not app.exception
     assert any('Acertos não podem passar de 10' in e.value for e in app.error)
     assert not any(b.key == 'action_confirm' for b in app.button)

@@ -5,7 +5,7 @@ from .action_feedback import confirm_button,notify_success
 from .day_goal_service import goal_summary
 
 
-def render_day_goal(service,view,day,prefix='today'):
+def render_day_goal(service,view,day,prefix='today',*,compact=False):
     record=service.store.day(day,view['profile']['max_questions'])
     current=goal_summary(view)
     qkey='day_questions' if prefix=='today' else 'calendar_goal_'+day
@@ -16,12 +16,12 @@ def render_day_goal(service,view,day,prefix='today'):
         st.session_state[qkey]=current['total'] or record['settings']['questions']
         st.session_state[rkey]=record['settings']['kind']=='descanso'
         st.session_state[init]=tag
-    with st.form('day_goal' if prefix=='today' else 'calendar_day_'+day):
+    with st.form('day_goal' if prefix=='today' else 'calendar_day_'+day,border=not compact):
         manual=view['plan'].get('manual_extra_questions',0)
-        q=st.number_input('Meta total de questões',min_value=1,max_value=1000+manual,key=qkey,
-                          help='Inclui questões dos temas, treino por área e revisões externas reservadas.')
+        q=st.number_input('Questões por dia' if compact else 'Meta total de questões',min_value=1,max_value=1000+manual,key=qkey,
+                          help=None if compact else 'Inclui questões dos temas, treino por área e revisões externas reservadas.')
         rest=st.checkbox('Hoje é dia de descanso' if prefix=='today' else 'Descanso',key=rkey)
-        submit=st.form_submit_button('Ver prévia da meta',key=prefix+'_goal_preview')
+        submit=st.form_submit_button('Ver prévia' if compact else 'Ver prévia da meta',key=prefix+'_goal_preview',type='primary' if compact else 'secondary')
     preview_key=prefix+'_goal_preview_data_'+day
     if submit:
         try:st.session_state[preview_key]=service.preview_day_goal(day,int(q),'descanso' if rest else 'normal')

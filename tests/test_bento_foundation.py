@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 import re
 import tomllib
@@ -18,11 +19,15 @@ def test_both_stylesheets_are_loaded_in_order_without_remote_resources(monkeypat
 def test_local_font_and_static_config_have_a_license():
     config=tomllib.loads((ROOT/'.streamlit/config.toml').read_text(encoding='utf-8'))
     assert config['server']['enableStaticServing'] is True
-    font=ROOT/'static/fonts/InterVariable.woff2'
+    font=ROOT/'static/fonts/ManropeVariable.woff2'
     assert font.read_bytes().startswith(b'wOF2')
-    assert 'SIL OPEN FONT LICENSE' in (ROOT/'docs/third-party/Inter-OFL.txt').read_text(encoding='utf-8')
-    css=(ROOT/'osler/bento.css').read_text(encoding='utf-8')
-    assert '/app/static/fonts/InterVariable.woff2' in css and 'font-display:swap' in css.replace(' ','')
+    assert sha256(font.read_bytes()).hexdigest()=='8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e'
+    assert 'SIL OPEN FONT LICENSE' in (ROOT/'static/fonts/Manrope-OFL.txt').read_text(encoding='utf-8')
+    assert config['theme']['fontFaces']==[{
+        'family':'Manrope','url':'app/static/fonts/ManropeVariable.woff2','weight':'400 800','style':'normal'
+    }]
+    assert config['theme']['light']['backgroundColor']!=config['theme']['dark']['backgroundColor']
+    css=(ROOT/'osler/ritmo.css').read_text(encoding='utf-8')
     assert '.emotion-' not in css and '.css-' not in css and 'http' not in css
 
 

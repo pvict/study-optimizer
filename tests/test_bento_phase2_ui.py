@@ -1,4 +1,4 @@
-from ui_actions import confirm_action
+from ui_actions import confirm_action,review_study
 from streamlit.testing.v1 import AppTest
 from dataclasses import replace
 import pytest
@@ -12,12 +12,13 @@ def test_single_navigation_and_empty_import_action(tmp_path,monkeypatch,project_
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
     assert not app.exception
     assert not any(r.key in {'main_view','adaptive_view'} for r in app.radio)
-    assert app.title[0].value=='Olá'
+    assert app.title[0].value=='Hoje'
     app.button(key='nav_calendar').click().run()
     assert not app.exception and app.session_state['adaptive_view']=='Calendário'
     app.button(key='nav_today').click().run()
     app.button(key='bento_import').click().run()
     assert not app.exception and app.session_state['main_view']=='Ferramentas'
+    app.button(key='nav_today').click().run()
     app.button(key='nav_register').click().run()
     assert app.session_state['adaptive_view']=='Registrar resultados'
 
@@ -29,7 +30,7 @@ def test_hero_registration_and_optional_pause_keep_real_records(tmp_path,monkeyp
     assert not app.exception and not any(b.key=='bento_pause_start' for b in app.button)
     next(b for b in app.button if b.label=='Registrar este bloco').click().run()
     app.number_input(key='study_n').set_value(20);app.number_input(key='study_correct').set_value(17)
-    confirm_action(next(b for b in app.button if b.label=='Salvar resultado e atualizar meu plano').click().run())
+    confirm_action(review_study(app))
     app.button(key='study_back_to_plan').click().run()
     assert not app.exception
     app.button(key='bento_pause_start').click().run()
@@ -63,7 +64,7 @@ def test_today_states_do_not_change_study_records(tmp_path,monkeypatch,project_r
         assert any('questões registradas' in c.value for c in app.caption)
     if state=='complete':
         app.button(key='bento_advance').click().run()
-        assert next(e for e in app.expander if e.label=='Adicionar tema ao dia').proto.expanded
+        assert app.session_state['ritmo_day_panel']=='extra'
     if state=='rest':assert not any(b.key and b.key.startswith('study_') for b in app.button)
 
 
@@ -74,7 +75,7 @@ def test_today_overview_failure_keeps_navigation_and_recovery_message(tmp_path,m
     app=AppTest.from_file(str(project_root/'app.py'),default_timeout=60).run()
     assert not app.exception
     assert any('Não foi possível carregar' in e.value for e in app.error)
-    assert app.button(key='nav_files')
+    assert app.button(key='nav_settings')
 
 
 def test_hero_linked_review_highlights_only_first_action_and_preserves_link():
