@@ -110,14 +110,12 @@ def render_home_priorities(service,view,results,go_record):
     if not rows and not analysis['areas'] and not analysis['errors']:return
     with st.container(border=True,key='bento_home_priorities'):
         expanded=st.session_state.get('home_priority_expanded',False)
-        with st.container(key='bento_home_priorities_summary'):
-            summary,control=st.columns([5,2],gap='small',vertical_alignment='center')
-            with summary:
-                st.subheader('Prioridades para as provas')
-            with control:
-                st.button('Mostrar menos' if expanded else 'Mostrar mais',key='home_priority_toggle',
-                          icon=':material/expand_less:' if expanded else ':material/expand_more:',width='content',
-                          on_click=_set_details,args=(not expanded,))
+        with st.container(key='bento_home_priorities_summary',horizontal=True,gap='small',
+                          horizontal_alignment='distribute',vertical_alignment='center'):
+            st.subheader('Prioridades para as provas',width='content',anchor=False)
+            st.button('Mostrar menos' if expanded else 'Mostrar mais',key='home_priority_toggle',
+                      icon=':material/expand_less:' if expanded else ':material/expand_more:',width='content',
+                      on_click=_set_details,args=(not expanded,))
         if not expanded:return
         with st.container(key='home_priority_body'):
             for row in rows:_priority_row(service,view,row,go_record)

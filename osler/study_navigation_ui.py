@@ -52,6 +52,8 @@ def _destination(label, key, icon, main, view=None, *, active=None):
 
 
 def render_navigation():
+    from .study_style import render_theme_toggle
+
     if st.session_state.get('main_view') not in MAIN:
         st.session_state['main_view'] = 'Plano de questões'
     st.session_state.setdefault('adaptive_view', 'Meu dia')
@@ -73,6 +75,8 @@ def render_navigation():
         _destination('Flashcards', 'flashcards', ':material/style:', 'Diminuir revisões')
         _destination('Configuração e dados', 'settings', ':material/tune:', 'Plano de questões', 'Ajustes',
                      active=main in {'Ferramentas','Atualizar dados'} or main=='Plano de questões' and view in CONFIG)
+    with st.sidebar, st.container(key='sidebar_appearance'):
+        render_theme_toggle()
     return main
 
 

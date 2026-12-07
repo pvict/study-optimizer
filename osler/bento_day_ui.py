@@ -1,6 +1,5 @@
 """Composição de Hoje; os controles e regras existentes continuam em seus módulos."""
 from .ui_help import explain
-from calendar import Calendar
 from datetime import date, timedelta
 from html import escape
 from math import ceil
@@ -315,31 +314,24 @@ def _open_agenda_day(day):
     go_view('Plano de questões','Calendário')
 
 
-def _home_agenda(view, today, schedule):
+def _home_agenda(service, view, today, schedule, results):
+    from .home_calendar_ui import render_month
+
     agenda=view['agenda']
-    dates={}
+    mock_dates={}
     for row in (schedule or {}).get('occurrences',[]):
         if row.get('date') and row.get('status')=='reserved':
-            dates.setdefault(row['date'],[]).append(row.get('name') or 'Simulado completo')
+            mock_dates.setdefault(row['date'],[]).append(row.get('name') or 'Simulado completo')
+    dates={day:list(names) for day,names in mock_dates.items()}
     completed={r['exam']['practice_id'] for r in agenda.get('area_results',[])}
     for task in agenda.get('area_practice',[]):
         if task.get('date') and task.get('status')!='blocked' and task['id'] not in completed:
             dates.setdefault(task['date'],[]).append(task['institution']+' · '+task['area'])
-    months=('janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro')
     with st.container(border=True,key='ritmo_home_calendar'):
         with st.container(horizontal=True,horizontal_alignment='distribute',vertical_alignment='center'):
             st.subheader('Calendário')
             st.button('Abrir agenda',key='ritmo_open_agenda',on_click=_open_agenda_day,args=(today,),type='tertiary')
-        cells=[f'<span class="o-ritmo-weekday">{label}</span>' for label in ('Seg','Ter','Qua','Qui','Sex','Sáb','Dom')]
-        for cell in Calendar().itermonthdates(today.year,today.month):
-            classes=[]
-            if cell==today:classes.append('o-ritmo-today')
-            if cell.month!=today.month:classes.append('o-ritmo-outside')
-            if cell.isoformat() in dates:classes.append('o-ritmo-booked')
-            label=date_label(cell.isoformat())+(' · com compromisso' if cell.isoformat() in dates else '')
-            cells.append(f'<span class="{" ".join(classes)}" title="{escape(label,quote=True)}">{cell.day}</span>')
-        st.html(f'<h4>{months[today.month-1]} de {today.year}</h4>'
-                +'<div class="o-ritmo-calendar">'+''.join(cells)+'</div>')
+        render_month(service,view,today,mock_dates,results)
     with st.container(border=True,key='ritmo_home_commitments'):
         st.subheader('Compromissos')
         upcoming=[(day,name) for day,names in sorted(dates.items()) if day>=today.isoformat() for name in names]
@@ -523,7 +515,7 @@ def render_today(service,go_record,go_review,go_edit=None):
                         if activity['blocks'] and not st.session_state.get('bento_pause_dismissed'):_pause()
         with rail:
             _today_progress(plan)
-            _home_agenda(view,study_today,schedule)
+            _home_agenda(service,view,study_today,schedule,mock_results)
     with st.expander('Resumo da semana'):
         _metrics(summary,exam)
         _rhythm(summary)

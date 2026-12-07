@@ -424,17 +424,8 @@
   border-radius:var(--o-radius-md);
   padding:16px 20px;
 }
-.st-key-bento_home_priorities_summary h3 { color:var(--o-ink); padding:0; }
 [data-testid="stApp"] .st-key-bento_home_priorities [data-testid="stCaptionContainer"] p { color:color-mix(in srgb,var(--o-ink) 65%,var(--o-primary-strong)); }
-[data-testid="stApp"] .st-key-bento_home_priorities_summary [data-testid="stCaptionContainer"] p { color:var(--o-primary-strong); }
 .st-key-bento_home_priorities hr { margin:4px 0; }
-.st-key-bento_home_priorities_summary [data-testid="stColumn"] { min-width:0; }
-.st-key-home_priority_toggle button { min-height:44px; white-space:normal; }
-@media (max-width:760px) {
-  .st-key-bento_home_priorities { padding:14px 16px; }
-  .st-key-bento_home_priorities_summary [data-testid="stHorizontalBlock"] { flex-direction:column; align-items:stretch; gap:12px; }
-  .st-key-bento_home_priorities_summary [data-testid="stColumn"] { width:100%; flex:1 1 100%; }
-}
 .st-key-bento_top :is([class*="st-key-bento-hero-"],[class*="st-key-bento-state-"]) {
   background:var(--o-card); border-radius:16px; box-shadow:none; padding:24px;
 }

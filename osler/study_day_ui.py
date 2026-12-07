@@ -79,17 +79,23 @@ def _block_controls(service,view,item,day,go_record,go_review,hero=False):
 
 
 def _block_options(service,view,item,day,hero=False,details=None):
+    from .planner_completion import can_skip_complement
+    from .planner_completion_ui import render_completion_choice
+    from .return_deferral_ui import render_return_deferral
+
     with st.container(key=f"today-options-{item['topic_id']}"), st.expander('Opções do bloco'):
-        if details:st.html(details)
-        if not item.get('manual_pending'):
-            render_swap_controls(service,day,item)
-            from .return_deferral_ui import render_return_deferral
-            render_return_deferral(service,view,item)
-        from .planner_completion_ui import render_completion_choice
-        render_completion_choice(service,view,item)
-        if item['added_by_user']:
-            confirm_button('Retirar revisão extra',key=f"remove_extra_{item['topic_id']}",on_click=_change_extra,
-                           args=(service,day,item['topic_id'],0,view['day']['revision'],True),action_key='study_day_ui_86')
+        if details:st.html('<div class="o-block-option-details">'+details+'</div>')
+        selection=(day,item['topic_id'])
+        expanded_action=(selection in (st.session_state.get('open_swap'),st.session_state.get('return_deferral_open'))
+                         or can_skip_complement(item,day))
+        with (nullcontext() if expanded_action else st.container(horizontal=True,gap='small',key='block-actions-'+item['topic_id'])):
+            if not item.get('manual_pending'):
+                render_swap_controls(service,day,item)
+                render_return_deferral(service,view,item)
+            render_completion_choice(service,view,item)
+            if item['added_by_user']:
+                confirm_button('Retirar revisão extra',key=f"remove_extra_{item['topic_id']}",on_click=_change_extra,
+                               args=(service,day,item['topic_id'],0,view['day']['revision'],True),action_key='study_day_ui_86')
         with st.expander('Ver próximas revisões'):
             if not hero: st.caption(' › '.join(item['path'][:-1])+' · '+item['stage'])
             render_error_context(service,item['path'],day)

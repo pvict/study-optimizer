@@ -15,7 +15,7 @@ from .exports import record_dicts, records_csv, report_json
 from .models import normalize_path
 from .storage import Repository
 from .workspace import active_data_dir, activate_data_dir
-from .study_style import apply_study_style,render_theme_toggle
+from .study_style import apply_study_style
 
 
 TYPE_LABELS = {"qbank": "Qbank", "flashcards": "Flashcards"}
@@ -181,7 +181,6 @@ def run():
     preserve_drafts('show_explanations')
     view=render_navigation()
     st.markdown('<div class="ritmo-mobile-brand">'+brand_markup()+'</div>',unsafe_allow_html=True)
-    render_theme_toggle()
     if view == "Plano de questões":
         from .adaptive_ui import render_adaptive
         render_adaptive(repo)

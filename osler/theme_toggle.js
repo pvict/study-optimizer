@@ -1,13 +1,8 @@
 export default function mount({parentElement}) {
   const app=document.querySelector('[data-testid="stApp"]');
   const toolbar=app?.querySelector('[data-testid="stToolbar"]');
-  const source=parentElement.querySelector('[data-ritmo-theme-template]');
-  if (!source || !toolbar || toolbar.querySelector('#ritmo-theme-toggle')) return;
-  const button=source.cloneNode(true);
-  button.id='ritmo-theme-toggle';
-  button.removeAttribute('data-ritmo-theme-template');
-  button.hidden=false;
-  toolbar.prepend(button);
+  const button=parentElement.querySelector('#ritmo-theme-toggle');
+  if (!button || !toolbar) return;
 
   const dark=()=>getComputedStyle(app).colorScheme==='dark';
   const update=()=>{
@@ -22,7 +17,7 @@ export default function mount({parentElement}) {
   });
   observer.observe(app,{attributes:true,attributeFilter:['class','style']});
 
-  button.addEventListener('click',()=>{
+  const select=()=>{
     const menu=toolbar.querySelector('[data-testid="stMainMenuButton"]');
     if (!menu) return;
     const wanted=dark()?'light':'dark';
@@ -40,9 +35,10 @@ export default function mount({parentElement}) {
       requestAnimationFrame(update);
     }
     requestAnimationFrame(selectTheme);
-  });
+  };
+  button.addEventListener('click',select);
   return () => {
     observer.disconnect();
-    button.remove();
+    button.removeEventListener('click',select);
   };
 }
