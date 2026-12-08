@@ -50,11 +50,14 @@ function CoverageActions({data, onStudy}) {
     <ol className="coverage-actions">
       {(showAll ? rows : rows.slice(0, 3)).map(row => <li key={row.topic_id}>
         <div className="row coverage-action">
-          <div><strong>{row.path.at(-1)}</strong><small>{row.path.slice(0, -1).join(' › ')}</small></div>
+          <div className="coverage-topic-name">
+            <strong>{row.path.at(-1)}</strong>
+            <small>{row.path.slice(0, -1).join(' › ')}</small>
+          </div>
           {row.questions > 0 && <Button onClick={() => onStudy({id: row.topic_id, path: row.path, questions: row.questions})}>Abrir tema</Button>}
         </div>
         <p>{row.reason}</p>
-        <Details title="Ver evidência">
+        <Details title="Ver evidência" data-coverage-evidence>
           <div className="coverage-evidence">
             <small>{row.exposure ? `${number.format(row.exposure)} questões no histórico` : 'Sem questões no histórico'}</small>
             {row.sample > 0 && <small>{row.correct}/{row.sample} acertos em novas ou mistas ({percentLabel(row.accuracy_pct)})</small>}

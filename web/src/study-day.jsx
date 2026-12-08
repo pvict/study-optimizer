@@ -267,7 +267,7 @@ function GroupForm({data, onCancel, onBusy, onSaved}) {
 export function BlockTools({item, day, onSaved, onStudy, optional}) {
   const [trajectory, setTrajectory] = useState(false);
   const roadmap = useResource(trajectory ? `trajectory?topic_id=${encodeURIComponent(item.id)}` : null);
-  return <Details title="Opções do bloco">
+  return <Details title="Opções do bloco" data-block-tools>
     {item.signals.length > 0 && <p>{item.signals.join(' · ')}</p>}
     {item.group.length > 0 && <Details title="Ver temas agrupados"><ul>{item.group.map(path =>
       <li key={labelPath(path)}>{path.at(-1)}</li>)}</ul></Details>}

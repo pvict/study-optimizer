@@ -120,6 +120,7 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 }
 .hero h2 {font-size: clamp(24px, 2.8vw, 34px); font-weight: 700; margin: 4px 0; overflow-wrap: anywhere}
 .hero p {font-size: 13px}
+.hero .hero-practice {margin-top: 8px; font-size: 12px; line-height: 1.5}
 .hero small {color: inherit}
 .hero .button {background: #fff; border-color: #fff; color: #3e2a9d; margin-top: 12px}
 .hero .button:hover {background: #eeebff; border-color: #eeebff}
@@ -152,14 +153,14 @@ progress::-moz-progress-bar {background: var(--accent)}
 .coverage-widget .coverage-heading {align-items: baseline; gap: 10px}
 .coverage-heading > strong {flex: none; color: var(--accent); font-variant-numeric: tabular-nums}
 .coverage-widget > p {margin: 12px 0 4px; font-size: .86rem}
-.coverage-widget .coverage-focus {margin-top: 8px; overflow-wrap: anywhere}
-.coverage-link {display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; text-align: left}
+.coverage-widget .coverage-focus {display: block; margin-top: 8px; overflow-wrap: anywhere}
+.coverage-link {display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; text-align: left}
 .coverage-link .chevron {transform: rotate(-45deg); margin-top: 0}
 .coverage-actions {margin: 0; padding: 0; list-style: none}
 .coverage-actions > li {padding: 12px 0; border-bottom: 1px solid var(--line)}
 .coverage-actions > li:last-child {border-bottom: 0}
 .coverage-action {gap: 12px}
-.coverage-action > div {min-width: 0; overflow-wrap: anywhere}
+.coverage-topic-name {display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere}
 .coverage-action .button {flex: none; white-space: nowrap}
 .coverage-actions p {margin: 6px 0 0; font-size: .85rem; color: var(--muted)}
 .coverage-evidence {display: flex; flex-wrap: wrap; gap: 8px 16px}
@@ -256,6 +257,7 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .chart-legend .projected::before {border-top-style: dashed}
 .button-list {display: flex; flex-wrap: wrap; align-items: center; gap: 8px}
 .more {padding: 0; border-top: 1px solid var(--line)}
+.more[data-block-tools], .more[data-coverage-evidence] {margin-top: 6px; border-top: 0}
 .more > summary {display: flex; align-items: center; gap: 9px; min-height: 44px; font-size: 13px; font-weight: 550}
 .more > summary:hover {color: var(--accent)}
 .more[open] > .stack {padding: 6px 0 10px}

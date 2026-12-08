@@ -31,6 +31,7 @@ from .mock_exams import MockExams
 from .models import stable_topic_id
 from .planner_service import today_local
 from .storage import Repository
+from .study_attention import topic_accuracy
 from .study_dashboard import date_label, hero_state
 from .study_feedback import day_activity, result_feedback, study_signal_labels
 from .study_models import StudyEntry
@@ -140,8 +141,14 @@ def _block(item, day, view):
     action = first_block_action(item, day, view['profile']['review_strategy'])
     if item.get('manual_pending') and action['kind'] == 'record':
         action['mode'] = 'mistas'
+    accuracy = topic_accuracy(item)
     return {
         'id': item['topic_id'], 'path': item['path'], 'questions': item['questions'], 'stage': item['stage'],
+        'practice': {
+            'done': item.get('question_exposure', 0),
+            'accuracy_pct': round(100 * accuracy['rate'], 1) if accuracy['rate'] is not None else None,
+            'sample': accuracy['n'], 'mode': accuracy['mode'], 'approximate': accuracy['approximate'],
+        },
         'register': _ordinary_block(item), 'group': item.get('group_member_paths', []),
         'signals': study_signal_labels(item, day),
         'action': action,

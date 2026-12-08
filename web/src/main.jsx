@@ -6,7 +6,7 @@ import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
 import {Progress} from './progress.jsx';
 import {Recovery, Replanning, Settings} from './settings.jsx';
-import {Button, ConfirmAction, Details, Field, Metrics, Tabs, request, study} from './study-ui.jsx';
+import {Button, ConfirmAction, Details, Field, Metrics, Tabs, integer, percentLabel, request, study} from './study-ui.jsx';
 import './styles.css';
 
 const prefix = location.pathname.startsWith('/painel/') ? '/painel' : '';
@@ -249,6 +249,20 @@ const stateLabels = {
   free: 'Nenhum bloco previsto para hoje.',
 };
 
+function TopicPractice({practice}) {
+  if (!practice) return null;
+  const {done, accuracy_pct, sample, mode, approximate} = practice;
+  const volume = done === 1 ? '1 questão feita' : `${integer.format(done)} questões feitas`;
+  const result = `${approximate ? '≈' : ''}${percentLabel(accuracy_pct)} de acerto`;
+  const measured = sample === 1 ? '1 questão' : `${integer.format(sample)} questões`;
+  const modality = ['novas', 'mistas', 'repetidas'].includes(mode)
+    ? ` ${sample === 1 ? mode.slice(0, -1) : mode}` : '';
+  return <p className="hero-practice">{done === 0 ? 'Sem questões registradas' : volume}
+    {accuracy_pct != null && ` · ${result} em ${measured}${modality}`}
+    {done > 0 && accuracy_pct == null && ' · Sem acerto registrado'}
+  </p>;
+}
+
 function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
   const [tab, setTab] = useState('pending');
   const [modal, setModal] = useState(null);
@@ -278,6 +292,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
       <div className="stack">
         {hero ? <section className="hero">
           <div><small>Próximo bloco</small><h2>{topic(hero)}</h2><p>{hero.path[0]} · {hero.stage}</p>
+            <TopicPractice practice={hero.practice}/>
             <BlockAction item={hero} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
           {data.writes && <BlockTools item={hero} day={data.day} onSaved={onSaved} onStudy={onStudy}/>}

@@ -27,7 +27,7 @@ def _incidences(path, prepared):
     return result
 
 
-def _accuracy(state):
+def topic_accuracy(state):
     stats=state.get('performance') or {}; source=state.get('performance_source')
     # A primeira base já foi selecionada pela política: novas, mistas ou acumulado.
     if stats.get('exact_n') and stats.get('observed') is not None:
@@ -102,7 +102,7 @@ def attention_overview(view,datasets,day):
         exact_incident=any(i['exact'] and i['value']>0 for i in incidence)
         snapshot=state.get('planner_safety') or {}
         if snapshot.get('observed_date','9999')>day: snapshot={}
-        accuracy=_accuracy(state)
+        accuracy=topic_accuracy(state)
         limited=bool(accuracy['rate'] is not None and (accuracy['approximate'] or
                      accuracy['n']<(state.get('minimum_block') or 10)))
         practiced=bool(state.get('answered_pdf') or state.get('recorded_attempts') or
