@@ -5,10 +5,10 @@ from math import ceil
 from .planning import _date
 
 
-def spacing_state(entries,profile,as_of,incidence_strength=0):
+def spacing_state(entries,profile,as_of,incidence_strength=0,*,low_incidence=False):
     if profile.review_strategy=='coverage_v3':
         from .coverage_retention import coverage_spacing
-        return coverage_spacing(entries,profile,as_of,incidence_strength)
+        return coverage_spacing(entries,profile,as_of,incidence_strength,low_incidence=low_incidence)
     if profile.review_strategy=='balanced_v2':
         from .balanced_reviews import balanced_spacing
         return balanced_spacing(entries,profile,as_of,incidence_strength)

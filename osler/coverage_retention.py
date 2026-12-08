@@ -8,9 +8,10 @@ from .planning import _date
 
 
 COVERAGE_STRATEGY = 'coverage_v3'
+INCIDENCE_PRIORITY_FLOOR = .20
 
 
-def coverage_spacing(entries, profile, as_of, incidence_strength=0):
+def coverage_spacing(entries, profile, as_of, incidence_strength=0, *, low_incidence=False):
     """Uma boa amostra pode espaçar o tema; repetições boas não renovam a evidência independente."""
     p=profile.parameters
     base=balanced_spacing(entries,replace(profile,max_contact_gap=profile.coverage_max_gap),as_of,incidence_strength)
@@ -20,28 +21,40 @@ def coverage_spacing(entries, profile, as_of, incidence_strength=0):
     anchor=None
     good=[]
     short_interval=None
+    deficit_days=[]
+    routine_review=False
     threshold=max(.85,profile.target_accuracy/100-.05)
     for row in rows:
         eligible=row['exact'] and row['mode'] in {'novas','mistas'} and row['n']>=floor
         weak=_weak_contact(row,profile.min_block,p.raw_low_threshold)
         spaced=eligible and (not formal or (_date(row['day'])-_date(formal[-1]['day'])).days>=max(7,p.spaced_min_days))
         if spaced: formal.append(row)
-        if weak:
-            # Falha objetiva recente sempre reabre o reforço, inclusive repetidas.
+        if weak or eligible and row['rate']<threshold:
             good=[];anchor=row
-            short_interval=p.failure_interval if row['rate']<p.failure_threshold else max(p.failure_interval,7)
+            severe=row['rate']<p.failure_threshold
+            if low_incidence and not severe:
+                day=_date(row['day'])
+                recurrent=any(p.spaced_min_days<=(day-previous).days<=profile.recent_days
+                              for previous in reversed(deficit_days))
+                short_interval=max(p.second_interval,14 if recurrent else 21)
+                routine_review=not recurrent
+            elif severe:
+                short_interval=p.failure_interval
+                routine_review=False
+            else:
+                short_interval=max(p.failure_interval,7) if weak else 7 if row['rate']<.75 else 10
+                routine_review=False
+            deficit_days.append(_date(row['day']))
             continue
         if not eligible: continue
-        if row['rate']<threshold:
-            good=[];anchor=row;short_interval=7 if row['rate']<.75 else 10
-            continue
         if not good or (_date(row['day'])-_date(good[-1]['day'])).days>=max(7,p.spaced_min_days):
             if good and (_date(row['day'])-_date(good[-1]['day'])).days>profile.recent_days:
                 good=[]
             good.append(row);anchor=row;short_interval=None
+            deficit_days.clear();routine_review=False
     strength=max(0,min(1,incidence_strength))
     if anchor is None:
-        interval=min(14,base['interval'])
+        interval=max(21,p.second_interval) if low_incidence else min(14,base['interval'])
         evidence=base['last_evidence_day']
     else:
         evidence=anchor['day']
@@ -55,11 +68,13 @@ def coverage_spacing(entries, profile, as_of, incidence_strength=0):
         else:
             # Bloco curto orienta a checagem, nunca demonstra domínio.
             interval=ceil(14-4*strength)
+            if low_incidence: interval=max(interval,21)
     interval=min(profile.coverage_max_gap,max(1,interval))
     return {**base,'interval':interval,'base_interval':interval,
             'next_due':(_date(evidence)+timedelta(days=interval)).isoformat() if evidence else None,
             'last_evidence_day':evidence,'last_spaced_evidence_day':evidence,
             'strong_streak':len(good),'streak':len(good),
+            'routine_review':routine_review,
             'coverage_days':[r['day'] for r in formal], 'coverage_reviews':max(0,len(formal)-1),
             'coverage_measured_questions':sum(r['n'] for r in formal),
             'method':'Cobertura e retenção: evidência objetiva e contatos espaçados; hipótese operacional'}
@@ -72,11 +87,11 @@ def coverage_dose(state, profile, entries, as_of):
     stage=state.get('spacing',{}).get('coverage_reviews',0)
     critical=bool(state.get('manual_adverse') or state.get('registered_error') or state.get('reported_difficulty') or
                   state.get('linked_adverse') or dose.get('weak_recent_transfer'))
-    if critical and strength>=.20:
+    if critical and strength>=INCIDENCE_PRIORITY_FLOOR:
         # Dose total é objetivo de prática, nunca obrigação acima do banco ou orçamento diário.
         desired=max(dose['recommended_questions'],ceil(15+9*strength))
         reason='Reforçar lacuna objetiva de tema incidente; ampliar a amostra se a dificuldade persistir.'
-    elif state.get('is_new_for_day') and strength>=.20:
+    elif state.get('is_new_for_day') and strength>=INCIDENCE_PRIORITY_FLOOR:
         desired=max(dose['recommended_questions'],ceil(12+8*strength))
         reason='Primeira prática representativa em tema incidente.'
     elif not critical and state.get('spacing',{}).get('strong_streak',0)>=2 and stage>=1:
@@ -106,7 +121,7 @@ def coverage_fragment_frontier(topics, states, minimum, *, blocked=(), recorded=
         safety=s.get('planner_safety') or {}
         if s.get('planner_snapshot_current') and safety.get('unique_questions',0)>=minimum and safety.get('confident_accuracy_pct') is not None and safety['confident_accuracy_pct']<70:continue
         if s.get('incidence_known'):
-            if s.get('incidence_strength',0)>=.20:continue
+            if s.get('incidence_strength',0)>=INCIDENCE_PRIORITY_FLOOR:continue
         elif t['total']>2*minimum:
             # Incidência ausente não equivale a zero; só os bancos pequenos são elegíveis.
             continue

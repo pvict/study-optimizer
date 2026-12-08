@@ -3,7 +3,7 @@ from math import ceil
 from datetime import timedelta
 from .planning import _date
 
-POLICY_VERSION='4.16'
+POLICY_VERSION='4.17'
 
 
 def initial_interval(snapshot,profile,incidence_strength):

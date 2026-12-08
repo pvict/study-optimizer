@@ -15,6 +15,7 @@ from .topic_trajectory import question_dose, next_stage
 from .study_allocation import category_allocation,practice_minimum,practice_capacity
 from .review_policy import initial_interval,domain_evidence,review_order
 from .balanced_reviews import confirmed_deficit,coordinate_due,unresolved_linked_failure,daily_evidence,operational_contact_due
+from .coverage_retention import INCIDENCE_PRIORITY_FLOOR
 
 
 def posterior(correct, n):
@@ -93,6 +94,7 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
     known={key for key,group in members.items() if any(t['topic_id'] in covered for t in group)}
     return {'weights':combined_weights,'theme_weights':theme_weights,'warnings':list(dict.fromkeys(warnings)),
             'coverage':len(known)/len(topics),'known_topic_ids':sorted(known),
+            'fully_covered_topic_ids':sorted(key for key,group in members.items() if all(t['topic_id'] in covered for t in group)),
             'contexts':[{'dataset_id':d['id'],'institutions':d['institutions'],'observed_date':d['observed_date'],'weight':w,'unit':d['unit']} for d,w in contexts]}
 
 
@@ -118,6 +120,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     balanced=profile.review_strategy in {'balanced_v2','coverage_v3'}
     incidence=incidence_context if incidence_context is not None else incidence_weights(topics,datasets,institution_weights,as_of,params)
     strongest_incidence=max(incidence['weights'].values(),default=0) if incidence['contexts'] else 0
+    fully_covered=set(incidence.get('fully_covered_topic_ids',()))
     by_path=defaultdict(list)
     for event in sessions:
         e=event['entry']
@@ -199,7 +202,11 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         interval=params.failure_interval if measured and observed<params.raw_low_threshold else params.second_interval if measured and observed<profile.target_accuracy/100 else params.max_contact_gap if performance['exact_n']>=params.sufficient_sample else params.first_interval
         importance=incidence['weights'][topic['topic_id']]
         incidence_strength=importance/strongest_incidence if strongest_incidence else 0
-        spacing=spacing_state(entries,profile,as_of,incidence_strength)
+        protected_review=manual_adverse or registered_error or reported_difficulty or linked_adverse or topic.get('cards_reduced_day')
+        low_incidence=(profile.review_strategy=='coverage_v3' and not protected_review and incidence_strength<INCIDENCE_PRIORITY_FLOOR
+                       and topic['topic_id'] in fully_covered)
+        spacing=spacing_state(entries,profile,as_of,incidence_strength,low_incidence=low_incidence)
+        routine_review=spacing.get('routine_review',False)
         if entries:
             if spacing['last_evidence_day']: interval=spacing['interval']
             elif not small_sample: interval=min(interval,spacing['interval'])
@@ -254,6 +261,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                         safety_alert and snapshot['unique_questions']>=10 and safety_rate<.6 and (incidence_strength>=.1 or not incidence['contexts']))
         below_goal=confirmed_deficit(performance,profile.target_accuracy/100,profile.min_block) if balanced else observed is not None and performance['reported_n']>=10 and observed<profile.target_accuracy/100
         evidence_priority='urgente' if adverse_urgent else 'alta' if (alert or safety_alert or below_goal or linked_adverse) else 'normal'
+        if routine_review and not adverse_urgent: evidence_priority='normal'
         if reported_difficulty and evidence_priority=='normal':evidence_priority='alta'
         temporal_priority='urgente' if committed and age is not None and age>=2*interval else 'alta' if reduced_due or overdue or pending_due else 'normal'
         priority=min((evidence_priority,temporal_priority),key={'urgente':0,'alta':1,'normal':2}.get)
@@ -347,7 +355,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         if repeat_recheck and not states[-1].get('weak_recent_transfer'):
             states[-1].update(spaced_repeat_recheck=repeat_recheck,
                 dose_reason='Confirme com questões novas ou mistas após o bom acerto em repetidas.')
-        if balanced and states[-1].get('weak_recent_transfer'):
+        if balanced and states[-1].get('weak_recent_transfer') and not routine_review:
             # O último contato curto pode ser insuficiente para estimar
             # domínio, mas uma falha objetiva relevante não deve ficar
             # escondida pela média acumulada de blocos anteriores.

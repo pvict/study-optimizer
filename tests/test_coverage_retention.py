@@ -1,7 +1,10 @@
 from dataclasses import replace
 
+from osler.adaptive_planning import topic_states
 from osler.study_models import AdaptiveProfile
+from osler.topic_catalog import fragment_group_topic
 from osler.topic_spacing import spacing_state
+from test_adaptive_planning import topic
 
 
 def block(day, n, correct, mode='novas', **extra):
@@ -20,6 +23,31 @@ def test_policy_keeps_weak_contacts_urgent_and_extends_good_retrieval():
     assert 14<=strong['interval']<=28
     assert strong['coverage_reviews']==0
     assert strong['strong_streak']==1
+
+
+def test_low_incidence_group_below_goal_has_a_later_routine_review():
+    day='2026-12-08'
+    members=[{**topic(name), 'path':['Clínica', 'Infecções', 'Outras', name]} for name in ('Nocardiose','Mpox')]
+    group=fragment_group_topic(members[0]['path'][:-1],members)
+    frequent=topic('Tema frequente')
+    dataset={'id':1, 'observed_date':day, 'institutions':['Banca A'], 'unit':'questoes',
+             'rows':[{'path':item['path'], 'value':n} for item,n in zip([frequent, *members],[36, 1, 2])]}
+
+    def state(*blocks, rows=dataset['rows'], errors=()):
+        sessions=[{'entry':{**record, 'path':group['path'], 'last_contact':None, 'minutes':None}}
+                  for record in blocks]
+        return next(s for s in topic_states([frequent, group],sessions,[{**dataset, 'rows':rows}],{},day,
+                                           profile(),error_paths=errors) if s['topic_id']==group['topic_id'])
+
+    recent=block(day,13,9,'mistas')
+    isolated=state(recent)
+    assert isolated['theme_review_due']=='2026-12-29'
+    assert isolated['evidence_priority']=='normal' and isolated['low_objective_accuracy']
+    assert state(block('2026-12-01',13,9,'mistas'),recent)['theme_review_due']=='2026-12-22'
+    assert state(block(day,13,5,'mistas'))['theme_review_due']=='2026-12-11'
+    assert state(recent,rows=dataset['rows'][:-1])['theme_review_due']=='2026-12-15'
+    assert state(recent,errors=[group['path']])['theme_review_due']=='2026-12-11'
+    assert state(recent,rows=[*dataset['rows'][:-1], {**dataset['rows'][-1], 'value':20}])['theme_review_due']=='2026-12-15'
 
 
 def test_repeated_and_tiny_blocks_do_not_promote_formal_cycles():
