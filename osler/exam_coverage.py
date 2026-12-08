@@ -154,6 +154,88 @@ def exam_coverage(view, datasets, errors):
     }
 
 
+def _individual_reasons(row, error, incidences, *, reserved, cutoff, profile):
+    sample = profile.get('parameter_values', {}).get('sufficient_sample', 20)
+    target = profile.get('target_accuracy', 90) / 100
+    minimum = profile.get('min_block', 10)
+    followup = error.get('post_error_questions', 0)
+    recovered = followup >= sample and error.get('post_error_correct', 0) >= target * followup
+    reasons = []
+    if (error.get('last_error') or '') >= cutoff and not recovered:
+        reasons.append('Erro recente em simulado ou treino')
+    if any(row.get(flag) for flag in ('weak_recent_transfer', 'low_objective_accuracy', 'manual_adverse',
+                                      'reported_difficulty', 'linked_adverse', 'alert_signal')):
+        reasons.append('Dificuldade individual registrada')
+    if (any(item['unit'] == 'questoes' and item['value'] >= minimum for item in incidences)
+            or (row.get('incidence_known') and row.get('incidence_strength', 0) >= .20)):
+        reasons.append('Prioridade pela incidência')
+    if reserved or row.get('pending_reviews'):
+        reasons.append('Reserva ou retorno vinculado')
+    return reasons
+
+
+def coverage_categories(view, datasets, errors):
+    """Visão de leitura. Agrupar para exibição não modifica o catálogo nem a agenda."""
+    profile = view['profile']
+    day = view['date']
+    cutoff = (_date(day) - timedelta(days=90)).isoformat()
+    units = coverage_units(view['states'])
+    weights, _, incidences = _documented_incidence(units, datasets, profile.get('institution_weights', {}), day)
+    errors_by_id = {row['topic_id']: row for row in errors}
+    reservations = {}
+    for row in view['agenda'].get('rows', []):
+        if row.get('remaining', 0) <= 0:
+            continue
+        topic_id, scheduled = row['topic_id'], row['date']
+        reservations[topic_id] = min(reservations.get(topic_id, scheduled), scheduled)
+    current_groups = {topic_id: row['path'] for row in view['planning_states']
+                      for topic_id in row.get('group_members') or []}
+
+    specialties = defaultdict(list)
+    for row in units.values():
+        specialties[tuple(row['path'][:2])].append(row)
+    buckets = defaultdict(list)
+    for specialty, members in specialties.items():
+        for row in members:
+            path = tuple(row['path'][:3]) if len(members) > 40 else specialty
+            buckets[path].append(row)
+
+    categories = []
+    for path, members in buckets.items():
+        topics = []
+        for row in members:
+            topic_id = row['topic_id']
+            evidence = incidences.get(topic_id, [])
+            reserved = reservations.get(topic_id)
+            reasons = _individual_reasons(row, errors_by_id.get(topic_id, {}), evidence,
+                                          reserved=reserved, cutoff=cutoff, profile=profile)
+            performance = row.get('performance') or {}
+            measured = row.get('performance_source') in {'novas', 'mistas'} and performance.get('exact_n', 0) > 0
+            topics.append({
+                'topic_id': topic_id, 'path': row['path'], 'exposure': row.get('question_exposure', 0),
+                'bank': row.get('total', 0), 'reasons': reasons, 'group': current_groups.get(topic_id),
+                'reserved': reserved, 'last_contact': row.get('last_contact'), 'incidences': evidence,
+                'sample': [performance['exact_correct'], performance['exact_n']] if measured else None,
+            })
+        topics.sort(key=lambda row: (not row['reasons'], row['exposure'] > 0,
+                                     -weights.get(row['topic_id'], 0), row['path']))
+        focus_weight = sum(weights.get(row['topic_id'], 0) * (int(not row['exposure']) + .2 * bool(row['reasons']))
+                           for row in topics)
+        categories.append({
+            'path': list(path), **_metrics(members, weights),
+            'individual': sum(bool(row['reasons']) for row in topics),
+            'topics': topics, '_focus_weight': focus_weight,
+        })
+    categories.sort(key=lambda row: (-row['_focus_weight'], -row['incident_remaining'], -row['individual'], row['path']))
+    for row in categories:
+        del row['_focus_weight']
+    return {
+        'categories': categories, 'total': len(units),
+        'practiced': sum(row['practiced'] for row in categories),
+        'individual': sum(row['individual'] for row in categories),
+    }
+
+
 def forecast_coverage(view, forecast, datasets):
     units = coverage_units(view['states'])
     missing = {topic_id for topic_id, row in units.items() if not row.get('question_exposure', 0)}

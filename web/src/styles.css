@@ -163,6 +163,25 @@ progress::-moz-progress-bar {background: var(--accent)}
 .coverage-action .button {flex: none; white-space: nowrap}
 .coverage-actions p {margin: 6px 0 0; font-size: .85rem; color: var(--muted)}
 .coverage-evidence {display: flex; flex-wrap: wrap; gap: 8px 16px}
+.category-filters {grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr)}
+.category-list {min-width: 0}
+.category-list > .more {border-top: 1px solid var(--line); border-bottom: 0}
+.category-item-label {display: flex; justify-content: space-between; align-items: baseline; flex: 1; min-width: 0; gap: 6px 12px}
+.category-item-label > span {min-width: 0; overflow-wrap: anywhere}
+.category-item-label > small {text-align: end; flex-shrink: 0}
+.category-item-label .category-own {color: var(--accent); font-weight: 600}
+.category-overview, .category-topic-facts {display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere}
+.category-overview progress {max-width: 260px; margin-top: 3px}
+.category-overview {padding-left: 14px}
+.category-subtopics {padding-left: 14px}
+.category-subtopics .more {border-top: 1px solid var(--line); border-bottom: 0}
+.category-topic-facts {padding-left: 14px}
+.category-more {justify-self: start}
+@media (max-width: 540px) {
+  .fields.category-filters {grid-template-columns: minmax(0, 1fr)}
+  .category-item-label {display: grid; gap: 3px}
+  .category-item-label > small {text-align: start}
+}
 :is(progress,.dose,.day,.row small) {font-variant-numeric: tabular-nums}
 
 .month-label {margin: 10px 0 8px}

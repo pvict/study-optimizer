@@ -1,4 +1,4 @@
-from osler.exam_coverage import exam_coverage, forecast_coverage
+from osler.exam_coverage import coverage_categories, exam_coverage, forecast_coverage
 
 
 def test_coverage_never_credits_a_group_or_inherits_parent_incidence():
@@ -50,3 +50,35 @@ def test_repeated_results_leave_an_evidence_gap_and_recovery_changes_next_action
     exam.update(post_error_questions=20, post_error_correct=19)
     topic.update(performance_source='novas', performance={'observed': .95, 'exact_n': 20, 'exact_correct': 19})
     assert exam_coverage(view, [], [exam])['focus'] is None
+
+
+def test_broad_categories_keep_atomic_topics_and_show_individual_reasons():
+    base = ['Pediatria', 'Neonatologia', 'Infecções Congênitas']
+    toxoplasmosis = {'topic_id': 'toxo', 'path': base + ['Toxoplasmose'], 'question_exposure': 10, 'total': 46}
+    rubella = {'topic_id': 'rubella', 'path': base + ['Rubéola'], 'question_exposure': 0, 'total': 5}
+    group = {'topic_id': 'group', 'path': base + ['Revisão conjunta'], 'question_exposure': 12,
+             'group_members': ['rubella']}
+    view = {
+        'date': '2026-12-07', 'profile': {}, 'states': [toxoplasmosis, rubella, group],
+        'planning_states': [toxoplasmosis, group],
+        'agenda': {'rows': [{'topic_id': 'toxo', 'date': '2026-12-11', 'remaining': 8}]},
+    }
+    errors = [{'topic_id': 'toxo', 'last_error': '2026-12-02', 'post_error_questions': 0}]
+    report = coverage_categories(view, [], errors)
+    assert (report['total'], report['practiced'], report['individual']) == (2, 1, 1)
+    category, = report['categories']
+    assert category['path'] == base[:2]
+    priority, grouped = category['topics']
+    assert priority['reasons'] == ['Erro recente em simulado ou treino', 'Reserva ou retorno vinculado']
+    assert priority['reserved'] == '2026-12-11'
+    assert grouped['exposure'] == 0 and grouped['group'] == group['path']
+    assert grouped['reasons'] == []
+
+
+def test_large_specialties_split_by_subject_without_duplicating_topics():
+    rows = [{'topic_id': str(i), 'path': ['Área', 'Especialidade', str(i // 20), str(i)], 'total': 5}
+            for i in range(41)]
+    view = {'date': '2026-12-07', 'profile': {}, 'states': rows, 'planning_states': rows, 'agenda': {}}
+    report = coverage_categories(view, [], [])
+    assert len(report['categories']) == 3
+    assert {row['topic_id'] for category in report['categories'] for row in category['topics']} == {str(i) for i in range(41)}

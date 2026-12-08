@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {CoverageCategories} from './coverage-categories.jsx';
 import {Button, Details, Load, Metrics, PageTable, Section, Tabs, dayLabel, percentLabel, useResource} from './study-ui.jsx';
 
 const number = new Intl.NumberFormat('pt-BR');
@@ -81,6 +82,7 @@ export function CoverageMentor({data, revision, onStudy}) {
       ['Incidência conhecida coberta', data.incidence_pct === null ? 'Sem dados' : percentLabel(data.incidence_pct)],
       ['Temas incidentes sem prática', number.format(data.incident_remaining)],
     ]}/>
+    <CoverageCategories revision={revision}/>
     <Details title="Cobertura por área e por banca">
       <PageTable rows={data.areas} columns={[
         ['Grande área', row => row.area],

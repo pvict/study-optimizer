@@ -1044,6 +1044,21 @@ def feature_routes(storage, authenticate, write_access):
 
         return run(read)
 
+    @router.get('/mentor/coverage-categories')
+    def mentor_coverage_categories():
+        from .exam_coverage import coverage_categories
+        from .home_priorities import priority_analysis
+
+        def read(s):
+            day = today_local().isoformat()
+            view = s.overview(day)
+            datasets = s.guide.datasets()
+            results = MockExams(s.repository).active()
+            errors = priority_analysis(view, datasets, results, s.agenda.records())['errors']
+            return coverage_categories(view, datasets, errors)
+
+        return run(read)
+
     @router.post('/mentor/checkin', dependencies=write)
     def mentor_save(payload: Checkin):
         day = today_local().isoformat()

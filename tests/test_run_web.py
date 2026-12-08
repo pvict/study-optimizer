@@ -278,6 +278,22 @@ def test_saved_scenario_does_not_change_study_plan(scenario):
         assert after['blocks'] == before['blocks']
 
 
+def test_mentor_category_report_is_read_only(scenario):
+    service = AdaptiveService(Repository(scenario))
+    token = service.agenda.token()
+    with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        before = client.get('/api/today').json()
+        response = client.get('/api/study/mentor/coverage-categories')
+        assert response.status_code == 200, response.text
+        category_report = response.json()
+        assert category_report['total'] == before['coverage']['total'] > 0
+        topics = [topic for category in category_report['categories'] for topic in category['topics']]
+        assert len({row['topic_id'] for row in topics}) == category_report['total']
+        assert sum(bool(row['reasons']) for row in topics) == category_report['individual']
+        assert client.get('/api/today').json() == before
+    assert service.agenda.token() == token
+
+
 def test_coverage_review_strategy_preview_apply_and_reverse(scenario):
     cfg = run_web.Config(local=scenario, allow_writes=True)
     headers = {'X-Ritmo-Request': '1'}
