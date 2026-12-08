@@ -296,7 +296,7 @@ def _render_selected_day(service,go_record,go_review,today,start_date,selected,p
                 render_bank_scope(item,current_view['profile']['min_block'])
             if selected==today.isoformat():
                 mode='mistas' if item.get('manual_pending') or item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
-                if strategy=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'} and go_review:
+                if strategy in {'balanced_v2','coverage_v3'} and item.get('review_kind') in {'lot_only','combined'} and go_review:
                     with right: render_review_parts(item,selected,go_record,go_review,'calendar')
                 elif item.get('review_kind')=='lot_only' and go_review:
                     for lot in item['pending_reviews']:

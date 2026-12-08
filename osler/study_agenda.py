@@ -20,7 +20,7 @@ def measured_flexible_contact(row,sessions,profile,as_of):
     substitui a quantidade antiga pela decisão atual (boa ou ruim).
     A evidência histórica permanece válida para esse fim mesmo se ficar antiga.
     """
-    if profile.review_strategy!='balanced_v2' or not flexible_reservation(row) or row['remaining']>=row['questions']:
+    if profile.review_strategy not in {'balanced_v2','coverage_v3'} or not flexible_reservation(row) or row['remaining']>=row['questions']:
         return False
     key=tuple(normalize_path(row['path']))
     eligible=[s['entry'] for s in sessions if s.get('first_event_id',s.get('id',0))>row['cutoff']

@@ -1,8 +1,9 @@
 """Triagem inicial descritiva: exposição e segurança não são estabilidade calibrada."""
 from math import ceil
+from datetime import timedelta
 from .planning import _date
 
-POLICY_VERSION='4.15'
+POLICY_VERSION='4.16'
 
 
 def initial_interval(snapshot,profile,incidence_strength):
@@ -49,7 +50,14 @@ def review_order(state,day):
         delay=(_date(day)-_date(recovery_due)).days
         score+=state['importance']*(1+delay/max(1,state.get('review_interval_days',7)))
     group=0 if hard_due else 1 if adverse else 2
+    # Incidência e primeira/segunda passagem ganham uma vantagem finita;
+    # urgência real e reservas continuam precedendo a fila comum, e esperar
+    # o suficiente recupera prioridade mesmo em manutenção.
+    order_due=due
+    if hard_due and 'coverage_stage' in state and not adverse:
+        bonus=round(14*state.get('incidence_strength',0)*max(0,3-state['coverage_stage'])/3)
+        order_due=(_date(due)-timedelta(days=bonus)).isoformat()
     return (group,{'urgente':0,'alta':1,'normal':2}[state['priority']] if hard_due else 0,
-            due if hard_due else '9999-12-31',not state.get('manual_adverse',False),
+            order_due if hard_due else '9999-12-31',not state.get('manual_adverse',False),
             not state.get('intake_protected',False),state.get('anticipated_days',0)>0,not state.get('preventive_priority',False),
             -score,state['path'])

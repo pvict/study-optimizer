@@ -276,3 +276,26 @@ def test_saved_scenario_does_not_change_study_plan(scenario):
         after = client.get('/api/today').json()
         assert after['target'] == before['target']
         assert after['blocks'] == before['blocks']
+
+
+def test_coverage_review_strategy_preview_apply_and_reverse(scenario):
+    cfg = run_web.Config(local=scenario, allow_writes=True)
+    headers = {'X-Ritmo-Request': '1'}
+    with TestClient(run_web.create_app(cfg)) as client:
+        profile = client.get('/api/study/profile').json()['configured_profile']
+        choice = {'strategy': 'coverage_v3', 'return_mode': profile['return_mode'], 'weekly_questions': 425}
+        preview = client.post('/api/study/strategy/preview', json=choice)
+        assert preview.status_code == 200, preview.text
+        assert [r['days'] for r in preview.json()['horizons']] == [30,60,90]
+        assert client.get('/api/study/profile').json()['configured_profile'] == profile
+        saved = client.post('/api/study/strategy/apply', json={'preview':preview.json()['preview']}, headers=headers)
+        assert saved.status_code == 200, saved.text
+        mentor = client.get('/api/study/mentor')
+        assert mentor.status_code == 200, mentor.text
+        assert mentor.json()['weekly_routine']['goal'] == 425
+        assert mentor.json()['coverage_cycles']['total'] > 0
+        revision = client.post('/api/study/strategy/preview', json={'strategy':profile['review_strategy'], 'return_mode':profile['return_mode']})
+        assert revision.status_code == 200, revision.text
+        reversed_ = client.post('/api/study/strategy/apply', json={'preview':revision.json()['preview']}, headers=headers)
+        assert reversed_.status_code == 200, reversed_.text
+        assert client.get('/api/study/profile').json()['configured_profile']['review_strategy'] == profile['review_strategy']

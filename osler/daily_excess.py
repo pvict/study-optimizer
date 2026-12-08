@@ -84,7 +84,9 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         credits[s['session_id']]=min(s['entry']['questions'],allowance)
         credited_by_path[key]=credited_by_path.get(key,0)+credits[s['session_id']]
     excess=sum(s['entry']['questions']-credits.get(s['session_id'],s['entry']['questions']) for s in current)
-    def settings(profile): return {k:v for k,v in AdaptiveProfile(**profile).to_dict().items() if k!='review_strategy'}
+    def settings(profile):
+        return {k:v for k,v in AdaptiveProfile(**profile).to_dict().items()
+                if k not in {'review_strategy','weekly_questions','coverage_max_gap'}}
     current_profile=next((p['profile'] for p in profiles if p['id']==profile_id),AdaptiveProfile().to_dict())
     legacy_cutoff=d['updated_at'] if d else ''
     legacy_cutoff=max(legacy_cutoff,max((config_times.get(i,'') for i in agenda_revision),default=''))

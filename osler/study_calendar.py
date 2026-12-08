@@ -31,7 +31,7 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
     working=deepcopy(states)
     bank_remaining={} if next_contact_only else {t['topic_id']:MAX_BANK_CYCLES*t['total'] for t in working
                    if profile.min_block<=t['total']<2*profile.min_block}
-    contact_counts={t['topic_id']:len([d for d in t.get('spacing',{}).get('block_days',[]) if d<=start]) for t in working}
+    contact_counts={t['topic_id']:len([d for d in t.get('spacing',{}).get('coverage_days' if profile.review_strategy=='coverage_v3' else 'block_days',[]) if d<=start]) for t in working}
     pending={q['session_id']:{**q,'remaining':q['questions']} for t in working for q in t.get('pending_reviews',[])}
     automatic_ids={t['topic_id'] for t in working if not has_small_bank(t,profile.min_block)}
     automatic_pending={q['session_id'] for t in working if t['topic_id'] in automatic_ids for q in t.get('pending_reviews',[])}
@@ -116,10 +116,11 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
                 for row in due_reservations:
                     if row['topic_id']==item['topic_id']: row['remaining']=max(0,row['remaining']-item['questions'])
                 if not any(r['topic_id']==item['topic_id'] and r['remaining'] for r in agenda['rows']): t.pop('reschedule_date',None)
-            already_recorded=day in t.get('spacing',{}).get('block_days',[])
+            already_recorded=day in t.get('spacing',{}).get('coverage_days' if profile.review_strategy=='coverage_v3' else 'block_days',[])
             number=contact_counts[t['topic_id']]-(1 if already_recorded else 0)
             item['review_number']=number
             item['stage']='Revisão '+str(number) if number else 'Continuação do tema' if t.get('theme_continuation') else 'Primeiro contato' if t['status']=='sem_registro' else 'Diagnóstico'
+            if profile.review_strategy=='coverage_v3' and number>=3:item['stage']='Manutenção'
             if next_contact_only:
                 item['forecast_basis']='known_return' if item.get('review_kind')=='lot_only' else 'next_contact'
                 item['conditional']=offset>0
@@ -133,12 +134,12 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
                     record['remaining']-=assigned
                     free-=assigned
                     scheduled_pending+=assigned
-            if profile.review_strategy=='balanced_v2' and item.get('review_kind')=='lot_only':
+            if profile.review_strategy in {'balanced_v2','coverage_v3'} and item.get('review_kind')=='lot_only':
                 t.setdefault('coordinated_credits',[]).append({'date':day,'questions':item['questions']})
             if spacing_scenario=='progressive':
                 advance_projected_spacing(t,profile,day,item['questions'],lot_only=item.get('review_kind')=='lot_only')
                 item['assumed_interval_after']=t.get('review_interval_days',7)
-            covers_budget=bool(profile.review_strategy=='balanced_v2' and t.get('theme_review_due') and
+            covers_budget=bool(profile.review_strategy in {'balanced_v2','coverage_v3'} and t.get('theme_review_due') and
                 abs((_date(day)-_date(t['theme_review_due'])).days)<=2 and
                 item['questions']>=t.get('theme_recommended_questions',profile.min_block))
             if item.get('review_kind')!='lot_only' or covers_budget:

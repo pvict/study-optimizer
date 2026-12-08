@@ -115,7 +115,7 @@ def _series(entries):
 def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,contacts=None,error_paths=(),return_dates=None,*,incidence_context=None):
     day=_date(as_of)
     params=profile.parameters
-    balanced=profile.review_strategy=='balanced_v2'
+    balanced=profile.review_strategy in {'balanced_v2','coverage_v3'}
     incidence=incidence_context if incidence_context is not None else incidence_weights(topics,datasets,institution_weights,as_of,params)
     strongest_incidence=max(incidence['weights'].values(),default=0) if incidence['contexts'] else 0
     by_path=defaultdict(list)
@@ -220,7 +220,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                     qualifies=qualifies and latest_primary['n']<max(minimum,params.minimum_block)
                 if not qualifies:
                     interval=min(interval,params.failure_interval)
-                elif recent_check['mode']=='repetidas' and not (manual_adverse or registered_error or linked_adverse):
+                elif recent_check['mode']=='repetidas' and profile.review_strategy!='coverage_v3' and not (manual_adverse or registered_error or linked_adverse):
                     # O bom resultado posterior permite espaçar a checagem de
                     # um sinal curto, mantendo o baixo acerto em novas visível.
                     interval=max(interval,params.first_interval)
@@ -326,7 +326,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                        'days_without_contact':age,'review_interval_days':interval,'priority':priority,'evidence_priority':evidence_priority,'status':status,'target_accuracy':profile.target_accuracy,'minimum_block':profile.min_block,
                        'retention_due':retention_due,'theme_review_due':theme_due,
                        'review_committed':committed,'review_origin':'retorno de respostas' if pending else 'acompanhamento de cartões' if topic.get('cards_reduced_day') else 'blocos registrados' if committed else 'fila inicial',
-                       'initial_contact_deadline':(_date(last)+timedelta(days=profile.max_contact_gap)).isoformat() if not committed and seen and last else None,
+                       'initial_contact_deadline':(_date(last)+timedelta(days=min(30,profile.max_contact_gap) if profile.review_strategy=='coverage_v3' else profile.max_contact_gap)).isoformat() if not committed and seen and last else None,
                        'domain_evidence':domain_evidence(seen,snapshot if snapshot_current else None,phase=='dominado',bool(low_accuracy or manual_adverse or registered_error),profile.target_accuracy),
                        'importance':importance,'incidence_strength':incidence_strength,'incidence_known':topic['topic_id'] in incidence.get('known_topic_ids',[]),'score':score,'reason':reason,'available_new':available,'bank_balance_uncertain':balance_uncertain,
                        'theme_incidence':incidence.get('theme_weights',{}).get(topic['topic_id'],0),
@@ -342,6 +342,8 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                 completed_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of),
                 representative_today=sum(e['questions'] for e in entries if e['kind']=='bloco' and e['day']==as_of and not e.get('review_of')))
         states[-1].update(question_dose(states[-1],profile,entries,as_of))
+        if profile.review_strategy=='coverage_v3':
+            states[-1]['coverage_stage']=min(3,len(spacing.get('coverage_days',[])))
         if repeat_recheck and not states[-1].get('weak_recent_transfer'):
             states[-1].update(spaced_repeat_recheck=repeat_recheck,
                 dose_reason='Confirme com questões novas ou mistas após o bom acerto em repetidas.')

@@ -410,8 +410,9 @@ class Target(Input):
 
 
 class ReviewStrategy(Input):
-    strategy: Literal['legacy_v1', 'balanced_v2']
+    strategy: Literal['legacy_v1', 'balanced_v2', 'coverage_v3']
     return_mode: Literal['linked', 'theme']
+    weekly_questions: Int | None = None
 
 
 class FinalReview(Input):
@@ -1287,6 +1288,9 @@ def feature_routes(storage, authenticate, write_access):
             changes = grouping_history(s)
             return {'mode': view['profile']['grouping_mode'], 'paths': view['profile']['grouping_paths'],
                     'candidates': view['grouping_candidates'],
+                    'active_groups': [{'path':t['path'],'members':t['group_member_paths']}
+                                      for t in view['planning_states'] if t.get('group_members')],
+                    'planning_units':len(view['planning_states']),
                     'history': [{k: r[k] for k in ('id', 'created_day', 'previous', 'mode') if k in r}
                                 for r in reversed(changes)]}
         return run(read)

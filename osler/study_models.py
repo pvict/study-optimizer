@@ -99,6 +99,8 @@ class AdaptiveProfile:
     return_mode: str = 'linked'
     grouping_mode: str = 'osler'
     grouping_paths: list[list[str]] = field(default_factory=list)
+    coverage_max_gap: int = 60
+    weekly_questions: int = 0
 
     @property
     def parameters(self):
@@ -113,7 +115,7 @@ class AdaptiveProfile:
         paths=[tuple(normalize_path(p)) for p in self.grouping_paths]
         if len(paths)!=len(set(paths)) or any(a!=b and a==b[:len(a)] for a in paths for b in paths):
             raise ValueError('Agrupamentos não podem se sobrepor.')
-        if not isinstance(self.review_strategy,str) or self.review_strategy not in {'legacy_v1','balanced_v2'}: raise ValueError('Estratégia de revisão inválida.')
+        if not isinstance(self.review_strategy,str) or self.review_strategy not in {'legacy_v1','balanced_v2','coverage_v3'}: raise ValueError('Estratégia de revisão inválida.')
         if not isinstance(self.exam_weight_basis,str) or self.exam_weight_basis and (len(self.exam_weight_basis)!=64 or any(c not in '0123456789abcdef' for c in self.exam_weight_basis)):
             raise ValueError('Confirmação de pesos inválida. Refaça a prévia em Minhas provas.')
         self.parameters
@@ -135,6 +137,8 @@ class AdaptiveProfile:
         _number(self.recent_days, 'Janela recente', positive=True, integer=True, maximum=730)
         _number(self.min_block,'Mínimo por bloco',positive=True,integer=True,maximum=100)
         _number(self.max_contact_gap,'Intervalo máximo',positive=True,integer=True,maximum=90)
+        _number(self.coverage_max_gap,'Intervalo máximo de cobertura',positive=True,integer=True,maximum=90)
+        _number(self.weekly_questions,'Meta semanal',integer=True,maximum=7000)
         if not isinstance(self.institution_weights,dict) or any(not isinstance(k,str) or not k.strip() for k in self.institution_weights):
             raise ValueError('Instituições inválidas.')
         if len(set(normalize_path(list(self.institution_weights)))) != len(self.institution_weights):

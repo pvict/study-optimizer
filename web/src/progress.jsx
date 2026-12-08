@@ -264,6 +264,22 @@ function Mentor({onSaved}) {
   const resource = useResource('mentor');
   return <Load resource={resource}>{data => <div className="stack">
     <Section title="Orientação do mentor">
+      {data.weekly_routine && <div className="stack">
+        <Metrics items={[[ 'Questões nesta semana', `${data.weekly_routine.actual} / ${data.weekly_routine.goal}` ],
+          ['Carga possível',data.weekly_routine.planned],['Provas completas',data.readiness.exams.length]]}/>
+        <Details title="Distribuição da semana">
+          <PageTable rows={data.weekly_routine.days} columns={[[ 'Dia',r=>dayLabel(r.day)],['Feitas',r=>r.actual],['Previstas',r=>r.planned],
+            ['Atividade',r=>r.estimated_mock?'Simulado · estimativa':({protegido:'Programação protegida',flexivel:'Estudo',realizado:'Realizado',descanso:'Descanso',externo:'Externo',simulado:'Simulado'}[r.kind]||r.kind)]]}/>
+        </Details>
+      </div>}
+      {data.coverage_cycles && <Details title="Cobertura dos ciclos de revisão">
+        <PageTable rows={[
+          ['Questões registradas ou histórico',data.coverage_cycles.practiced],['1ª revisão medida',data.coverage_cycles.first_review],
+          ['2ª revisão medida',data.coverage_cycles.second_review],
+        ]} columns={[[ 'Etapa',r=>r[0]],['Temas',r=>`${r[1].count}/${data.coverage_cycles.total}`],
+          ['Incidência coberta',r=>percentLabel(r[1].weighted_pct)]]}/>
+        <small>{data.coverage_cycles.history_unknown_cycles} temas têm histórico de questões, mas ciclos ainda não medidos no app. Agrupamentos não atribuem domínio aos subtemas.</small>
+      </Details>}
       {data.recommendations.map(row => <article className="list-row study-subject" key={row.id}>
         <strong>{row.title}</strong><small>{row.detail}</small>
       </article>)}

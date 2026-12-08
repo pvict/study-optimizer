@@ -287,10 +287,24 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         dated=sorted(sessions,key=lambda s:(s['entry']['day'],s['id']))
         measured=[e['entry']['minutes']/e['entry']['questions'] for e in dated
                   if e['entry']['kind']=='bloco' and e['entry'].get('minutes') and e['entry']['questions']>0][-20:]
-        effective=replace(profile,minutes_per_question=max(.25,median(measured))) if measured else profile
+        effective=replace(profile,max_contact_gap=profile.coverage_max_gap) if profile.review_strategy=='coverage_v3' else profile
+        if measured: effective=replace(effective,minutes_per_question=max(.25,median(measured)))
         card_context={'day':as_of,'catalog':all_topics,'sessions':sessions,'profile':profile,
                       'contacts':contacts,'datasets':datasets}
         agenda=self.agenda.active(sessions,as_of,card_context=card_context) if _agenda_override is None else _agenda_override
+        daily_capture=None
+        if effective.review_strategy=='coverage_v3':
+            daily_capture=next((r['plan'] for r in reversed(self.agenda.daily_plans()) if r['plan']['date']==as_of),None)
+        if effective.review_strategy=='coverage_v3' and effective.weekly_questions:
+            from .weekly_routine import weekly_routine
+            from .mock_exams import MockExams
+            agenda=deepcopy(agenda)
+            # Projeções podem reutilizar uma agenda que já teve cálculo semanal.
+            for existing in agenda['overrides'].values(): existing.pop('weekly_ordinary_limit',None)
+            frozen=daily_capture.get('target_questions') if daily_capture else None
+            weekly=weekly_routine(effective,as_of,self.store.days(),agenda,sessions,MockExams(self.repository).active(),frozen_today=frozen)
+            for key,limit in weekly['limits'].items(): agenda['overrides'].setdefault(key,{})['weekly_ordinary_limit']=limit
+            agenda['weekly_routine']=weekly['current']
         if profile.start_date:
             agenda=deepcopy(agenda)
             for reservation in agenda['rows']:
@@ -350,11 +364,17 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         fragments=fragment_history(all_topics,sessions)
         planning_topics=planning_frontier(planning_topics,effective.min_block,blocked=blocked,recorded=fragments,
                                           reserved_paths=(t['path'] for t in all_topics))
-        if effective.return_mode=='linked':
+        if effective.review_strategy=='coverage_v3' and effective.grouping_mode=='balanced':
+            from .coverage_retention import coverage_fragment_frontier
+            today_topics={item['topic_id'] for item in (daily_capture or {}).get('items',[])}
+            planning_topics=coverage_fragment_frontier(planning_topics,states,effective.min_block,blocked=blocked|today_topics,
+                recorded=fragments,reserved_paths=(t['path'] for t in all_topics))
+        if effective.return_mode=='linked' or effective.review_strategy=='coverage_v3':
             pending_ids={t['topic_id'] for t in planning_topics}
             for path,group in fragments.items():
                 members=set(group['group_members'])
-                if path not in pending_paths or group['topic_id'] in pending_ids or members&blocked or not members<=pending_ids:
+                retained=(effective.return_mode=='linked' and path in pending_paths) or (effective.review_strategy=='coverage_v3' and group['topic_id'] in blocked)
+                if not retained or group['topic_id'] in pending_ids or members&blocked or not members<=pending_ids:
                     continue
                 pending_ids.difference_update(members)
                 planning_topics=[t for t in planning_topics if t['topic_id'] not in members]

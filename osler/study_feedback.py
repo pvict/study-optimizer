@@ -46,7 +46,7 @@ def result_feedback(view,session_id):
         level,message='warning','Este bloco pede reforço: menos de 60% das respostas tiveram acerto com convicção.'
     else:
         level,message='warning',f'Convicção abaixo da meta de {target:g}%. Retome as respostas erradas e as que acertou sem segurança.'
-    balanced=view['profile'].get('review_strategy')=='balanced_v2'
+    balanced=view['profile'].get('review_strategy') in {'balanced_v2','coverage_v3'}
     if balanced and e['kind']=='bloco':
         if accuracy is None: level,message='info','Acerto não informado. Falta uma medição objetiva para ajustar a revisão do tema.'
         elif accuracy<60: level,message='warning','O bloco teve menos de 60% de acertos. Confira os erros antes do próximo contato.'

@@ -191,8 +191,25 @@ def mentor_report(service, view, results, targets, records, cards):
                     offset=(_date(day)-_date(r['end'])).days-1)} for r in checkins[:8]]
     readiness = exam_readiness(day,results,targets,view['profile']['target_accuracy'])
     recommendations = study_recommendations(correction,priorities['areas'],priorities['coverage'],checkin,week,view['plan'],previous=previous)
+    weekly=view['agenda'].get('weekly_routine')
+    cycles=None
+    if view['profile']['review_strategy']=='coverage_v3':
+        from .coverage_retention import coverage_summary
+        cycles=coverage_summary(view['states'])
+        if weekly and weekly['shortfall']:
+            recommendations.insert(0,{'id':'weekly_capacity','title':'Ajustar a meta semanal à capacidade',
+                'detail':f"A rotina permite cerca de {weekly['planned']} questões nesta semana para uma referência de {weekly['goal']}. Não compense com maratonas; ajuste dias ou reduza a meta se essa diferença persistir.", 'route':'Configuração e dados'})
+        if len(readiness['exams'])<20:
+            recommendations.append({'id':'full_exam_goal','title':'Acumular experiência em provas completas',
+                'detail':f"{len(readiness['exams'])} provas completas registradas. Referência anual de 20 ou mais, adaptada ao prazo e à rotina; corrija os erros antes de repetir.", 'route':'Simulados'})
+        for target in targets:
+            t=target['target']; gap=(_date(t['exam_date'])-_date(day)).days
+            if 0<=gap<=14:
+                recommendations.append({'id':'final_'+target['target_id'],'title':'Preparar revisão final · '+t['institution'],
+                    'detail':f"Faltam {gap} dias. Priorize erros persistentes e temas de maior incidência nessa banca; confira a prévia da revisão final.", 'route':'Minhas provas'})
     return {'week':week,'previous':previous,'readiness':readiness,'correction':correction,
             'priorities':priorities,'checkin':checkin,'recommendations':recommendations,'time_history':time_history,
+            'weekly_routine':weekly,'coverage_cycles':cycles,
             'area_training':area_training_summary(day,results),
             'card_remaining':cards['remaining'] if cards['active'] else None,
             'today_target':view['plan']['target_questions']}

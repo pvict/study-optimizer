@@ -142,7 +142,7 @@ def render_topic_table(service,go_record):
                  format_func=lambda name: name+' · '+str(len(all_rows) if name=='Todas' else area_counts[name]))
         mode='Todas' if cumulative else more_filters.selectbox('Questões',list(MODES),key='statistics_mode')
         detail=more_filters.checkbox('Exibir mais estatísticas',key='statistics_detail')
-        more_filters.caption(('Estado atual: na estratégia equilibrada, Dominados exigem acerto na meta, amostra suficiente, encontros espaçados e revisão em dia; convicção é complementar. ' if view['profile'].get('review_strategy')=='balanced_v2' else 'Estado atual: Dominados têm convicção em blocos, amostra suficiente e revisão em dia; ')+ 'Aprendendo inclui medição pendente; Em alerta inclui baixo rendimento ou revisão vencida. Não vistos entram por incidência. O período filtra os resultados, sem redefinir o estado atual.')
+        more_filters.caption(('Estado atual: na estratégia equilibrada, Dominados exigem acerto na meta, amostra suficiente, encontros espaçados e revisão em dia; convicção é complementar. ' if view['profile'].get('review_strategy') in {'balanced_v2','coverage_v3'} else 'Estado atual: Dominados têm convicção em blocos, amostra suficiente e revisão em dia; ')+ 'Aprendendo inclui medição pendente; Em alerta inclui baixo rendimento ou revisão vencida. Não vistos entram por incidência. O período filtra os resultados, sem redefinir o estado atual.')
     rows=topic_statistics(specific_states,view['sessions'],period,reference,mode)
     rows=[r for r in rows if tuple(normalize_path(r['Caminho'].split(' → '))) not in aggregate_paths]
     if search:
@@ -221,7 +221,7 @@ def render_topic_table(service,go_record):
     if layout=='Lista':
         cards=_topic_card_rows(rows,specific_states,view['sessions'],period,reference,mode)
         open_paths={tuple(normalize_path(e['path'])) for e in ErrorStore(service.repository).active(today_local().isoformat())}
-        _topic_list(cards,signature,go_record,cumulative,view['profile'].get('review_strategy')=='balanced_v2',open_error_paths=open_paths)
+        _topic_list(cards,signature,go_record,cumulative,view['profile'].get('review_strategy') in {'balanced_v2','coverage_v3'},open_error_paths=open_paths)
     else:
         explain('Selecione uma linha para agir no tema. Deslize a tabela para ver mais colunas ou escolha Lista.')
         selected=st.dataframe(displayed,hide_index=True,width='stretch',height=510,key='study_topics_table_'+signature,on_select='rerun',selection_mode='single-row',

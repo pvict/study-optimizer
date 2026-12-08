@@ -104,7 +104,7 @@ def render_result_feedback(view,session_id):
             if feedback.get('coordinated_return'):
                 st.info(f"Retorno coordenado em {_date_label(pending['due_date'])}: as {pending['questions']} respostas ainda sem convicção entram no mesmo bloco de {feedback['next_questions']} questões no total. Registre o lote vinculado e o complemento separadamente para preservar as contagens.")
             else:
-                extra='Registre pelo lote vinculado; a agenda combina os encontros próximos no mesmo orçamento.' if view['profile'].get('review_strategy')=='balanced_v2' else 'Esse lote fica separado da revisão completa do tema.'
+                extra='Registre pelo lote vinculado; a agenda combina os encontros próximos no mesmo orçamento.' if view['profile'].get('review_strategy') in {'balanced_v2','coverage_v3'} else 'Esse lote fica separado da revisão completa do tema.'
                 st.info(f"{pending['questions']} respostas deste registro ainda sem convicção · retorno em {_date_label(pending['due_date'])}. "+extra)
         elif e['kind']=='bloco' and feedback['conviction_pct'] is None:
             st.caption('Sem a contagem de convicção, não foi criado um lote de erros e chutes para este bloco.')

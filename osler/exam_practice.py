@@ -17,7 +17,7 @@ CORRECTION_MAX=14
 
 def broad_coverage(profile):
     """Modo operacional de amplitude escolhido via mínimo e vagas da rotina."""
-    return profile.review_strategy=='balanced_v2' and profile.min_block<=8 and profile.max_topics>=6
+    return profile.review_strategy in {'balanced_v2','coverage_v3'} and profile.min_block<=8 and profile.max_topics>=6
 
 
 def correction_sources(row):

@@ -109,22 +109,53 @@ function ReviewStrategy({onSaved}) {
   const resource = useResource('profile');
   return <Section title="Estratégia de revisão">
     <Details title="Comparar estratégias e retornos">
-      <Load resource={resource}>{data => <ReviewForm
-        prepare={f => study('strategy/preview', {strategy: f.get('strategy'), return_mode: f.get('return_mode')})}
-        save={p => study('strategy/apply', {preview: p.preview})}
-        summary={p => <PageTable rows={[{label: 'Atual', ...p.before}, {label: 'Proposta', ...p.after}]}
-          columns={[[ 'Estratégia', r => r.label ], ['Questões previstas hoje', r => r.today_questions],
-            ['Temas de hoje', r => r.today.length]]}/>}
-        onSaved={() => {resource.refresh(); onSaved('Estratégia de revisão atualizada.');}} reviewLabel="Ver prévia" label="Aplicar estratégia">
-        <Choose label="Política de revisão" name="strategy" defaultValue={data.configured_profile.review_strategy} options={[
-          ['legacy_v1', 'Anterior · convicção como critério central'], ['balanced_v2', 'Equilibrada · acerto, amostra e retenção'],
-        ]}/>
-        <Choose label="Retornos de erros e chutes" name="return_mode" defaultValue={data.configured_profile.return_mode} options={[
-          ['linked', 'Retorno vinculado'], ['theme', 'Revisão por tema'],
-        ]}/>
-      </ReviewForm>}</Load>
+      <Load resource={resource}>{data => <StrategyForm key={data.id} data={data} onSaved={() => {
+        resource.refresh(); onSaved('Estratégia de revisão atualizada.');
+      }}/>}</Load>
     </Details>
   </Section>;
+}
+
+function StrategyForm({data, onSaved}) {
+  const profile=data.configured_profile;
+  const [strategy,setStrategy]=useState(profile.review_strategy);
+  const [weekly,setWeekly]=useState(profile.review_strategy==='coverage_v3' ? (profile.weekly_questions ?? 425) : (profile.weekly_questions || 425));
+  return <ReviewForm prepare={f => study('strategy/preview', {strategy, return_mode: f.get('return_mode'),
+    ...(strategy==='coverage_v3' ? {weekly_questions:Number(weekly)} : {})})}
+    save={p => study('strategy/apply', {preview:p.preview})} summary={p => <StrategyPreview preview={p}/>}
+    onSaved={onSaved} reviewLabel="Ver prévia" label="Aplicar estratégia">
+    <Choose label="Política de revisão" name="strategy" value={strategy} onChange={e=>setStrategy(e.target.value)} options={[
+      ['legacy_v1','Anterior · convicção'],['balanced_v2','Equilibrada · acerto e amostra'],['coverage_v3','Cobertura e retenção'],
+    ]}/>
+    <Choose label="Retornos de erros e chutes" name="return_mode" defaultValue={profile.return_mode} options={[
+      ['linked','Retorno vinculado'],['theme','Revisão por tema'],
+    ]}/>
+    {strategy==='coverage_v3' && <>
+      <NumberField label="Meta semanal de questões (0 desliga)" min={0} max={7000} value={weekly} onChange={e=>setWeekly(e.target.value)} required/>
+      <Details title="Como funciona"><small>A meta inclui questões de listas e provas. A rotina distribui a carga até o limite de cada dia; compromissos e registros permanecem protegidos. Bons resultados com amostra suficiente permitem intervalos maiores.</small></Details>
+    </>}
+  </ReviewForm>;
+}
+
+function StrategyPreview({preview:p}) {
+  const value=(r,key)=>`${integer.format(r.before[key])} → ${integer.format(r.after[key])}`;
+  const [page,setPage]=useState(1), perPage=12;
+  const week=p.after.weekly_routine;
+  return <div className="stack">
+    <Metrics items={[[ 'Unidades de estudo', `${p.before.planning_units} → ${p.after.planning_units}` ],
+      ['Questões restantes hoje',`${p.before.today_questions} → ${p.after.today_questions}`]]}/>
+    {week && <><Metrics items={[[ 'Meta semanal',week.goal ],['Carga possível nesta semana',week.planned]]}/>
+      {week.shortfall>0 && <p className="notice">Faltam {week.shortfall} vagas para a meta semanal dentro da rotina atual. Os limites não serão ultrapassados.</p>}</>}
+    <PageTable rows={p.horizons||[]} columns={[[ 'Horizonte',r=>`${r.days} dias`],
+      ['Temas no escopo',r=>value(r,'individual_scope')],['Novos no escopo',r=>value(r,'new_individual_scope')],
+      ['Reforços de prova',r=>value(r,'reinforced_topics')],['Questões de listas e treinos',r=>value(r,'questions')]]}/>
+    <small>Prévia de próximos contatos, não resultados futuros. O escopo de um agrupamento não comprova que todos os subtemas foram praticados.</small>
+    {p.new_groups?.length>0 && <Details title={`Novos agrupamentos (${p.new_groups.length})`}>
+      <PageTable rows={p.new_groups.slice((page-1)*perPage,page*perPage)} columns={[
+        ['Categoria',r=>labelPath(r.path.slice(0,-1))],['Subtemas',r=>r.members.map(m=>m.at(-1)).join(' · ')],
+      ]}/><Pager page={page} pages={Math.ceil(p.new_groups.length/perPage)} onChange={setPage}/>
+    </Details>}
+  </div>;
 }
 
 function Institutions({onSaved}) {
@@ -204,8 +235,19 @@ function GroupingForm({data, onSaved}) {
   const [paths, setPaths] = useState(data.paths.map(labelPath));
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [groupPage,setGroupPage]=useState(1);
+  const [groupSearch,setGroupSearch]=useState('');
   const rows = data.candidates.filter(r => fold(labelPath(r.path)).includes(fold(search)));
+  const groups=(data.active_groups || []).filter(r => fold([...r.path,...r.members.map(m=>m.at(-1))].join(' ')).includes(fold(groupSearch)));
   return <Section title="Divisão das revisões">
+    {!!data.active_groups?.length && <Details title={`${data.active_groups.length} grupos na agenda · ${data.planning_units} unidades`}>
+      <Field label="Buscar grupo ou subtema" type="search" value={groupSearch} onChange={e=>{setGroupSearch(e.target.value);setGroupPage(1);}}/>
+      <PageTable rows={groups.slice((groupPage-1)*12,groupPage*12)} columns={[
+        ['Grupo',r=>labelPath(r.path)],['Subtemas',r=><Details title={`${r.members.length} subtemas`}>
+          <ul>{r.members.map(path=><li key={labelPath(path)}>{path.at(-1)}</li>)}</ul>
+        </Details>],
+      ]}/><Pager page={groupPage} pages={Math.ceil(groups.length/12)} onChange={setGroupPage}/>
+    </Details>}
     <ReviewForm prepare={() => study('groupings/preview', {mode, paths: mode === 'custom'
       ? data.candidates.filter(row => paths.includes(labelPath(row.path))).map(row => row.path) : []})}
       save={p => study('groupings/apply', {preview: p.preview})} label="Aplicar divisão" reviewLabel="Comparar calendário"

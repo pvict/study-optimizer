@@ -61,7 +61,7 @@ def _distribution_settings(service,plan):
 
 def _block_controls(service,view,item,day,go_record,go_review,hero=False):
     mode='mistas' if item.get('manual_pending') or item['new_questions'] and item['repeat_questions'] else 'repetidas' if item['repeat_questions'] else 'novas'
-    if view['profile'].get('review_strategy')=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'}:
+    if view['profile'].get('review_strategy') in {'balanced_v2','coverage_v3'} and item.get('review_kind') in {'lot_only','combined'}:
         render_review_parts(item,day,go_record,go_review,'study',primary=hero)
     elif item.get('review_kind')=='lot_only':
         lots=[lot for lot in item['pending_reviews'] if lot['due_date']<=day]

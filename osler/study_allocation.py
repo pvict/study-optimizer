@@ -79,7 +79,7 @@ def practice_minimum(topic,minimum):
 
 def practice_capacity(topic,profile):
     capacity=topic['total']
-    if profile.review_strategy=='balanced_v2' and topic_is_new(topic) and topic['total']<profile.min_block and topic.get('review_kind')!='lot_only':
+    if profile.review_strategy in {'balanced_v2','coverage_v3'} and topic_is_new(topic) and topic['total']<profile.min_block and topic.get('review_kind')!='lot_only':
         capacity=max(topic['total'],topic.get('recommended_questions',topic['total']))
     return min(capacity,topic.get('automatic_remaining',capacity),topic.get('forecast_bank_remaining',capacity))
 
@@ -113,7 +113,7 @@ def category_allocation(available,states,profile,budget,day_target,today):
     available=[t for t in available if not topic_is_new(t) or t['total']>=profile.min_block]
     pools=[sorted((t for t in available if topic_is_new(t)),key=new_topic_order),
            [t for t in available if not topic_is_new(t)]]
-    balanced=profile.review_strategy=='balanced_v2'
+    balanced=profile.review_strategy in {'balanced_v2','coverage_v3'}
     minimum=profile.min_block if balanced else min(profile.min_block,budget)
     def floor(t):
         bank_floor=practice_minimum(t,minimum)
@@ -135,7 +135,7 @@ def category_allocation(available,states,profile,budget,day_target,today):
                 result.append((t,required))
                 used+=required
         return result
-    capped=profile.workload_mode=='adaptive' or profile.review_strategy=='balanced_v2'
+    capped=profile.workload_mode=='adaptive' or profile.review_strategy in {'balanced_v2','coverage_v3'}
     new_picks=[pick(pools[0],want_new,n) for n in range(profile.max_topics+1)]
     review_picks=[pick(pools[1],want_reviews,n) for n in range(profile.max_topics+1)]
     protected_floor=min(want_new,max(0,round(day_target*min(profile.new_share,profile.minimum_new_share))-done_new-round(unknown*profile.new_share))) if profile.workload_mode=='adaptive' and any(t.get('intake_protected') for t in pools[0]) else 0

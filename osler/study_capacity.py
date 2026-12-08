@@ -28,7 +28,7 @@ def practice_state(state,day,profile):
     due=sum(lot['questions'] for lot in state.get('pending_reviews',[]) if lot['due_date']<=day)
     theme_due=state.get('theme_review_due',state.get('next_review'))
     only_lot=bool(due and (not theme_due or theme_due>day))
-    if profile.review_strategy=='balanced_v2':
+    if profile.review_strategy in {'balanced_v2','coverage_v3'}:
         representative=state.get('representative_today',0) if state.get('activity_day')==day else 0
         credits=sum(c['questions'] for c in state.get('coordinated_credits',[]) if theme_due and c['date']<=day and
                     abs((_date(c['date'])-_date(theme_due)).days)<=2 and (_date(day)-_date(theme_due)).days<=2)
@@ -75,7 +75,7 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
             i=max(0,(_date(max(lot['due_date'],t.get('reschedule_date') or day))-start).days)
             if i<HORIZON: lots_by_day[i]=lots_by_day.get(i,0)+lot['questions']
         for i,q in lots_by_day.items():
-            amount=max(per_day.get(i,0),q) if profile.review_strategy=='balanced_v2' else max(profile.min_block,q)
+            amount=max(per_day.get(i,0),q) if profile.review_strategy in {'balanced_v2','coverage_v3'} else max(profile.min_block,q)
             per_day[i]=max(per_day.get(i,0),min(t['total'],amount))
         if 0 in per_day:
             per_day[0]=max(0,per_day[0]-allocated_questions.get(t['topic_id'],0))

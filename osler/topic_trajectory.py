@@ -12,6 +12,9 @@ BANK_CYCLES_NOTE='Banco pequeno: repetir o mesmo conjunto não mede aprendizado 
 
 def question_dose(state,profile,entries=(),as_of=None):
     """Política inicial explícita: necessidade + incerteza + relevância, não dose clínica validada."""
+    if profile.review_strategy=='coverage_v3':
+        from .coverage_retention import coverage_dose
+        return coverage_dose(state,profile,entries,as_of)
     if profile.review_strategy=='balanced_v2':
         from .balanced_reviews import balanced_dose
         return balanced_dose(state,profile,entries,as_of)
@@ -91,6 +94,12 @@ def question_dose(state,profile,entries=(),as_of=None):
 
 
 def next_stage(state,as_of=None):
+    if 'coverage_days' in state.get('spacing',{}):
+        days=[d for d in state['spacing']['coverage_days'] if not as_of or d<as_of]
+        if len(days)>=3: return len(days),'Manutenção'
+        if len(days)==2: return 2,'Revisão 2'
+        if len(days)==1: return 1,'Revisão 1'
+        return 0,'Primeiro contato' if state['status']=='sem_registro' else 'Diagnóstico'
     days=state['spacing']['block_days']
     if as_of: days=[d for d in days if d<as_of]
     if days: return len(days),'Revisão '+str(len(days))

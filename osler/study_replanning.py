@@ -107,7 +107,10 @@ def effective_routine(profile,config,override):
         total=q if 'recovery_limit' in override or config.get('effective_goal') else min(1000,q+override['extra_questions'])
         if not total:return profile,0
         return replace(profile,new_share=q*profile.new_share/total),max(0,total-override.get('area_reserved',0))
-    return (replace(profile,new_share=0) if override.get('mode') in {'reviews','final_review'} else profile),max(0,q-override.get('area_reserved',0))
+    ordinary=max(0,q-override.get('area_reserved',0))
+    if profile.review_strategy=='coverage_v3' and 'weekly_ordinary_limit' in override:
+        ordinary=min(ordinary,override['weekly_ordinary_limit'])
+    return (replace(profile,new_share=0) if override.get('mode') in {'reviews','final_review'} else profile),ordinary
 
 
 def preview_replan(backlog,profile,start,days,mode,settings,existing,extra_questions=20,dates=None,usage=None,previous_overrides=None,blocked_topics=None):

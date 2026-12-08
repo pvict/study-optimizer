@@ -4,7 +4,8 @@ from datetime import timedelta
 from math import ceil
 from .planning import _date
 
-STRATEGIES={'legacy_v1':'Anterior · convicção como critério central','balanced_v2':'Equilibrada · acerto, amostra e retenção'}
+STRATEGIES={'legacy_v1':'Anterior · convicção como critério central','balanced_v2':'Equilibrada · acerto, amostra e retenção',
+            'coverage_v3':'Cobertura e retenção'}
 COORDINATION_DAYS=2
 
 
@@ -329,7 +330,7 @@ def review_parts(item,day):
 
 
 def first_block_action(item,day,strategy):
-    if strategy=='balanced_v2' and item.get('review_kind') in {'lot_only','combined'}:
+    if strategy in {'balanced_v2','coverage_v3'} and item.get('review_kind') in {'lot_only','combined'}:
         parts=review_parts(item,day)
         if parts['lots']:return {'kind':'lot','entry':parts['lots'][0]}
         return {'kind':'record','topic_id':item['topic_id'],'questions':parts['complement'],'mode':'mistas'}
