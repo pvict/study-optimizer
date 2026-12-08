@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import {CoverageMentor} from './coverage.jsx';
 import {TrendChart} from './study-chart.jsx';
 import {ExtraList, ResultsList} from './study-day.jsx';
 import {
@@ -20,7 +21,7 @@ export function Progress({onStudy, onSaved, generation, initialTab = 'history'})
       {section === 'history' && <Evolution/>}
       {section === 'attention' && <Attention onStudy={onStudy} key={generation}/>}
       {section === 'topics' && <TopicStats onStudy={onStudy} onSaved={onSaved} key={generation}/>}
-      {section === 'mentor' && <Mentor onSaved={onSaved}/>}
+      {section === 'mentor' && <Mentor onSaved={onSaved} onStudy={onStudy} generation={generation}/>}
       {section === 'results' && <ResultsList onStudy={onStudy} onSaved={onSaved} key={generation}/>}
       {section === 'errors' && <StudyErrors onSaved={onSaved} key={generation}/>}
       {section === 'goal' && <Goal/>}
@@ -260,9 +261,10 @@ function chartPoints(rows, field) {
   return rows.map(row => ({date:row.date, value:row[field]}));
 }
 
-function Mentor({onSaved}) {
-  const resource = useResource('mentor');
+function Mentor({onSaved, onStudy, generation}) {
+  const resource = useResource(`mentor?refresh=${generation}`);
   return <Load resource={resource}>{data => <div className="stack">
+    <CoverageMentor data={data.exam_coverage} revision={data.token} onStudy={onStudy}/>
     <Section title="Orientação do mentor">
       {data.weekly_routine && <div className="stack">
         <Metrics items={[[ 'Questões nesta semana', `${data.weekly_routine.actual} / ${data.weekly_routine.goal}` ],
@@ -272,14 +274,6 @@ function Mentor({onSaved}) {
             ['Atividade',r=>r.estimated_mock?'Simulado · estimativa':({protegido:'Programação protegida',flexivel:'Estudo',realizado:'Realizado',descanso:'Descanso',externo:'Externo',simulado:'Simulado'}[r.kind]||r.kind)]]}/>
         </Details>
       </div>}
-      {data.coverage_cycles && <Details title="Cobertura dos ciclos de revisão">
-        <PageTable rows={[
-          ['Questões registradas ou histórico',data.coverage_cycles.practiced],['1ª revisão medida',data.coverage_cycles.first_review],
-          ['2ª revisão medida',data.coverage_cycles.second_review],
-        ]} columns={[[ 'Etapa',r=>r[0]],['Temas',r=>`${r[1].count}/${data.coverage_cycles.total}`],
-          ['Incidência coberta',r=>percentLabel(r[1].weighted_pct)]]}/>
-        <small>{data.coverage_cycles.history_unknown_cycles} temas têm histórico de questões, mas ciclos ainda não medidos no app. Agrupamentos não atribuem domínio aos subtemas.</small>
-      </Details>}
       {data.recommendations.map(row => <article className="list-row study-subject" key={row.id}>
         <strong>{row.title}</strong><small>{row.detail}</small>
       </article>)}

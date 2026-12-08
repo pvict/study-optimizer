@@ -7,11 +7,11 @@ from .study_calendar import iter_forecast_calendar
 from .study_allocation import fits_recovery_bank, has_small_bank
 
 
-def forecast_topic_contacts(service,view):
+def forecast_topic_contacts(service,view,*,max_days=548):
     day=view['date']; token=service.agenda.token(); p=AdaptiveProfile(**view['profile'])
     if view.get('planning_token')!=token:
         raise ValueError('O plano mudou. Atualize a tabela para calcular as próximas revisões.')
-    days=min(548,(_date(p.exam_date)-_date(day)).days+1)
+    days=min(max_days,(_date(p.exam_date)-_date(day)).days+1)
     if days<=0: return {'contacts':{},'end':day,'finished':True}
     settings=service.store.days()
     end=(_date(day)+timedelta(days=days-1)).isoformat()

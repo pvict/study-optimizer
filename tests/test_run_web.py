@@ -294,6 +294,13 @@ def test_coverage_review_strategy_preview_apply_and_reverse(scenario):
         assert mentor.status_code == 200, mentor.text
         assert mentor.json()['weekly_routine']['goal'] == 425
         assert mentor.json()['coverage_cycles']['total'] > 0
+        current = client.get('/api/today').json()['coverage']
+        report = mentor.json()['exam_coverage']
+        assert current['total'] == report['total']
+        assert current['practiced'] == report['practiced']
+        projection = client.get('/api/study/mentor/coverage-forecast')
+        assert projection.status_code == 200, projection.text
+        assert [row['days'] for row in projection.json()['horizons']] == [30, 60, 90]
         revision = client.post('/api/study/strategy/preview', json={'strategy':profile['review_strategy'], 'return_mode':profile['return_mode']})
         assert revision.status_code == 200, revision.text
         reversed_ = client.post('/api/study/strategy/apply', json={'preview':revision.json()['preview']}, headers=headers)

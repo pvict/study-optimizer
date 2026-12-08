@@ -149,6 +149,20 @@ progress {display: block; width: 100%; height: 6px; margin-top: 10px; appearance
 progress::-webkit-progress-bar {background: var(--line)}
 progress::-webkit-progress-value {background: var(--accent); border-radius: 8px}
 progress::-moz-progress-bar {background: var(--accent)}
+.coverage-widget .coverage-heading {align-items: baseline; gap: 10px}
+.coverage-heading > strong {flex: none; color: var(--accent); font-variant-numeric: tabular-nums}
+.coverage-widget > p {margin: 12px 0 4px; font-size: .86rem}
+.coverage-widget .coverage-focus {margin-top: 8px; overflow-wrap: anywhere}
+.coverage-link {display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; text-align: left}
+.coverage-link .chevron {transform: rotate(-45deg); margin-top: 0}
+.coverage-actions {margin: 0; padding: 0; list-style: none}
+.coverage-actions > li {padding: 12px 0; border-bottom: 1px solid var(--line)}
+.coverage-actions > li:last-child {border-bottom: 0}
+.coverage-action {gap: 12px}
+.coverage-action > div {min-width: 0; overflow-wrap: anywhere}
+.coverage-action .button {flex: none; white-space: nowrap}
+.coverage-actions p {margin: 6px 0 0; font-size: .85rem; color: var(--muted)}
+.coverage-evidence {display: flex; flex-wrap: wrap; gap: 8px 16px}
 :is(progress,.dose,.day,.row small) {font-variant-numeric: tabular-nums}
 
 .month-label {margin: 10px 0 8px}

@@ -169,13 +169,16 @@ def study_recommendations(correction, areas, coverage, checkin, week, today, *, 
 
 
 def mentor_report(service, view, results, targets, records, cards):
+    from .exam_coverage import exam_coverage
     from .home_priorities import priority_analysis
     from .mock_feedback import pending_feedback
     day = view['date']
     history = cards['history']
     week = weekly_window(day,view['sessions'],results,history)
     previous = weekly_window(day,view['sessions'],results,history,offset=7)
-    priorities = priority_analysis(view,service.guide.datasets(),results,records)
+    datasets = service.guide.datasets()
+    priorities = priority_analysis(view,datasets,results,records)
+    coverage = exam_coverage(view, datasets, priorities['errors'])
     feedback = pending_feedback(records,results,day)
     rows = [r for r in view.get('agenda',{}).get('rows',[]) if r.get('correction') and r.get('remaining',0)>0]
     unplanned=[r for r in service.exam_learning_agenda() if r.get('exam_key') and r['source_day']<=day
@@ -209,7 +212,7 @@ def mentor_report(service, view, results, targets, records, cards):
                     'detail':f"Faltam {gap} dias. Priorize erros persistentes e temas de maior incidência nessa banca; confira a prévia da revisão final.", 'route':'Minhas provas'})
     return {'week':week,'previous':previous,'readiness':readiness,'correction':correction,
             'priorities':priorities,'checkin':checkin,'recommendations':recommendations,'time_history':time_history,
-            'weekly_routine':weekly,'coverage_cycles':cycles,
+            'weekly_routine':weekly,'coverage_cycles':cycles,'exam_coverage':coverage,
             'area_training':area_training_summary(day,results),
             'card_remaining':cards['remaining'] if cards['active'] else None,
             'today_target':view['plan']['target_questions']}

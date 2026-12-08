@@ -1,0 +1,112 @@
+import React, {useState} from 'react';
+import {Button, Details, Load, Metrics, PageTable, Section, Tabs, dayLabel, percentLabel, useResource} from './study-ui.jsx';
+
+const number = new Intl.NumberFormat('pt-BR');
+const actions = {
+  reinforce: 'Reforçar', start: 'Começar', measure: 'Ampliar amostra', review: 'Revisar',
+};
+
+export function CoverageWidget({data, openMentor}) {
+  if (!data?.total) return null;
+  return <section className="card coverage-widget" aria-label="Cobertura das provas">
+    <div className="row coverage-heading"><h2>Cobertura das provas</h2><strong>{percentLabel(data.practiced_pct)}</strong></div>
+    <small>{number.format(data.practiced)} de {number.format(data.total)} temas praticados</small>
+    <progress value={data.practiced} max={data.total} aria-label="Temas com prática registrada"/>
+    {data.incident_remaining > 0 && <p>{number.format(data.incident_remaining)} temas que caem nas bancas ainda sem questões.</p>}
+    {data.focus && <small className="coverage-focus">{actions[data.focus.action]} · {data.focus.path.at(-1)}</small>}
+    <button className="text-button coverage-link" onClick={openMentor}>Ver cobertura e prioridades <span className="chevron" aria-hidden="true"/></button>
+  </section>;
+}
+
+function CoverageForecast({revision}) {
+  const [open, setOpen] = useState(false);
+  const forecast = useResource(open ? 'mentor/coverage-forecast?revision=' + encodeURIComponent(revision) : null);
+  return <Details title="Previsão para 30, 60 e 90 dias" onToggle={e => setOpen(e.currentTarget.open)}>
+    {open && <Load resource={forecast}>{data => data.horizons.length ? <>
+      <PageTable rows={data.horizons} columns={[
+        ['Até', row => `${dayLabel(row.until)} · ${row.days} dias`],
+        ['Temas na agenda', row => row.scope],
+        ['Novos individuais', row => row.new_direct],
+        ['Novos em grupo', row => row.new_grouped],
+        ['Incidentes sem prática e sem vaga', row => row.incident_without_slot],
+        ['Cobertura potencial', row => percentLabel(row.potential_pct)],
+      ]}/>
+      <small>A cobertura potencial inclui subtemas dos blocos agrupados. A cobertura medida só muda após o registro de cada subtema.</small>
+    </> : <p>Nenhuma janela futura disponível na rotina atual.</p>}</Load>}
+  </Details>;
+}
+
+function CoverageActions({data, onStudy}) {
+  const [selected, setSelected] = useState(null);
+  const [showAll, setShowAll] = useState(false);
+  const available = Object.keys(actions).filter(id => data.counts[id]);
+  const active = available.includes(selected) ? selected : data.focus?.action;
+  if (!active) return <p>Nenhum tema com prioridade identificada nesta base.</p>;
+  const rows = data.actions[active];
+  return <div className="stack">
+    <Tabs label="Tipo de prioridade" items={available.map(id => [id, `${actions[id]} (${data.counts[id]})`])}
+      value={active} onChange={id => {setSelected(id); setShowAll(false);}}/>
+    <ol className="coverage-actions">
+      {(showAll ? rows : rows.slice(0, 3)).map(row => <li key={row.topic_id}>
+        <div className="row coverage-action">
+          <div><strong>{row.path.at(-1)}</strong><small>{row.path.slice(0, -1).join(' › ')}</small></div>
+          {row.questions > 0 && <Button onClick={() => onStudy({id: row.topic_id, path: row.path, questions: row.questions})}>Abrir tema</Button>}
+        </div>
+        <p>{row.reason}</p>
+        <Details title="Ver evidência">
+          <div className="coverage-evidence">
+            <small>{row.exposure ? `${number.format(row.exposure)} questões no histórico` : 'Sem questões no histórico'}</small>
+            {row.sample > 0 && <small>{row.correct}/{row.sample} acertos em novas ou mistas ({percentLabel(row.accuracy_pct)})</small>}
+            {row.errors > 0 && <small>Erros em {row.errors} {row.errors === 1 ? 'prova ou treino' : 'provas ou treinos'}</small>}
+            {row.incidences.map(item => <small key={item.institutions.join('|')}>
+              {item.unit === 'questoes' ? `${number.format(item.value)} ${item.value === 1 ? 'questão' : 'questões'}` : percentLabel(item.value)} · {item.institutions.join(', ')}
+            </small>)}
+            <small>{row.age === null ? 'Último contato sem data' : `${row.age} dias sem contato`}</small>
+            {row.scheduled && <small>Na agenda em {dayLabel(row.scheduled)}</small>}
+            {row.questions > 0 && <small>Bloco sugerido de {row.questions} questões</small>}
+          </div>
+        </Details>
+      </li>)}
+    </ol>
+    {rows.length > 3 && <button className="text-button" onClick={() => setShowAll(!showAll)}
+      aria-expanded={showAll}>{showAll ? 'Mostrar menos' : `Ver ${rows.length} prioridades`}</button>}
+  </div>;
+}
+
+export function CoverageMentor({data, revision, onStudy}) {
+  if (!data?.total) return <Section title="Cobertura das provas"><p>Importe o Planner para medir a cobertura por tema.</p></Section>;
+  return <Section title="Cobertura das provas">
+    <Metrics items={[
+      ['Temas com prática', `${number.format(data.practiced)} de ${number.format(data.total)}`],
+      ['Incidência conhecida coberta', data.incidence_pct === null ? 'Sem dados' : percentLabel(data.incidence_pct)],
+      ['Temas incidentes sem prática', number.format(data.incident_remaining)],
+    ]}/>
+    <Details title="Cobertura por área e por banca">
+      <PageTable rows={data.areas} columns={[
+        ['Grande área', row => row.area],
+        ['Praticados', row => `${row.practiced}/${row.total} (${percentLabel(row.practiced_pct)})`],
+        ['Incidência coberta', row => percentLabel(row.incidence_pct)],
+        ['Incidentes sem prática', row => row.incident_remaining],
+      ]}/>
+      {data.sources.length > 0 && <PageTable rows={data.sources} columns={[
+        ['Banca ou conjunto', row => row.institutions.join(', ')],
+        ['Temas na fonte', row => row.matched],
+        ['Incidência coberta', row => percentLabel(row.incidence_pct)],
+        ['Incidentes sem prática', row => row.incident_remaining],
+        ['Fonte de', row => dayLabel(row.observed_date)],
+      ]}/>}
+      <small>O percentual usa a incidência específica das tabelas importadas. Uma tabela conjunta só permite avaliar as bancas em conjunto.</small>
+    </Details>
+    <Details title="O que já foi confirmado">
+      <Metrics items={[
+        ['1ª revisão medida', data.first_review], ['2ª revisão medida', data.second_review],
+        ['Temas fortes com revisão em dia', data.maintenance],
+        ['Histórico sem ciclo datado', data.history_without_cycle],
+      ]}/>
+      <small>O histórico de questões conta como prática. As revisões medidas exigem registros espaçados. A ordem considera incidência, erros sem melhora confirmada e tempo sem contato. Para avaliar o acerto, a referência do seu plano é {data.sample_reference} questões novas ou mistas e {percentLabel(data.target_accuracy)} de acerto.</small>
+    </Details>
+    <CoverageForecast revision={revision}/>
+    <h3>Onde agir primeiro</h3>
+    <CoverageActions data={data} onStudy={onStudy}/>
+  </Section>;
+}

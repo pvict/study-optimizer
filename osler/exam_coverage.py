@@ -1,0 +1,179 @@
+"""Cobertura observada e próximos contatos por tema, com incidência documentada."""
+from collections import defaultdict
+from datetime import timedelta
+from math import sqrt
+
+from .incidence import active_incidence_sources
+from .models import normalize_path
+from .planning import _date
+
+
+def coverage_units(states):
+    return {row['topic_id']: row for row in states
+            if not any(row.get(flag) for flag in ('group_members', 'fragment_group', 'historical_aggregate', 'rollup'))}
+
+
+def _percent(part, whole):
+    return round(100 * part / whole, 1) if whole else None
+
+
+def _metrics(rows, weights):
+    practiced = sum(row.get('question_exposure', 0) > 0 for row in rows)
+    mass = sum(weights.get(row['topic_id'], 0) for row in rows)
+    practiced_mass = sum(weights.get(row['topic_id'], 0) for row in rows if row.get('question_exposure', 0) > 0)
+    return {
+        'total': len(rows), 'practiced': practiced, 'remaining': len(rows) - practiced,
+        'practiced_pct': _percent(practiced, len(rows)), 'incidence_pct': _percent(practiced_mass, mass),
+        'incident_remaining': sum(row.get('question_exposure', 0) == 0 and weights.get(row['topic_id'], 0) > 0 for row in rows),
+        'first_review': sum(row.get('spacing', {}).get('coverage_reviews', 0) >= 1 for row in rows),
+        'second_review': sum(row.get('spacing', {}).get('coverage_reviews', 0) >= 2 for row in rows),
+    }
+
+
+def _topic_action(row, exam, weight, incidences, *, day, sample, target, scheduled):
+    exposure = row.get('question_exposure', 0)
+    performance = row.get('performance') or {}
+    exact = row.get('performance_source') in {'novas', 'mistas'}
+    rate = performance.get('observed') if exact else None
+    size = performance.get('exact_n', 0) if rate is not None else 0
+    correct = performance.get('exact_correct') if size else None
+    errors = exam.get('full_results', 0) + exam.get('area_results', 0)
+    followup = exam.get('post_error_questions', 0)
+    recovered = followup >= sample and exam.get('post_error_correct', 0) >= target * followup
+    due = row.get('theme_review_due')
+    age = row.get('days_without_contact')
+    weak = row.get('weak_recent_transfer') or (size >= sample and rate < target)
+    if weak or (errors and not recovered):
+        action = 'reinforce'
+        if row.get('weak_recent_transfer'):
+            evidence = f"Último bloco com {100 * row['weak_recent_rate']:.0f}% de acerto"
+        elif weak:
+            evidence = 'Acerto em questões novas ou mistas abaixo da meta'
+        else:
+            evidence = 'Erro em prova ou treino ainda sem confirmação de melhora'
+        urgency = 1.5 + min(1.5, sqrt(errors)) + (max(0, target - rate) if rate is not None else 0)
+    elif exposure == 0 and weight > 0:
+        action, evidence, urgency = 'start', 'Cai nas bancas-alvo e ainda está sem prática registrada', 1.6
+    elif weight > 0 and exposure > 0 and size < sample:
+        action, evidence, urgency = 'measure', 'Faltam questões novas ou mistas com acerto registrado', 1.1
+    elif size and age is not None and due and due <= day:
+        action, evidence, urgency = 'review', 'O prazo do próximo contato venceu', 1 + min(1, age / 90)
+    else:
+        return None
+    dose = min(row.get('total', 0), row.get('recommended_questions') or sample)
+    return {
+        'topic_id': row['topic_id'], 'path': row['path'], 'action': action, 'reason': evidence,
+        'exposure': exposure, 'correct': correct, 'sample': size, 'accuracy_pct': _percent(rate, 1) if rate is not None else None,
+        'errors': errors, 'age': age, 'scheduled': scheduled, 'questions': dose,
+        'incidences': incidences,
+        '_priority': (weight + .002) * urgency,
+    }
+
+
+def _documented_incidence(units, datasets, institution_weights, day):
+    weights = defaultdict(float)
+    evidence = defaultdict(list)
+    sources = []
+    active, _, _ = active_incidence_sources(datasets, institution_weights, day)
+    keys = {topic_id: tuple(normalize_path(row['path'])) for topic_id, row in units.items()}
+    for dataset, source_weight in active:
+        index = dataset['_index']
+        # Só linhas individualizadas. Uma contagem do pai não é distribuída
+        # entre filhos como se a incidência de cada um fosse observada.
+        exact = {topic_id: index[key]['value'] for topic_id, key in keys.items() if key in index}
+        # Se a fonte também tem linhas filhas, o total do pai se sobrepõe a elas.
+        parents = {key[:n] for key in index for n in range(1, len(key))}
+        exact = {topic_id: value for topic_id, value in exact.items() if keys[topic_id] not in parents}
+        total = sum(exact.values())
+        if total:
+            for topic_id, value in exact.items():
+                weights[topic_id] += source_weight * value / total
+                if value > 0:
+                    evidence[topic_id].append({
+                        'value': value, 'unit': dataset['unit'], 'institutions': dataset['institutions'],
+                    })
+        sources.append({
+            'institutions': dataset['institutions'], 'observed_date': dataset['observed_date'],
+            'matched': len(exact), **_metrics([units[topic_id] for topic_id in exact], exact),
+        })
+    return weights, sources, evidence
+
+
+def exam_coverage(view, datasets, errors):
+    day = view['date']
+    profile = view['profile']
+    units = coverage_units(view['states'])
+    rows = list(units.values())
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row['path'][0]].append(row)
+    weights, sources, evidence = _documented_incidence(units, datasets, profile.get('institution_weights', {}), day)
+    sample = profile.get('parameter_values', {}).get('sufficient_sample', 20)
+    target = profile.get('target_accuracy', 90) / 100
+    errors_by_id = {row['topic_id']: row for row in errors}
+    bookings = {}
+    for booking in view['agenda'].get('rows', []):
+        if booking.get('remaining', 0) and booking['date'] >= day:
+            topic_id = booking['topic_id']
+            bookings[topic_id] = min(booking['date'], bookings.get(topic_id, booking['date']))
+    for item in view.get('plan', {}).get('items', []):
+        for topic_id in [item['topic_id'], *item.get('group_members', [])]:
+            bookings[topic_id] = day
+    actions = defaultdict(list)
+    for row in rows:
+        topic_id = row['topic_id']
+        action = _topic_action(row, errors_by_id.get(topic_id, {}), weights[topic_id], evidence[topic_id],
+                               day=day, sample=sample, target=target, scheduled=bookings.get(topic_id))
+        if action:
+            actions[action['action']].append(action)
+    for group in actions.values():
+        group.sort(key=lambda row: (-row['_priority'], row['path']))
+    shortlist = sorted((row for group in actions.values() for row in group),
+                       key=lambda row: (-row['_priority'], row['path']))
+
+    def public(row):
+        return {key: value for key, value in row.items() if key != '_priority'}
+
+    reinforce_ids = {row['topic_id'] for row in actions.get('reinforce', [])}
+    maintenance = sum(
+        row.get('spacing', {}).get('coverage_reviews', 0) >= 1
+        and row.get('spacing', {}).get('strong_streak', 0) >= 2
+        and (row.get('theme_review_due') or day) > day
+        and row['topic_id'] not in reinforce_ids
+        for row in rows
+    )
+    return {
+        **_metrics(rows, weights), 'known_incidence': sum(value > 0 for value in weights.values()),
+        'areas': [{'area': area, **_metrics(group, weights)} for area, group in sorted(grouped.items())],
+        'sources': sources, 'sample_reference': sample, 'target_accuracy': target * 100,
+        'counts': {kind: len(group) for kind, group in actions.items()},
+        'actions': {kind: [public(row) for row in group[:18]] for kind, group in actions.items()},
+        'focus': public(shortlist[0]) if shortlist else None,
+        'maintenance': maintenance,
+        'history_without_cycle': sum(row.get('question_exposure', 0) > 0 and not row.get('spacing', {}).get('coverage_days') for row in rows),
+    }
+
+
+def forecast_coverage(view, forecast, datasets):
+    units = coverage_units(view['states'])
+    missing = {topic_id for topic_id, row in units.items() if not row.get('question_exposure', 0)}
+    contacts = forecast['contacts']
+    start, end = _date(view['date']), _date(forecast['end'])
+    days = (end - start).days + 1
+    if forecast.get('finished') or days < 1:
+        return []
+    weights, _, _ = _documented_incidence(units, datasets, view['profile'].get('institution_weights', {}), view['date'])
+    incident_gaps = {topic_id for topic_id in missing if weights.get(topic_id, 0) > 0}
+    rows = []
+    for duration in sorted({min(n, days) for n in (30, 60, 90)}):
+        until = (start + timedelta(days=duration - 1)).isoformat()
+        planned = {topic_id for topic_id in units.keys() & contacts.keys() if contacts[topic_id]['date'] <= until}
+        new = planned & missing
+        together = sum(bool(contacts[topic_id].get('group_topic_id')) for topic_id in new)
+        rows.append({
+            'days': duration, 'until': until, 'scope': len(planned), 'new_direct': len(new) - together,
+            'new_grouped': together,
+            'incident_without_slot': len(incident_gaps - new),
+            'potential_pct': _percent(len(units) - len(missing - new), len(units)),
+        })
+    return rows

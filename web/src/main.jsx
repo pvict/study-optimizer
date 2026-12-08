@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {CoverageWidget} from './coverage.jsx';
 import {BlockTools, DayAdjust, ErrorNote, ExtraList, StudyRecord} from './study-day.jsx';
 import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
@@ -356,6 +357,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <div className="row"><strong>{data.done} de {count(data.target)}</strong><small>{data.pending} previstas</small></div>
           {data.target > 0 && <progress value={Math.min(data.done, data.target)} max={data.target} aria-label="Progresso nas questões de hoje"/>}
         </section>
+        <CoverageWidget data={data.coverage} openMentor={() => go('progress', 'mentor')}/>
         <section className="card">
           <div className="row"><h2>Calendário</h2><a href={agendaPath} onClick={openAgenda} className="text-button">Abrir agenda</a></div>
           <Month month={month}/>

@@ -519,7 +519,7 @@ def feature_routes(storage, authenticate, write_access):
     previews = Previews()
 
     @lru_cache(maxsize=2)
-    def next_contacts(root, day, token):
+    def next_contacts(root, day, token, max_days=548):
         from .adaptive_service import AdaptiveService
         from .storage import Repository
         from .topic_contacts import forecast_topic_contacts
@@ -527,7 +527,7 @@ def feature_routes(storage, authenticate, write_access):
         view = service.overview(day)
         if view['planning_token'] != token:
             raise ValueError('O plano mudou. Atualize a consulta.')
-        return forecast_topic_contacts(service, view)
+        return forecast_topic_contacts(service, view, max_days=max_days)
 
     def run(action, *, save=False):
         try:
@@ -1030,6 +1030,18 @@ def feature_routes(storage, authenticate, write_access):
             report = mentor_report(s, view, MockExams(s.repository).active(), ExamGoals(s.repository).active(),
                                    s.agenda.records(), ErrorCardsService(s.repository).overview(question_view=view))
             return {'day': day, 'token': view['planning_token'], **report}
+        return run(read)
+
+    @router.get('/mentor/coverage-forecast')
+    def mentor_coverage_forecast():
+        from .exam_coverage import forecast_coverage
+
+        def read(s):
+            day = today_local().isoformat()
+            view = s.overview(day)
+            forecast = next_contacts(s.repository.root, day, view['planning_token'], 90)
+            return {'horizons': forecast_coverage(view, forecast, s.guide.datasets())}
+
         return run(read)
 
     @router.post('/mentor/checkin', dependencies=write)

@@ -156,10 +156,13 @@ def _block(item, day, view):
 
 
 def _today(service, view, writes):
+    from .exam_coverage import exam_coverage
     from .rplus import RPlusService
     plan, day = view['plan'], view['date']
     results = MockExams(service.repository).active()
-    priorities = priority_analysis(view, service.guide.datasets(), results, view['agenda']['active'])
+    datasets = service.guide.datasets()
+    priorities = priority_analysis(view, datasets, results, view['agenda']['active'])
+    coverage = exam_coverage(view, datasets, priorities['errors'])
     activity = day_activity(view)
     cards = ErrorCardsService(service.repository).overview(day, question_view=view)
     kind = 'external' if plan.get('routine_override', {}).get('mode') == 'external_day' else hero_state(view)
@@ -174,6 +177,9 @@ def _today(service, view, writes):
         'new_floor': plan.get('capacity', {}).get('new_floor', {}),
         'external_reserved': plan.get('routine_override', {}).get('recovery_reserved', 0),
         'rplus': optional_training,
+        'coverage': {key: coverage[key] for key in (
+            'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',
+        )},
         'blocks': [_block(i, day, view) for i in plan['items']],
         'optional': [_block(i, day, view) for i in plan.get('optional_items', [])],
         'completed': [{'id': s['session_id'], 'path': s['entry']['path'], 'questions': s['entry']['questions'],
