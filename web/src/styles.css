@@ -74,7 +74,7 @@ header p {margin-top: 4px}
   flex-direction: column;
   gap: 6px;
 }
-#sidebar a, .theme {
+#sidebar a, #sidebar .sidebar-action {
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -84,15 +84,35 @@ header p {margin-top: 4px}
   border-radius: 8px;
   color: var(--muted);
 }
-#sidebar .brand {font-size: 21px; font-weight: 750; letter-spacing: -.05em; color: var(--ink); margin-bottom: 16px}
-.brand-mark {width: 32px; height: 32px; background: var(--accent); mask: url('/static/ritmo-r1.svg') center / contain no-repeat}
-#sidebar a[aria-current], #sidebar a:hover, .theme:hover {background: var(--tint); color: var(--accent)}
-.theme {border: 0; background: transparent; margin-top: auto; text-align: left}
+#sidebar .brand {font-size: 21px; font-weight: 750; letter-spacing: -.05em; color: var(--ink); margin-bottom: 16px; white-space: nowrap}
+.brand-mark {width: 32px; height: 32px; flex: 0 0 32px; background: var(--accent); mask: url('/static/ritmo-r1.svg') center / contain no-repeat}
+#sidebar a[aria-current], #sidebar a:hover, #sidebar .sidebar-action:hover {background: var(--tint); color: var(--accent)}
+.sidebar-footer {display: grid; gap: 6px; margin-top: auto; flex: none}
+.sidebar-action {width: 100%; border: 0; background: transparent; text-align: left}
+.sidebar-text {min-width: 0}
 .mobile {display: none}
 .nav-overlay {display: none}
 .skip {position: fixed; top: 8px; left: 8px; z-index: 5; padding: 10px 14px; border-radius: 8px; background: var(--card); transform: translateY(-150%)}
 .skip:focus {transform: none}
 main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
+@media (min-width: 721px) {
+  #sidebar {
+    transition: width 210ms cubic-bezier(.23, 1, .32, 1), padding-inline 210ms cubic-bezier(.23, 1, .32, 1);
+    overflow-x: hidden;
+  }
+  main {transition: margin-left 210ms cubic-bezier(.23, 1, .32, 1)}
+  #sidebar.collapsed {width: 76px; padding-inline: 12px}
+  #sidebar.collapsed ~ main {margin-left: 76px}
+  #sidebar.collapsed :is(a, .sidebar-action) {justify-content: center; gap: 0; padding-inline: 0}
+  #sidebar.collapsed :is(a, .sidebar-action) svg {width: 20px; height: 20px; flex: 0 0 20px}
+  #sidebar.collapsed .sidebar-text {display: none}
+  #sidebar.collapsed .nav-label {font-size: 0; padding: 0; height: 8px; flex: 0 0 8px; overflow: hidden}
+  #sidebar .nav-link .sidebar-text {flex: 0 0 142px}
+  #sidebar .sidebar-action .sidebar-text {white-space: nowrap}
+}
+@media (prefers-reduced-motion: reduce) {
+  #sidebar, main {transition: none}
+}
 .dashboard {display: grid; grid-template-columns: minmax(0, 2.38fr) minmax(244px, 1fr); gap: 20px}
 .stack {display: grid; align-content: start; gap: 16px}
 .card, .hero {border: 1px solid var(--line); padding: 20px; border-radius: var(--radius); background: var(--card)}
@@ -260,7 +280,7 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 
 .nav-label {color: var(--muted); font-size: 12px; font-weight: 570; padding: 10px 12px 0}
 #sidebar {overflow-y: auto}
-#sidebar a svg {flex: 0 0 16px}
+#sidebar :is(a, .sidebar-action) svg {flex: 0 0 16px}
 .section .table-scroll td {vertical-align: middle}
 .section .table-scroll td :is(.button, summary) {margin: 0}
 .day-heading {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px}
@@ -400,6 +420,7 @@ td .more > summary {min-height: 28px}
   .mobile {display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line)}
   #sidebar {display: none; z-index: 2; inset: 61px auto 0 0; padding: 14px 16px 12px; overflow: auto; overscroll-behavior: contain}
   #sidebar.open {display: flex}
+  #sidebar .sidebar-collapse {display: none}
   .nav-overlay {display: block; position: fixed; inset: 61px 0 0; z-index: 1; background: #11102770}
   main {margin: 0; padding: 24px 16px 32px}
   .hero, .card {padding: 16px}

@@ -25,6 +25,10 @@ const navIcons = {
   progress: 'M4 20h16 M6 16v-4 M11 16V8 M16 16V4',
   cards: 'M8 4h12v15H8z M4 7v15h12',
   settings: 'M4 7h16 M4 12h16 M4 17h16 M9 4v6 M15 9v6 M8 14v6',
+  moon: 'M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z',
+  sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M5.6 18.4 7 17 M17 7l1.4-1.4 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
+  collapse: 'M3 5h18v14H3z M9 5v14 M16 9l-3 3 3 3',
+  expand: 'M3 5h18v14H3z M9 5v14 M13 9l3 3-3 3',
 };
 const months = new Intl.DateTimeFormat('pt-BR', {month: 'long', year: 'numeric', timeZone: 'UTC'});
 const percent = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 1});
@@ -43,11 +47,15 @@ function shiftMonth(value, amount) {
 
 const api = request;
 
-function NavItem({id, path, label, current, onClick}) {
-  return <a href={path} onClick={onClick} aria-current={current ? 'page' : undefined}>
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navIcons[id]}/></svg>
-    <span>{label}</span>
+function NavIcon({id}) {
+  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={navIcons[id]}/></svg>;
+}
+
+function NavItem({id, path, label, current, onClick, collapsed}) {
+  return <a className="nav-link" href={path} onClick={onClick} aria-current={current ? 'page' : undefined}
+    aria-label={label} title={collapsed ? label : undefined}>
+    <NavIcon id={id}/><span className="sidebar-text">{label}</span>
   </a>;
 }
 
@@ -396,6 +404,7 @@ function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('ritmo-theme') ||
     (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [panel, setPanel] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('ritmo-sidebar-collapsed') === 'true');
   const [data, setData] = useState(null);
   const [month, setMonth] = useState(null);
   const [error, setError] = useState('');
@@ -436,6 +445,9 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('ritmo-theme', theme);
   }, [theme]);
+  useEffect(() => {
+    localStorage.setItem('ritmo-sidebar-collapsed', String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 4200);
@@ -486,6 +498,8 @@ function App() {
   }
   const shownMonth = !reference || reference === month?.month.slice(0, 7) ? month
     : selectedMonth?.month.slice(0, 7) === reference ? selectedMonth : null;
+  const themeLabel = theme === 'dark' ? 'Modo claro' : 'Modo escuro';
+  const collapseLabel = sidebarCollapsed ? 'Expandir menu' : 'Recolher menu';
   return <>
     <a className="skip" href="#main-content">Ir para o conteúdo</a>
     <div className="mobile">
@@ -494,15 +508,25 @@ function App() {
       <strong>Ritmo R1</strong>
     </div>
     {panel && <div className="nav-overlay" onClick={() => {setPanel(false); menu.current?.focus();}} aria-hidden="true"/>}
-    <nav id="sidebar" className={panel ? 'open' : ''} aria-label="Navegação" onKeyDown={closeMenu}>
-      <a className="brand" href={todayPath} onClick={navigate}><span className="brand-mark" aria-hidden="true"/>Ritmo R1</a>
+    <nav id="sidebar" className={`${panel ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`} aria-label="Navegação" onKeyDown={closeMenu}>
+      <a className="brand" href={todayPath} onClick={navigate} aria-label="Ritmo R1" title={sidebarCollapsed ? 'Ritmo R1' : undefined}>
+        <span className="brand-mark" aria-hidden="true"/><span className="sidebar-text">Ritmo R1</span>
+      </a>
       <span className="nav-label">Estudo</span>
-      {sites.slice(0, 4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate}/>)}
+      {sites.slice(0, 4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate} collapsed={sidebarCollapsed}/>)}
       <span className="nav-label">Ferramentas</span>
-      {sites.slice(4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate}/>)}
-      <button className="theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-        {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-      </button>
+      {sites.slice(4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate} collapsed={sidebarCollapsed}/>)}
+      <div className="sidebar-footer">
+        <button type="button" className="sidebar-action sidebar-collapse" aria-label={collapseLabel}
+          title={collapseLabel} aria-expanded={!sidebarCollapsed} aria-controls="sidebar"
+          onClick={() => setSidebarCollapsed(value => !value)}>
+          <NavIcon id={sidebarCollapsed ? 'expand' : 'collapse'}/><span className="sidebar-text">{collapseLabel}</span>
+        </button>
+        <button type="button" className="sidebar-action theme" aria-label={themeLabel} title={themeLabel}
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <NavIcon id={theme === 'dark' ? 'sun' : 'moon'}/><span className="sidebar-text">{themeLabel}</span>
+        </button>
+      </div>
     </nav>
     <main id="main-content" tabIndex={-1}>
       {page === 'agenda' ? <>

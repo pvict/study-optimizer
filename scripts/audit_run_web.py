@@ -120,7 +120,7 @@ def capture(browser, url, reservation, output, axe_source):
             }
             if width>=1024:
                 sidebar = page.get_by_role('navigation')
-                theme_switch = sidebar.get_by_role('button')
+                theme_switch = sidebar.locator('.theme')
                 assert theme_switch.bounding_box()['y']+theme_switch.bounding_box()['height'] >= height-18
                 inactive = sidebar.get_by_role('link',name='Agenda',exact=True)
                 background = inactive.evaluate('e=>getComputedStyle(e).backgroundColor')
