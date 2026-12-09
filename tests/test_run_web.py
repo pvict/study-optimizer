@@ -209,6 +209,47 @@ def test_record_confirmation_retry_and_plan_update(scenario):
         assert client.post('/api/blocks', json=payload, headers=headers).status_code == 403
 
 
+def test_today_completed_record_can_be_corrected_without_duplication(scenario):
+    service = AdaptiveService(Repository(scenario))
+    headers = {'X-Ritmo-Request': '1'}
+    with TestClient(run_web.create_app(run_web.Config(local=scenario, allow_writes=True))) as client:
+        plan = client.get('/api/today').json()
+        item = next(i for i in plan['blocks'] if i['register'])
+        payload = {'request_id': str(uuid4()), 'day': plan['day'], 'topic_id': item['id'],
+                   'questions': 8, 'correct': 6, 'confident_correct': 5}
+        response = client.post('/api/blocks', json=payload, headers=headers)
+        assert response.status_code == 200, response.text
+        completed = response.json()['today']['completed']
+        row = next(r for r in completed if r['id'] == response.json()['session_id'])
+        event = row['event']
+        assert row['topic_id'] == item['id']
+        assert event['entry']['correct'] == 6
+        assert event['entry']['confident_correct'] == 5
+        assert event['session_id'] == row['id']
+        correction = {**payload, 'request_id': str(uuid4()), 'kind': event['entry']['kind'],
+                      'mode': event['entry']['mode'], 'topic_id': row['topic_id'],
+                      'questions': 10, 'correct': 9, 'confident_correct': 8,
+                      'session_id': event['session_id'], 'version': event['version']}
+        saved = client.post('/api/study/results', json=correction, headers=headers)
+        assert saved.status_code == 200, saved.text
+        updated = client.get('/api/today').json()
+        assert updated['done'] == plan['done'] + 10
+        assert len(updated['completed']) == len(completed)
+        row = next(r for r in updated['completed'] if r['id'] == event['session_id'])
+        assert (row['questions'], row['correct']) == (10, 9)
+        assert row['event']['version'] == event['version'] + 1
+        assert row['event']['entry']['confident_correct'] == 8
+        assert len([r for r in service.store.active(plan['day'])
+                    if r['session_id'] == event['session_id']]) == 1
+        retry = client.post('/api/study/results', json=correction, headers=headers)
+        assert retry.status_code == 200, retry.text
+        assert retry.json()['event']['version'] == event['version'] + 1
+        stale = client.post('/api/study/results', json={**correction, 'correct': 8}, headers=headers)
+        assert stale.status_code == 422
+        history = [r for r in service.store.events() if r['session_id'] == event['session_id']]
+        assert [r['entry']['correct'] for r in history] == [6, 9]
+
+
 def test_report_tools_compare_saved_sources_and_classify(scenario, sample_pdf):
     repository = Repository(scenario)
     query = {'day': today_local().isoformat()}

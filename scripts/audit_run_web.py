@@ -231,8 +231,33 @@ def capture(browser, url, reservation, output, axe_source):
     expect(page.get_by_text('6/8 acertos',exact=True)).to_be_visible()
     assert page.evaluate('window.auditNavigation') == 'same-document'
     page.screenshot(path=output/'08-blocos-feitos.png')
+    correct_completed(page, before+1)
+    page.screenshot(path=output/'08-blocos-corrigidos.png')
     page.close()
     return results
+
+
+def correct_completed(page, completed_count):
+    from playwright.sync_api import expect
+    row = page.locator('.completed-row').filter(has_text='6/8 acertos')
+    row.get_by_role('button',name='Corrigir registro de',exact=False).click()
+    dialog = page.get_by_role('dialog')
+    expect(dialog.get_by_role('heading',name='Corrigir registro')).to_be_visible()
+    expect(dialog.get_by_label('Questões feitas')).to_have_value('8')
+    expect(dialog.get_by_label('Acertos',exact=True)).to_have_value('6')
+    expect(dialog.get_by_label('Acertos com convicção')).to_have_value('5')
+    dialog.get_by_label('Questões feitas').fill('10')
+    dialog.get_by_label('Acertos',exact=True).fill('9')
+    dialog.get_by_label('Acertos com convicção').fill('8')
+    dialog.get_by_role('button',name='Revisar registro').click()
+    with page.expect_response(lambda r: r.url.endswith('/api/study/results') and r.status==200):
+        dialog.get_by_role('button',name='Salvar resultado').click()
+    expect(dialog.get_by_role('heading',name='Registro corrigido')).to_be_visible()
+    dialog.get_by_role('button',name='Voltar ao plano').click()
+    expect(page.get_by_role('button',name=f'Feitas ({completed_count})')).to_have_attribute('aria-pressed','true')
+    expect(page.get_by_text('9/10 acertos',exact=True)).to_be_visible()
+    expect(page.get_by_text('6/8 acertos',exact=True)).to_have_count(0)
+    assert page.evaluate('window.auditNavigation') == 'same-document'
 
 
 def run(output, axe_source, channel):

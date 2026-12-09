@@ -316,8 +316,11 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <div className="tabs" aria-label="Filtrar blocos">{[
             ['pending', 'Para fazer'], ['completed', `Feitas (${data.completed.length})`], ['optional', 'Opcionais'],
           ].map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-          {tab === 'completed' ? data.completed.map(item => <div className="row list-row" key={item.id}>
-            <strong>{topic(item)}</strong><small>{item.correct === null ? count(item.questions) : `${item.correct}/${item.questions} acertos`}</small>
+          {tab === 'completed' ? data.completed.map(item => <div className="row list-row completed-row" key={item.id}>
+            <div><strong>{topic(item)}</strong><small>{item.correct === null ? count(item.questions) : `${item.correct}/${item.questions} acertos`}</small></div>
+            {data.writes && item.event && <button type="button" className="text-button"
+              aria-label={`Corrigir registro de ${topic(item)}`}
+              onClick={() => onStudy({id: item.topic_id, path: item.path, event: item.event})}>Corrigir</button>}
           </div>) : planned.map(item => <div className="list-row" key={item.id}>
             <div className="row"><strong>{topic(item)}</strong><small>{count(item.questions)}</small></div>
             <small>{item.path[0]}</small>

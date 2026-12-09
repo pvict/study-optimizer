@@ -190,7 +190,9 @@ def _today(service, view, writes):
         'blocks': [_block(i, day, view) for i in plan['items']],
         'optional': [_block(i, day, view) for i in plan.get('optional_items', [])],
         'completed': [{'id': s['session_id'], 'path': s['entry']['path'], 'questions': s['entry']['questions'],
-                       'correct': s['entry'].get('correct')} for s in activity['events']],
+                       'correct': s['entry'].get('correct'),
+                       **({'topic_id': stable_topic_id(s['entry']['path']), 'event': s} if writes else {})}
+                      for s in activity['events']],
         'priorities': [{'path': row['path'], 'errors': row['known_errors'],
                         'results': row['full_results'] + row['area_results']}
                        for row in priorities['highlights']],

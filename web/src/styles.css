@@ -141,6 +141,7 @@ details[open] > summary .chevron {transform: rotate(225deg); margin-top: 3px}
 .list-row {padding: 12px 0; border-bottom: 1px solid var(--line)}
 .list-row:last-child {border-bottom: 0}
 .list-row small {display: block; margin-top: 2px}
+.completed-row .text-button {flex: 0 0 auto}
 .list-row .button, .card .button:not(.row .button) {margin-top: 8px}
 .tabs {width: fit-content; display: flex; flex-wrap: wrap; gap: 4px; border-radius: 8px; padding: 4px; margin-bottom: 8px; background: var(--base)}
 .tabs button {min-height: 44px; border: 0; border-radius: 6px; background: transparent; padding: 6px 10px; font-size: 13px}

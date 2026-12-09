@@ -13,11 +13,12 @@ export function StudyRecord({selection, onClose, onSaved}) {
   const catalog = useResource('catalog');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
-  return <Modal title={result ? 'Registro concluído' : 'Registrar resultado'} onClose={onClose} busy={busy}>
+  const editing = Boolean(selection.event);
+  return <Modal title={result ? (editing ? 'Registro corrigido' : 'Registro concluído') : (editing ? 'Corrigir registro' : 'Registrar resultado')} onClose={onClose} busy={busy}>
     {result ? <RecordResult result={result} onClose={onClose} onSaved={onSaved}/> : <Load resource={catalog}>{data =>
       <StudyForm selection={selection} data={data} onClose={onClose} onBusy={setBusy} onSaved={saved => {
         setResult(saved);
-        onSaved('Resultado salvo.');
+        onSaved(editing ? 'Registro corrigido.' : 'Resultado salvo.');
       }}/>}</Load>}
   </Modal>;
 }
