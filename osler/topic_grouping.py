@@ -10,6 +10,7 @@ def key(path):
 
 
 def grouping_candidates(topics,datasets,profile,day,blocked=()):
+    from .specialty_coverage import specialty_coverage_active,MAX_GROUP_MEMBERS
     contexts=prepare_incidence(datasets,list(profile.institution_weights),day)
     # Usa os mesmos conjuntos escolhidos pelo planejamento, sem somá-los.
     targets=frozenset(normalize_path(list(profile.institution_weights)))
@@ -44,6 +45,8 @@ def grouping_candidates(topics,datasets,profile,day,blocked=()):
         reason=None
         if parent.get('partial_subdivision'): reason='Categoria tem conteúdo próprio: soma dos filhos não cobre o pai.'
         elif len(members)>12: reason='Categoria ampla: analise categorias mais específicas.'
+        elif specialty_coverage_active(profile,day) and profile.grouping_mode=='balanced' and len(members)>MAX_GROUP_MEMBERS and parent['topic_id'] not in blocked and all(t['total']>=profile.min_block for t in members):
+            reason='Grupo amplo para uma amostra curta; preservar subtemas separados.'
         elif not contexts: reason='Falta uma fonte de incidência aplicável.'
         elif any(d['unit']!='questoes' for d in contexts): reason='Percentuais sem denominador comum: mantenha separado.'
         elif important: reason='Preservar blocos próprios: '+', '.join(sorted(set(important)))+'.'
@@ -92,6 +95,7 @@ def protect_group_evidence(states,leaf_states):
         if not t.get('group_members'): continue
         members=[index[i] for i in t['group_members'] if i in index]
         t['group_details']=[{'path':m['path'],'last_contact':m['last_contact'],'priority':m['priority'],
+                            'question_exposure':m.get('question_exposure',0),
                             'next_review':m['next_review'],'accuracy':m['performance']['observed']} for m in members]
         # Antes de um bloco conjunto, o contato mais antigo é a referência conservadora.
         if not t['review_committed']:

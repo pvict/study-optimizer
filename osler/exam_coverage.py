@@ -236,6 +236,29 @@ def coverage_categories(view, datasets, errors):
     }
 
 
+def specialty_forecast(view, forecast):
+    """Exposição individual registrada e vagas previstas são evidências distintas."""
+    from .specialty_coverage import LOW_EXPOSURE
+    buckets=defaultdict(list)
+    for row in coverage_units(view['states']).values():
+        buckets[tuple(row['path'][:2])].append(row)
+    result=[]
+    for path, rows in buckets.items():
+        gaps=[row for row in rows if row.get('question_exposure',0)<LOW_EXPOSURE]
+        if not gaps: continue
+        contacts=[forecast['contacts'][row['topic_id']] for row in gaps
+                  if row['topic_id'] in forecast['contacts'] and forecast['contacts'][row['topic_id']]['date']<=forecast['end']]
+        grouped=sum(bool(contact.get('group_topic_id')) for contact in contacts)
+        result.append({'path':list(path),'total':len(rows),
+                       'unpracticed':sum(not row.get('question_exposure',0) for row in gaps),
+                       'limited':sum(bool(row.get('question_exposure',0)) for row in gaps),
+                       'planned_individual':len(contacts)-grouped,'planned_group':grouped,
+                       'unplanned':len(gaps)-len(contacts),
+                       'first_gap_date':min((contact['date'] for contact in contacts),default=None)})
+    return sorted(result,key=lambda row:(-row['unplanned'], row['first_gap_date'] or '9999',
+                                         -row['unpracticed'], row['path']))
+
+
 def forecast_coverage(view, forecast, datasets):
     units = coverage_units(view['states'])
     missing = {topic_id for topic_id, row in units.items() if not row.get('question_exposure', 0)}

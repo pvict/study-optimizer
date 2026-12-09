@@ -33,6 +33,18 @@ function CoverageForecast({revision}) {
         ['Cobertura potencial', row => percentLabel(row.potential_pct)],
       ]}/>
       <small>A cobertura potencial inclui subtemas dos blocos agrupados. A cobertura medida só muda após o registro de cada subtema.</small>
+      <Details title="Por especialidade">
+        {data.rotation_start && <small>Rodízio de cobertura a partir de {dayLabel(data.rotation_start)}. A previsão é recalculada com novos resultados.</small>}
+        <PageTable rows={data.specialties || []} columns={[
+          ['Especialidade', row => row.path.join(' › ')],
+          ['Sem prática', row => row.unpracticed],
+          ['1–9 questões', row => row.limited],
+          ['Vaga individual', row => row.planned_individual],
+          ['Vaga em grupo', row => row.planned_group],
+          ['Primeira vaga', row => row.first_gap_date ? dayLabel(row.first_gap_date) : '—'],
+          [`Sem vaga até ${dayLabel(data.until)}`, row => row.unplanned],
+        ]}/>
+      </Details>
     </> : <p>Nenhuma janela futura disponível na rotina atual.</p>}</Load>}
   </Details>;
 }

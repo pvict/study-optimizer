@@ -104,7 +104,7 @@ def coverage_dose(state, profile, entries, as_of):
             'complement_per_block':0,'dose_reason':reason}
 
 
-def coverage_fragment_frontier(topics, states, minimum, *, blocked=(), recorded=None, reserved_paths=()):
+def coverage_fragment_frontier(topics, states, minimum, *, blocked=(), recorded=None, reserved_paths=(), max_members=8):
     """Subtemas irmãos de pouca incidência podem compartilhar um bloco, sem apagar suas evidências."""
     from collections import defaultdict
     from .models import normalize_path
@@ -131,7 +131,15 @@ def coverage_fragment_frontier(topics, states, minimum, *, blocked=(), recorded=
         candidates[key(t['path'][:-1])].append(t)
     groups=[]
     for members in candidates.values():
-        members=sorted(members,key=lambda t:(by_id[t['topic_id']].get('importance',0),t['path']))[:8]
+        ordered=sorted(members,key=lambda t:(by_id[t['topic_id']].get('importance',0),t['path']))
+        if max_members<8:
+            # Não deixar um irmão sem vaga apenas por restringir o tamanho.
+            small=[t for t in ordered if t['total']<minimum]
+            regular=[t for t in ordered if t['total']>=minimum]
+            members=small+regular[:max(0,max_members-len(small))]
+            if len(members)<2 and regular: members+=regular[:1]
+        else:
+            members=ordered[:max_members]
         if len(members)<2 or sum(t['total'] for t in members)<minimum:continue
         group=fragment_group_topic(members[0]['path'][:-1],members); k=key(group['path'])
         if k in occupied:continue

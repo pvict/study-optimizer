@@ -74,6 +74,8 @@ def fits_recovery_bank(topic,row,minimum):
 
 def practice_minimum(topic,minimum):
     """Piso efetivo de uma atividade escolhida do banco ou de um saldo vinculado."""
+    if topic.get('review_kind')!='lot_only':
+        minimum=max(minimum,topic.get('group_minimum_questions',0))
     return min(minimum,topic['total'],topic.get('automatic_remaining',minimum))
 
 
@@ -92,7 +94,7 @@ def _fill(selected,counts,target,capped=False):
         counts[chosen['topic_id']]=counts.get(chosen['topic_id'],0)+1
 
 
-def category_allocation(available,states,profile,budget,day_target,today):
+def category_allocation(available,states,profile,budget,day_target,today,*,new_order=None):
     by_path={tuple(normalize_path(t['path'])):t for t in states} if today else {}
     done_new=done_reviews=unknown=0
     for e in today:
@@ -111,7 +113,7 @@ def category_allocation(available,states,profile,budget,day_target,today):
         want_new+=round(spare*profile.new_share)
         want_reviews=budget-want_new
     available=[t for t in available if not topic_is_new(t) or t['total']>=profile.min_block]
-    pools=[sorted((t for t in available if topic_is_new(t)),key=new_topic_order),
+    pools=[sorted((t for t in available if topic_is_new(t)),key=lambda t:((new_order or {}).get(t['topic_id'],float('inf')),new_topic_order(t))),
            [t for t in available if not topic_is_new(t)]]
     balanced=profile.review_strategy in {'balanced_v2','coverage_v3'}
     minimum=profile.min_block if balanced else min(profile.min_block,budget)

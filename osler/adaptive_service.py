@@ -366,9 +366,14 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                                           reserved_paths=(t['path'] for t in all_topics))
         if effective.review_strategy=='coverage_v3' and effective.grouping_mode=='balanced':
             from .coverage_retention import coverage_fragment_frontier
+            from .specialty_coverage import specialty_coverage_active,MAX_GROUP_MEMBERS,small_bank_specialty_groups
             today_topics={item['topic_id'] for item in (daily_capture or {}).get('items',[])}
             planning_topics=coverage_fragment_frontier(planning_topics,states,effective.min_block,blocked=blocked|today_topics,
-                recorded=fragments,reserved_paths=(t['path'] for t in all_topics))
+                recorded=fragments,reserved_paths=(t['path'] for t in all_topics),
+                max_members=MAX_GROUP_MEMBERS if specialty_coverage_active(effective,as_of) else 8)
+            if specialty_coverage_active(effective,as_of):
+                planning_topics=small_bank_specialty_groups(planning_topics,effective.min_block,blocked=blocked|today_topics,
+                    recorded=fragments,reserved_paths=(t['path'] for t in all_topics))
         if effective.return_mode=='linked' or effective.review_strategy=='coverage_v3':
             pending_ids={t['topic_id'] for t in planning_topics}
             for path,group in fragments.items():
@@ -381,6 +386,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 planning_topics.append({**group,'historical_aggregate':False,'is_practice_unit':True,'retained_group_return':True})
         planning_states=topic_states(planning_topics,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
         protect_group_evidence(planning_states,states)
+        from .specialty_coverage import apply_group_floor
+        apply_group_floor(planning_states,states,effective,as_of)
         opened=ErrorStore(self.repository).active(as_of)
         booked={r['topic_id'] for r in agenda['rows']}
         booked.update(e['topic_id'] for date,cfg in self.store.days().items() if date>=as_of for e in cfg.get('extra_topics',[]) if not e.get('over_limit'))

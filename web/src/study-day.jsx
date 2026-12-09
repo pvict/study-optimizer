@@ -268,10 +268,11 @@ function GroupForm({data, onCancel, onBusy, onSaved}) {
 export function BlockTools({item, day, onSaved, onStudy, optional}) {
   const [trajectory, setTrajectory] = useState(false);
   const roadmap = useResource(trajectory ? `trajectory?topic_id=${encodeURIComponent(item.id)}` : null);
+  const screening = new Map((item.group_screening || []).map(row => [labelPath(row.path), row.questions]));
   return <Details title="Opções do bloco" data-block-tools>
     {item.signals.length > 0 && <p>{item.signals.join(' · ')}</p>}
     {item.group.length > 0 && <Details title="Ver temas agrupados"><ul>{item.group.map(path =>
-      <li key={labelPath(path)}>{path.at(-1)}</li>)}</ul></Details>}
+      <li key={labelPath(path)}>{path.at(-1)}{screening.has(labelPath(path)) && <small> · {screening.get(labelPath(path))} de referência</small>}</li>)}</ul></Details>}
     {item.parts && <div className="button-list">
       {item.parts.lots.map(lot => <Button key={lot.session_id} onClick={() => onStudy({
         ...item, mode: 'repetidas', questions: lot.questions, lotSize: lot.questions, reviewOf: lot.session_id,

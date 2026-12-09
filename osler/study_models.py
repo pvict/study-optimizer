@@ -101,6 +101,7 @@ class AdaptiveProfile:
     grouping_paths: list[list[str]] = field(default_factory=list)
     coverage_max_gap: int = 60
     weekly_questions: int = 0
+    specialty_coverage_start: str | None = None
 
     @property
     def parameters(self):
@@ -128,6 +129,7 @@ class AdaptiveProfile:
         _number(self.target_accuracy, 'Meta de acerto', positive=True, maximum=100)
         _date(self.exam_date)
         if self.start_date is not None: _date(self.start_date)
+        if self.specialty_coverage_start is not None: _date(self.specialty_coverage_start)
         _number(self.max_questions, 'Limite de questões', integer=True, positive=True, maximum=1000)
         _number(self.max_topics, 'Temas por dia', integer=True, positive=True, maximum=10)
         _number(self.minutes_per_question, 'Minutos por questão', positive=True, maximum=1440)

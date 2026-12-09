@@ -150,6 +150,7 @@ def _block(item, day, view):
             'sample': accuracy['n'], 'mode': accuracy['mode'], 'approximate': accuracy['approximate'],
         },
         'register': _ordinary_block(item), 'group': item.get('group_member_paths', []),
+        'group_screening': item.get('group_screening',[]) if item['questions']>=item.get('group_minimum_questions',0) and item.get('review_kind')!='lot_only' else [],
         'signals': study_signal_labels(item, day),
         'action': action,
         'parts': review_parts(item, day) if item.get('review_kind') in {'lot_only', 'combined'} else None,

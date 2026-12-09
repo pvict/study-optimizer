@@ -1034,13 +1034,15 @@ def feature_routes(storage, authenticate, write_access):
 
     @router.get('/mentor/coverage-forecast')
     def mentor_coverage_forecast():
-        from .exam_coverage import forecast_coverage
+        from .exam_coverage import forecast_coverage,specialty_forecast
 
         def read(s):
             day = today_local().isoformat()
             view = s.overview(day)
             forecast = next_contacts(s.repository.root, day, view['planning_token'], 90)
-            return {'horizons': forecast_coverage(view, forecast, s.guide.datasets())}
+            return {'horizons': forecast_coverage(view, forecast, s.guide.datasets()),
+                    'specialties':specialty_forecast(view,forecast),'until':forecast['end'],
+                    'rotation_start':view['profile'].get('specialty_coverage_start')}
 
         return run(read)
 

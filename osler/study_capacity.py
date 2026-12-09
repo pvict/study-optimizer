@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import timedelta
 from math import ceil
 from .planning import _date
-from .study_allocation import new_topic_order,topic_is_new,practice_minimum,practice_capacity
+from .study_allocation import topic_is_new,practice_minimum,practice_capacity
 from .review_policy import review_order
 
 HORIZON=14
@@ -51,7 +51,10 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
     # Compromissos futuros continuam na carga, mas não disputam uma nova admissão.
     candidates=sorted((t for t in states if not t.get('review_committed',True) and
                        (eligible_ids is None or t['topic_id'] in eligible_ids)),key=lambda t:review_order(t,day))
-    new_candidates=sorted((t for t in candidates if topic_is_new(t)),key=new_topic_order)
+    from .specialty_coverage import specialty_intake_order,specialty_coverage_active,specialty_diagnostic_order
+    new_candidates=specialty_intake_order([t for t in candidates if topic_is_new(t)],states,profile,day)
+    if specialty_coverage_active(profile,day):
+        meta['_new_order']={t['topic_id']:i for i,t in enumerate(new_candidates)}
     review_candidates=[t for t in candidates if not topic_is_new(t)]
     allocated_questions=allocated_questions or {}
     available_slots=profile.max_topics if available_slots is None else available_slots
@@ -120,11 +123,10 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
         return q
     # Uma retomada antiga não pode ficar bloqueada para sempre por repetições
     # hipotéticas. Compromissos reais e capacidade de hoje já foram descontados.
-    for t in candidates:
-        if expired(t):
-            if admit(t,max(0,budget-loads[0]),protect=True):
-                meta['protected_intake_topic']=t['topic_id'];break
     waiting=[t for t in candidates if expired(t)]
+    for t in specialty_diagnostic_order(waiting,states,profile,day):
+        if admit(t,max(0,budget-loads[0]),protect=True):
+            meta['protected_intake_topic']=t['topic_id'];break
     waiting_questions=sum(dose(t) for t in waiting)
     demand=ceil(waiting_questions/max(1,profile.max_contact_gap))
     reference_new=round(target*profile.new_share)

@@ -594,7 +594,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     available.sort(key=lambda t:(not (regular_reserve and t['topic_id'] in urgent_regular_ids),*review_order(t,as_of)))
     virtual=[{'path':r.get('swap_quota_path',r['path']),'questions':r['questions'],
               'force_review':short_correction(r)} for r in recovered+base_pins]
-    selected,counts,distribution=category_allocation(available,states,replace(allocation_profile,max_topics=max(0,profile.max_topics-len(recovered)-len(base_pins))),budget,question_target if question_target is not None else target,allocation_today+virtual)
+    selected,counts,distribution=category_allocation(available,states,replace(allocation_profile,max_topics=max(0,profile.max_topics-len(recovered)-len(base_pins))),budget,question_target if question_target is not None else target,allocation_today+virtual,new_order=capacity.pop('_new_order',None))
     for adjustment in quota_adjustments:
         source=next((t for t in states if t['path']==adjustment['source_path']),None)
         actual=next((t for t in states if t['path']==adjustment['path']),None)

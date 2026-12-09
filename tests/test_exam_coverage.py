@@ -1,4 +1,4 @@
-from osler.exam_coverage import coverage_categories, exam_coverage, forecast_coverage
+from osler.exam_coverage import coverage_categories, exam_coverage, forecast_coverage, specialty_forecast
 
 
 def test_coverage_never_credits_a_group_or_inherits_parent_incidence():
@@ -50,6 +50,19 @@ def test_repeated_results_leave_an_evidence_gap_and_recovery_changes_next_action
     exam.update(post_error_questions=20, post_error_correct=19)
     topic.update(performance_source='novas', performance={'observed': .95, 'exact_n': 20, 'exact_correct': 19})
     assert exam_coverage(view, [], [exam])['focus'] is None
+
+
+def test_specialty_forecast_never_treats_planned_group_as_recorded_exposure():
+    base=['Clinica','Psiquiatria']
+    states=[{'topic_id':key,'path':base+[key],'question_exposure':exposure}
+            for key,exposure in [('a',0),('b',5),('c',12),('d',0)]]
+    view={'states':states,'date':'2026-12-09','profile':{'specialty_coverage_start':'2026-12-14'}}
+    forecast={'end':'2027-03-08','contacts':{'a':{'date':'2026-12-22','group_topic_id':'x'},
+                                            'b':{'date':'2026-12-24'}}}
+    row,=specialty_forecast(view,forecast)
+    assert row['unpracticed']==2 and row['limited']==1
+    assert row['planned_individual']==1 and row['planned_group']==1 and row['unplanned']==1
+    assert row['first_gap_date']=='2026-12-22'
 
 
 def test_broad_categories_keep_atomic_topics_and_show_individual_reasons():

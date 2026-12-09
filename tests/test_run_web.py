@@ -358,6 +358,9 @@ def test_coverage_review_strategy_preview_apply_and_reverse(scenario):
         projection = client.get('/api/study/mentor/coverage-forecast')
         assert projection.status_code == 200, projection.text
         assert [row['days'] for row in projection.json()['horizons']] == [30, 60, 90]
+        assert projection.json()['specialties']
+        assert all(row['planned_individual']+row['planned_group']+row['unplanned']==
+                   row['unpracticed']+row['limited'] for row in projection.json()['specialties'])
         revision = client.post('/api/study/strategy/preview', json={'strategy':profile['review_strategy'], 'return_mode':profile['return_mode']})
         assert revision.status_code == 200, revision.text
         reversed_ = client.post('/api/study/strategy/apply', json={'preview':revision.json()['preview']}, headers=headers)
