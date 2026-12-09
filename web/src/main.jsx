@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {CoverageWidget} from './coverage.jsx';
+import {HeroMotion} from './hero-motion.jsx';
 import {BlockTools, DayAdjust, ErrorNote, ExtraList, StudyRecord} from './study-day.jsx';
 import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
@@ -290,13 +291,13 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
     </details>}
     <div className="dashboard">
       <div className="stack">
-        {hero ? <section className="hero">
+        {hero ? <HeroMotion>
           <div><small>Próximo bloco</small><h2>{topic(hero)}</h2><p>{hero.path[0]} · {hero.stage}</p>
             <TopicPractice practice={hero.practice}/>
             <BlockAction item={hero} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
           {data.writes && <BlockTools item={hero} day={data.day} onSaved={onSaved} onStudy={onStudy}/>}
-        </section> : <section className="card"><h2>{stateLabels[data.kind]}</h2>
+        </HeroMotion> : <section className="card"><h2>{stateLabels[data.kind]}</h2>
           {data.kind === 'mock' && <button className="button" onClick={() => go('exams', 'schedule')}>Abrir simulados</button>}
           {data.kind === 'empty' && <button className="button" onClick={() => go('settings', 'data')}>Importar dados</button>}
         </section>}

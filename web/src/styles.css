@@ -110,13 +110,45 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 .text-button {border: 0; background: transparent; color: var(--accent); padding-inline: 0}
 .primary {background: var(--accent); color: var(--action-ink); border-color: var(--accent); font-weight: 650}
 .primary:hover {background: var(--accent-hover); border-color: var(--accent-hover)}
+.hero-stage {min-width: 0}
 .hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(74px, .4fr); align-items: center; gap: 14px;
+  position: relative; isolation: isolate;
   color: #fff; padding: 24px; border: 0;
   background:
     radial-gradient(circle 150px at calc(100% - 96px) 34px, transparent 149px, #ffffff32 149px 150px, transparent 151px),
     radial-gradient(circle 180px at calc(100% - 69px) 197px, transparent 179px, #ffffff25 179px 180px, transparent 181px),
     linear-gradient(118deg, #5740c7 1%, #7157dc 68%, #7358d5);
+}
+/* The original purple surface remains intact at rest. Only the two optical
+   layers move on hover; content and button contrast stay stable. */
+.hero-optics {
+  position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  overflow: hidden; pointer-events: none; opacity: var(--hero-glint, 0);
+  background: #180d4014;
+}
+.hero-sheen, .hero-rings {position: absolute; inset: 0}
+.hero-sheen::before, .hero-rings::before {content: ''; position: absolute; inset: 0}
+.hero-sheen::before {
+  background:
+    radial-gradient(ellipse at center, #dce2ff06 0%, transparent 66%),
+    linear-gradient(112deg, transparent 24%, #21154a26 36%, #d9ddff08 44%,
+      #ffffff16 49%, #bcd1ff0a 55%, transparent 72%);
+  mask-image: radial-gradient(ellipse at center, #000 5%, #000b 36%, transparent 72%);
+  transform: translate3d(calc(var(--hero-light-x, 50%) - 50%), calc(var(--hero-light-y, 50%) - 50%), 0);
+}
+.hero-rings {
+  mask-image:
+    radial-gradient(circle 150px at calc(100% - 96px) 34px, transparent 148px, #000 149px 150px, transparent 151px),
+    radial-gradient(circle 180px at calc(100% - 69px) 197px, transparent 178px, #000 179px 180px, transparent 181px);
+}
+.hero-rings::before {
+  background: radial-gradient(ellipse at center, #fffc 0%, #ddd7ff91 15%, #bfcfff22 39%, transparent 65%);
+  transform: translate3d(calc(var(--hero-ring-x, 78%) - 50%), calc(var(--hero-light-y, 50%) - 50%), 0);
+}
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .hero {transform: none !important}
+  .hero-optics {display: none}
 }
 .hero h2 {font-size: clamp(24px, 2.8vw, 34px); font-weight: 700; margin: 4px 0; overflow-wrap: anywhere}
 .hero p {font-size: 13px}
