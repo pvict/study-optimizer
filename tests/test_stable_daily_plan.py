@@ -24,10 +24,11 @@ def test_completed_blocks_do_not_refill_daily_plan(tmp_path,monkeypatch):
     assert s.overview(day)['plan']['items']==[]
 
 
-def test_recovery_does_not_refill_after_external_reserve_shrinks(tmp_path,monkeypatch):
+def test_exceeding_question_goal_preserves_external_revisions_without_refilling(tmp_path,monkeypatch):
     s=configured(tmp_path,monkeypatch)
     day=today_local().isoformat()
-    RecoveryService(s.repository).save(100,30,80,50,70,day,s.agenda.token())
+    recovery=RecoveryService(s.repository)
+    recovery.save(100,30,80,50,70,day,s.agenda.token())
     initial=s.overview(day)
     assert initial['plan']['target_questions']==50
     s.remember_day(initial)
@@ -35,9 +36,13 @@ def test_recovery_does_not_refill_after_external_reserve_shrinks(tmp_path,monkey
         s.save_entry(StudyEntry(item['path'],day,item['questions']+12,0),f'block-{k}')
     after=s.overview(day)['plan']
     assert after['done_questions']>50
-    assert after['routine_override']['recovery_reserved']<30
+    assert after['routine_override']['recovery_reserved']==30
     assert after['target_questions']==50
     assert after['items']==[]
+    recovery.record(day,30,s.agenda.token())
+    refreshed=s.overview(day)
+    assert refreshed['agenda']['quantity_recovery']['done_today']==30
+    assert day not in refreshed['agenda']['quantity_recovery']['questions']
 
 
 def test_recovery_decks_do_not_refill_small_gap(tmp_path):

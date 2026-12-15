@@ -47,6 +47,7 @@ def test_recovery_skips_protected_days_existing_train_and_capacity():
 def test_missed_train_can_be_moved_in_preview_without_losing_identity(tmp_path,sample_pdf,monkeypatch):
     from datetime import date
     from test_mock_schedule import configured
+    import osler.adaptive_service as adaptive
     import osler.exam_practice_service as module
     import osler.planner_service as clock
     service,_=configured(tmp_path,sample_pdf)
@@ -54,10 +55,17 @@ def test_missed_train_can_be_moved_in_preview_without_losing_identity(tmp_path,s
     service.apply_area_schedule(p)
     monkeypatch.setattr(module,'today_local',lambda:date(2026,10,16))
     monkeypatch.setattr(clock,'today_local',lambda:date(2026,10,16))
-    token=service.agenda.token()
+    monkeypatch.setattr(adaptive,'today_local',lambda:date(2026,10,16))
     agenda=service.overview('2026-10-16')
     assert agenda['plan']['area_tasks'][0]['recovery']
     assert agenda['plan']['target_questions']==40
+    service.remember_day(agenda)
+    from osler.study_models import StudyEntry
+    service.save_entry(StudyEntry(agenda['plan']['items'][0]['path'],'2026-10-16',50,35),'overage')
+    updated=service.overview('2026-10-16')
+    assert updated['plan']['area_tasks']==agenda['plan']['area_tasks']
+    assert updated['plan']['target_questions']==40
+    token=service.agenda.token()
     preview=service.preview_area_schedule(**{**p['request'],'exceptions':{'area-2026-10-15':'2026-10-17'}})
     assert service.agenda.token()==token
     assert preview['occurrences'][0]['date']=='2026-10-17'

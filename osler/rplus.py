@@ -46,7 +46,7 @@ class RPlusSettings:
         return self
 
 
-def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks=4,today_load=None,protected_days=()):
+def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks=4,today_load=None,protected_days=(),daily=None):
     """Previsão por semana civil; nunca transporta sessões não realizadas."""
     settings.validate();anchor=valid_date(as_of);_int(weeks,1,12,'Semanas')
     if not settings.sessions_per_week:return []
@@ -71,10 +71,16 @@ def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks
             extra=sum(e['questions'] for e in cfg.get('extra_topics',[]))
             load=budget+over.get('recovery_reserved',0)+extra
             if day==anchor and today_load is not None:load=max(load,today_load)
-            if load+settings.questions<=settings.daily_ceiling:candidates[day]=load
+            if day==anchor and daily is not None:
+                if daily['slot']:candidates[day]=daily['slot']['primary_load']
+            elif load+settings.questions<=settings.daily_ceiling:
+                candidates[day]=load
         chosen=[]
-        preferences=sorted(settings.preferred_days[:settings.sessions_per_week])
-        for preferred in preferences[len(completed):]:
+        preferences=sorted(settings.preferred_days[:settings.sessions_per_week])[len(completed):]
+        if daily and daily['slot'] and anchor in candidates and first<=anchor<=last:
+            chosen.append(anchor)
+            preferences.remove(min(preferences,key=lambda d:abs((anchor-(first+timedelta(days=d))).days)))
+        for preferred in preferences:
             ideal=first+timedelta(days=preferred)
             allowed=[d for d in candidates if d not in chosen and all(abs((d-other).days)>=2 for other in completed+chosen)]
             if not allowed:continue
@@ -202,6 +208,27 @@ class RPlusService:
         if not any(r['date']==day for r in self.plan(view,weeks=1)):raise ValueError('Não há treino R+ previsto hoje.')
         return self.agenda.append({'kind':'rplus.skip','day':day,'created_day':day},token)
 
+    @staticmethod
+    def _daily_version(records):
+        return max((r['id'] for r in records if r['kind'] in {'rplus.settings','rplus.source'}),default=0)
+
+    def _daily(self,view,records):
+        activities=view['agenda'].get('daily_activities',{})
+        daily=activities.get('rplus')
+        if activities.get('day')==view['date'] and daily and daily['version']==self._daily_version(records):
+            return daily
+        return None
+
+    def daily_commitment(self,view):
+        records=self._records()
+        if not self.settings(records).sessions_per_week:
+            return None
+        daily=self._daily(view,records)
+        if daily is not None:
+            return daily
+        day=view['date']
+        return {'version':self._daily_version(records),'slot':next(iter(self.plan(view,weeks=1,only_day=day)),None)}
+
     def plan(self,view,weeks=4,*,only_day=None):
         records=self._records();settings=self.settings(records)
         if not settings.sessions_per_week:return []
@@ -211,12 +238,17 @@ class RPlusService:
         profile=AdaptiveProfile(**view['profile'])
         exam_dates={profile.exam_date}|{r['date'] for r in self.service.exam_dates() if r['kind']=='exam_date'}
         protected=set(self.service.recorded_mock_days())|exam_dates|{(date.fromisoformat(d)-timedelta(days=1)).isoformat() for d in exam_dates}
+        daily=self._daily(view,records)
         slots=schedule_slots(settings,view['date'],profile,self.service.store.days(),over,results,skipped,
-                             weeks=weeks,today_load=today_load,protected_days=protected)
+                             weeks=weeks,today_load=today_load,protected_days=protected,daily=daily)
         if not slots or only_day and not any(s['date']==only_day for s in slots):return []
         sources=self.sources(view['states'],records);datasets=self.service.guide.datasets();planned=[];output=[]
         attention_rows=attention_overview(view,datasets,view['date'])['rows']
         for slot in slots:
+            if daily and slot['date']==view['date'] and daily['slot']:
+                output.append(daily['slot'])
+                planned.append({'day':slot['date'],'path':daily['slot']['path']})
+                continue
             candidates=rank_candidates(view,datasets,sources,results,slot['date'],planned,attention_rows=attention_rows)
             if not candidates:continue
             chosen=candidates[0];available=chosen['available'];q=min(slot['questions'],available) if available is not None else slot['questions']

@@ -51,13 +51,25 @@ def correction_regular_reserve(profile,total,new_volume,new_slots):
     return profile.min_block,1
 
 
-def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=()):
+def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=(),*,pinned=None,pinned_day=None):
     """Projeção de recuperação, sem mudar identidade, resultado ou data original."""
     from copy import deepcopy
     from .study_replanning import effective_routine
     rows=deepcopy(occurrences)
     completed={r['exam'].get('practice_id') for r in results}
     occupied={r['date'] for r in rows if r.get('date') and (r['date']>=anchor or r['id'] in completed)}
+    occupied.update(r['exam']['day'] for r in results)
+    # Preserve the recovery slot offered today even after other blocks fill the budget.
+    if (pinned and pinned_day==anchor and anchor<=end and anchor not in occupied and anchor not in exam_dates
+            and settings.get(anchor,{}).get('kind')!='descanso'
+            and overrides.get(anchor,{}).get('mode') not in EXCLUSIVE|{'external_day'}):
+        for row in rows:
+            missed=row.get('date')
+            if missed and missed<anchor and row['id'] not in completed and pinned.get(row['id'])==missed:
+                row.update(date=anchor,missed_date=missed,days_late=(_date(anchor)-_date(missed)).days,
+                           recovery=True,status='recovery',reason='Treino não realizado; recuperação automática.')
+                occupied.add(anchor)
+                break
     for row in sorted(rows,key=lambda r:(r.get('date') or '9999',r['id'])):
         if not row.get('date') or row['date']>=anchor or row['id'] in completed:continue
         missed=row['date']; chosen=None
@@ -65,7 +77,7 @@ def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,ove
             day=(_date(anchor)+timedelta(days=offset)).isoformat()
             cfg=settings.get(day,{'questions':profile.max_questions,'kind':'normal'})
             override=overrides.get(day,{})
-            if day in occupied or day in exam_dates or cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE:continue
+            if day in occupied or day in exam_dates or cfg['kind']=='descanso' or override.get('mode') in EXCLUSIVE|{'external_day'}:continue
             _,budget=effective_routine(profile,cfg,{k:v for k,v in override.items() if k!='area_reserved'})
             used=sum(s['entry']['questions'] for s in sessions if s['entry']['day']==day and s['entry']['kind']=='bloco')
             used+=area_extra_volume(results,sessions,day).get(day,0)

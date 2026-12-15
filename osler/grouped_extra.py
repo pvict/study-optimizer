@@ -37,9 +37,11 @@ def grouped_extra_entries(group,results,day,mode):
 def record_grouped_extra(service,group_id,results,day,mode,batch_id,expected_token):
     if day!=today_local().isoformat() or expected_token!=service.agenda.token():
         raise ValueError('O plano mudou. Revise os subtemas e gere uma nova conferência.')
-    group=extra_registration_groups(service.overview(day)).get(group_id)
+    view=service.overview(day)
+    group=extra_registration_groups(view).get(group_id)
     if not group:raise ValueError('O agrupamento deixou de estar disponível no catálogo atual.')
     entries=grouped_extra_entries(group,results,day,mode)
+    service.remember_day(view)
     return service.store.save_batch([(f'agrupado-{batch_id}-{i}',entry,0)
                                      for i,(_,entry) in enumerate(entries)],
-                                    expected_planning_token=expected_token)
+                                    expected_planning_token=service.agenda.token())

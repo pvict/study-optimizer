@@ -105,7 +105,8 @@ class RecoveryService:
         if type(count) is not int or not 0<count<=min(config['daily']-done,available_now):
             raise ValueError('Quantidade acima da cota diária ou do saldo disponível.')
         from .adaptive_service import AdaptiveService
-        view=AdaptiveService(self.repo).overview(day)
+        service=AdaptiveService(self.repo)
+        view=service.overview(day)
         room=max(0,view['plan']['routine_override'].get('recovery_reserved',0)-done)
         if count>room:raise ValueError('Essa quantidade ultrapassa o espaço restante na carga total de hoje.')
         from .study_agenda import StudyAgenda
@@ -114,6 +115,11 @@ class RecoveryService:
         # Um lançamento retroativo não pode consumir saldo usado posteriormente.
         candidate={'id':max((e['id'] for e in events),default=0)+1,**payload}
         outstanding_batches(config,[*events,candidate],today_local().isoformat())
+        if day==today_local().isoformat():
+            if token!=view['planning_token']:
+                raise ValueError('O plano mudou. Atualize a prévia antes de aplicar.')
+            service.remember_day(view)
+            token=service.agenda.token()
         return StudyAgenda(self.repo).append(payload,token)
 
     def add_generated(self,day,count,token):
@@ -158,7 +164,7 @@ class RecoveryService:
         order={t['topic_id']:i for i,t in enumerate(ranked)}
         return sorted(topics,key=lambda t:order.get(t['topic_id'],len(order))),sorted(related)
 
-    def projection(self,as_of,settings,overrides,end,config=None,reservations=(),card_context=None):
+    def projection(self,as_of,settings,overrides,end,config=None,reservations=(),card_context=None,*,daily_activities=None):
         config=config or self.settings()
         if not config:return None
         from .planner_service import today_local
@@ -170,6 +176,10 @@ class RecoveryService:
         done=sum(e['count'] for e in events if e['kind']=='recovery.quantity.done' and e['day']==anchor)
         remaining=sum(r['count'] for r in batches)
         due_now=sum(r['count'] for r in batches if r['due']<=anchor)
+        daily_activities=daily_activities or {}
+        external=daily_activities.get('external',{})
+        frozen_external=external.get('questions',0) if (
+            daily_activities.get('day')==anchor and external.get('settings_id')==config.get('id')) else 0
         from .study_storage import StudyStore
         sessions=card_context['sessions'] if card_context else StudyStore(self.repo).active(anchor)
         covered=defaultdict(int);cards_done=0;large_studied=set()
@@ -242,6 +252,8 @@ class RecoveryService:
                     from .study_swaps import swap_rows
                     room=max(0,room-pending_extra_questions(daily,extra_states,extra_sessions,day,swap_rows(extra_swaps,sessions,day),include_over_limit=False))
                 eligible=sum(r['count'] for r in batches if r['due']<=day)-(remaining-left)
+                if day==anchor:
+                    room=max(room,min(frozen_external,max(0,cap-overrides.get(day,{}).get('area_reserved',0))))
                 n=min(left,max(0,eligible),max(0,config['daily']-(done if day==anchor else 0)),max(0,room-(done if day==anchor else 0)))
                 if n:questions[day]=n;left-=n
             current+=timedelta(days=1)
@@ -250,8 +262,9 @@ class RecoveryService:
                 'due_now':due_now,'future_returns':[r for r in batches if r['due']>anchor],'card_related_topics':related,
                 'unassigned_questions':left,'unassigned_cards':sum(max(0,t['count']-covered[t['topic_id']]) for t in config['topics'])-sum(r['cards'] for r in decks)}
 
-    def decorate(self,as_of,settings,overrides,end,reservations=(),card_context=None):
-        projection=self.projection(as_of,settings,overrides,end,reservations=reservations,card_context=card_context)
+    def decorate(self,as_of,settings,overrides,end,reservations=(),card_context=None,*,daily_activities=None):
+        projection=self.projection(as_of,settings,overrides,end,reservations=reservations,card_context=card_context,
+            daily_activities=daily_activities)
         if not projection:return overrides,None
         result=deepcopy(overrides);c=projection['config'];start=projection['anchor']
         large=set(projection['large_days'])

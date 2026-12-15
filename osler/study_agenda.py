@@ -116,7 +116,7 @@ class StudyAgenda:
         return [{k:r[k] for k in ('id','plan','base_questions','event_cutoff','day_policy',
                                   'ordinary_target_questions','manual_extra_questions') if k in r} for r in captures]
 
-    def remember(self,view):
+    def remember(self,view,*,rplus=None):
         if view['plan'].get('not_started'): return None
         if 'states' in view and not view['states']: return None
         if view['plan'].get('routine_override',{}).get('mode') in {'final_review','final_rest','mock_day','mock_reserved'}: return None
@@ -134,11 +134,22 @@ class StudyAgenda:
              **({'extra_pending':i['extra_pending']} if i.get('extra_pending') else {}),
              **({'planner_supply':i['planner_supply']} if i.get('planner_supply') else {})} for i in view['plan']['items']]}}
         from .daily_excess import day_policy
+        agenda=view.get('agenda',{})
+        recovery=agenda.get('quantity_recovery') or {}
         if view.get('day',{}).get('settings'):
             payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{}),view.get('agenda',{}).get('quantity_recovery')),
                 base_questions=view['plan']['base_questions'],
                 ordinary_target_questions=view['plan'].get('ordinary_target_questions',view['plan']['target_questions']),
                 manual_extra_questions=view['plan'].get('manual_extra_questions',0))
+        if 'day_policy' in payload:
+            payload['daily_activities']={
+                'day':view['date'],
+                'area':{r['id']:r['missed_date'] for r in agenda.get('area_practice',[])
+                        if r['date']==view['date'] and r.get('recovery')},
+                'external':{'settings_id':recovery.get('config',{}).get('id'),
+                            'questions':view['plan'].get('routine_override',{}).get('recovery_reserved',0)},
+                'rplus':rplus,
+            }
         if view['plan'].get('daily_anchor_id'):
             payload['daily_anchor_id']=view['plan']['daily_anchor_id']
         payload.update(event_cutoff=max((s['id'] for s in view['sessions']),default=0),
@@ -147,16 +158,20 @@ class StudyAgenda:
             agenda_revision=sorted(r['id'] for r in view.get('agenda',{}).get('active',[])),
             profile_id=view.get('profile_id',0),day_revision=view.get('day',{}).get('revision',0))
         previous=next((r for r in reversed(self.records()) if r.get('kind')=='daily_schedule' and r['plan']['date']==view['date']),None)
-        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions']) and (
+        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions','daily_activities']) and (
                 previous.get('daily_anchor_id',previous['id'])==payload.get('daily_anchor_id',previous['id'])): return previous['id']
         payload['previous_daily_id']=previous['id'] if previous else 0
         return self.store.save_plan(payload,expected_planning_token=view.get('planning_token'))
 
     def active(self,sessions,as_of,excluded_plan_ids=(),*,proposed=None,card_context=None):
+        from .planner_service import today_local
         records=self.records()
         if proposed is not None:
             records=[*records,{'id':max((r['id'] for r in records),default=0)+1,**proposed}]
         applies=[r for r in effective_applies(records,as_of) if r['id'] not in excluded_plan_ids]
+        anchor=min(as_of,today_local().isoformat())
+        daily_activities=next((r.get('daily_activities',{}) for r in reversed(records)
+                               if r.get('kind')=='daily_schedule' and r['plan']['date']==anchor),{})
         rows={}
         overrides={}
         policies=[]
@@ -207,12 +222,11 @@ class StudyAgenda:
         if area_rows:
             from .exam_practice import recover_area_occurrences
             from .study_models import AdaptiveProfile
-            from .planner_service import today_local
             from .exam_goals import ExamGoals
             profile=AdaptiveProfile(**self.store.profile()['profile'])
-            anchor=min(as_of,today_local().isoformat())
             exams={r['target']['exam_date'] for r in ExamGoals(self.repo).active()}
-            area_rows=recover_area_occurrences(area_rows,results,anchor,min(practice['request']['end'],profile.exam_date),profile,day_settings,overrides,sessions,exams)
+            area_rows=recover_area_occurrences(area_rows,results,anchor,min(practice['request']['end'],profile.exam_date),profile,day_settings,overrides,sessions,exams,
+                pinned=daily_activities.get('area'),pinned_day=daily_activities.get('day'))
             practice_agenda['area_practice']=area_rows
         for day in {r['date'] for r in area_rows}|{r['exam']['day'] for r in results}:
             prior=overrides.get(day,{})
@@ -229,10 +243,12 @@ class StudyAgenda:
         recovery=None
         if recovery_service.settings():
             end=self.store.profile()['profile']['exam_date']
-            overrides,recovery=recovery_service.decorate(as_of,day_settings,overrides,end,rows.values(),card_context)
+            overrides,recovery=recovery_service.decorate(as_of,day_settings,overrides,end,rows.values(),card_context,
+                daily_activities=daily_activities)
         return {'rows':[r for r in rows.values() if r['remaining']>0],'overrides':overrides,'active':applies,'policies':policies,'triage_policies':triage_policies,'swaps':swaps,
                 'correction_done_today':correction_done_today,
                 'quantity_recovery':recovery,
+                'daily_activities':daily_activities,
                 'return_deferrals':deferrals,'return_dates':return_dates,
                 **practice_agenda,
                 'planner_completions':completions,

@@ -148,5 +148,11 @@ def test_home_and_calendar_show_only_the_scheduled_extra_on_the_correct_day(tmp_
     assert not app.exception and app.session_state['mock_sections']=='Treino R+'
     app.button(key='nav_calendar').click().run()
     assert not app.exception and any('R+ · 15 questões extras' in c.value for c in app.caption)
+    v=service.overview(DAY)
+    service.remember_day(v)
+    service.save_entry(StudyEntry(path,DAY,160,130),'r1-overage')
+    v=service.overview(DAY)
+    assert rplus.plan(v,weeks=1)==proposed
+    assert rplus.plan(v,weeks=1,only_day=DAY)==proposed
     rplus.save_result(path,DAY,15,10,'Banco R+',service.agenda.token())
     assert not rplus.plan(service.overview(DAY),weeks=1)

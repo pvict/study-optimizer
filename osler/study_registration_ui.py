@@ -72,6 +72,9 @@ def _advanced_from_quick():
 
 def _save_result(service,entry,selected,editing=None):
     sid=editing['session_id'] if editing else st.session_state.setdefault('study_entry_id',uuid.uuid4().hex)
+    today=today_local().isoformat()
+    if entry.kind=='bloco' and entry.day==today:
+        service.remember_day(service.overview(today))
     notify_success(service.save_entry(entry,sid,editing['version'] if editing else 0),'Resultado registrado.')
     st.session_state['last_study_mode']=entry.mode
     st.session_state['study_saved']={'topic':entry.path[-1],'topic_id':selected,'session_id':sid}

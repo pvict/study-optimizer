@@ -138,7 +138,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         reader=csv.DictReader(StringIO(text.lstrip('\ufeff')),delimiter=delimiter)
         required={'tema','data','questoes'}
         if not required.issubset(reader.fieldnames or []): raise ValueError('Use as colunas tema, data, questoes e acertos (ou percentual).')
-        topics,_=self.catalog(today_local().isoformat(),include_parents=True)
+        day=today_local().isoformat()
+        topics,_=self.catalog(day,include_parents=True)
         by_path={tuple(normalize_path(t['path'])):t for t in topics}
         by_name={}
         for t in topics: by_name.setdefault(normalize_path([t['path'][-1]])[0],[]).append(t['path'])
@@ -170,6 +171,9 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 entry=self._validate_entry(entry,by_path,editing=version>0)
             except (ValueError,TypeError) as exc: raise ValueError(f'Linha {line}: {exc}') from exc
             changes.append((sid,entry,version))
+        if any(entry.day==day and entry.kind=='bloco' for _,entry,_ in changes):
+            self.remember_day(self.overview(day))
+            token=self.agenda.token()
         self.store.save_batch(changes,expected_planning_token=token)
         return len(changes)
 
@@ -539,7 +543,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
 
     def remember_day(self,view):
         if view['date']!=today_local().isoformat(): raise ValueError('Somente o plano de hoje pode ser guardado como proposta diária.')
-        saved=self.agenda.remember(view)
+        from .rplus import RPlusService
+        saved=self.agenda.remember(view,rplus=RPlusService(self).daily_commitment(view) if 'agenda' in view else None)
         from .error_cards_service import ErrorCardsService
         cards=ErrorCardsService(self.repository)
         cards.remember_question_day(view,self.agenda.token())
