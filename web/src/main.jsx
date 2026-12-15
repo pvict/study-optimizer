@@ -13,10 +13,11 @@ import './styles.css';
 const prefix = location.pathname.startsWith('/painel/') ? '/painel' : '';
 const todayPath = prefix + '/';
 const agendaPath = prefix + '/agenda';
+const settingsPath = prefix + '/ajustes';
 const sites = [
   ['today', todayPath, 'Hoje'], ['agenda', agendaPath, 'Agenda'],
   ['exams', prefix + '/provas', 'Provas'], ['progress', prefix + '/progresso', 'Progresso'],
-  ['cards', prefix + '/flashcards', 'Flashcards'], ['settings', prefix + '/ajustes', 'Configuração e dados'],
+  ['cards', prefix + '/flashcards', 'Flashcards'], ['settings', settingsPath, 'Configuração e dados'],
 ];
 const navIcons = {
   today: 'M3 10 12 3l9 7v10h-6v-6H9v6H3z',
@@ -24,6 +25,7 @@ const navIcons = {
   exams: 'M6 5h12v16H6z M9 5V3h6v2 M9 10h6 M9 14h6 M9 17h4',
   progress: 'M4 20h16 M6 16v-4 M11 16V8 M16 16V4',
   cards: 'M8 4h12v15H8z M4 7v15h12',
+  update: 'M12 15V3m-4 4 4-4 4 4M4 14v6h16v-6',
   settings: 'M4 7h16 M4 12h16 M4 17h16 M9 4v6 M15 9v6 M8 14v6',
   moon: 'M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z',
   sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M5.6 18.4 7 17 M17 7l1.4-1.4 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
@@ -500,6 +502,7 @@ function App() {
     : selectedMonth?.month.slice(0, 7) === reference ? selectedMonth : null;
   const themeLabel = theme === 'dark' ? 'Modo claro' : 'Modo escuro';
   const collapseLabel = sidebarCollapsed ? 'Expandir menu' : 'Recolher menu';
+  const updatingData = page === 'settings' && sub === 'data';
   return <>
     <a className="skip" href="#main-content">Ir para o conteúdo</a>
     <div className="mobile">
@@ -515,7 +518,9 @@ function App() {
       <span className="nav-label">Estudo</span>
       {sites.slice(0, 4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate} collapsed={sidebarCollapsed}/>)}
       <span className="nav-label">Ferramentas</span>
-      {sites.slice(4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id} onClick={navigate} collapsed={sidebarCollapsed}/>)}
+      {sites.slice(4).map(([id, path, label]) => <NavItem key={id} {...{id, path, label}} current={page === id && !updatingData} onClick={navigate} collapsed={sidebarCollapsed}/>)}
+      <NavItem id="update" path={settingsPath + '?aba=data'} label="Atualizar dados" current={updatingData}
+        onClick={navigate} collapsed={sidebarCollapsed}/>
       <div className="sidebar-footer">
         <button type="button" className="sidebar-action sidebar-collapse" aria-label={collapseLabel}
           title={collapseLabel} aria-expanded={!sidebarCollapsed} aria-controls="sidebar"
@@ -542,7 +547,8 @@ function App() {
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
         : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onStudy={setStudySelection} onSaved={changed} generation={generation}/>
         : page === 'cards' ? <Flashcards onSaved={changed}/>
-        : page === 'settings' ? <Settings key={sub} initialTab={sub || 'routine'} onSaved={changed}/>
+        : page === 'settings' ? <Settings section={sub || 'routine'}
+          onSectionChange={tab => go('settings', tab === 'routine' ? '' : tab)} onSaved={changed}/>
         : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>
         : data ? <>
           <Today data={data} month={month} openAgenda={navigate} onRecord={setBlock} onStudy={setStudySelection} onSaved={changed} go={go}/>

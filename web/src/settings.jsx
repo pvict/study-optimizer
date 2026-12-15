@@ -10,12 +10,11 @@ import {
 
 const groupingModes = [['osler', 'Temas separados'], ['balanced', 'Grupos recomendados'], ['custom', 'Escolher categorias']];
 
-export function Settings({onSaved, initialTab = 'routine'}) {
-  const [section, setSection] = useState(initialTab);
+export function Settings({onSaved, section, onSectionChange}) {
   return <>
     <header><h1>Configuração e dados</h1></header>
     <div className="stack">
-      <Tabs label="Configuração" value={section} onChange={setSection} items={[
+      <Tabs label="Configuração" value={section} onChange={onSectionChange} items={[
         ['routine', 'Rotina'], ['targets', 'Minhas provas'], ['groups', 'Agrupamentos'], ['institutions', 'Instituições'],
         ['data', 'Atualizar dados'], ['library', 'Biblioteca'], ['backup', 'Backup'],
       ]}/>
