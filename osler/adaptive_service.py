@@ -542,6 +542,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         return summary
 
     def remember_day(self,view):
+        from .planner_service import today_local
         if view['date']!=today_local().isoformat(): raise ValueError('Somente o plano de hoje pode ser guardado como proposta diária.')
         from .rplus import RPlusService
         saved=self.agenda.remember(view,rplus=RPlusService(self).daily_commitment(view) if 'agenda' in view else None)

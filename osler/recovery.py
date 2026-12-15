@@ -93,8 +93,9 @@ class RecoveryService:
 
     def record(self,day,count,token,*,returning=None):
         from .planner_service import today_local
+        today=today_local().isoformat()
         config=self.settings()
-        if not config or not config['start']<=day<=today_local().isoformat():raise ValueError('Data fora da retomada.')
+        if not config or not config['start']<=day<=today:raise ValueError('Data fora da retomada.')
         if type(count) is not int or count<=0:raise ValueError('Informe uma quantidade inteira positiva de revisões.')
         if returning is not None and (type(returning) is not int or not 0<=returning<=count):
             raise ValueError('As erradas ou sem convicção devem estar entre zero e o total revisado.')
@@ -110,12 +111,11 @@ class RecoveryService:
         room=max(0,view['plan']['routine_override'].get('recovery_reserved',0)-done)
         if count>room:raise ValueError('Essa quantidade ultrapassa o espaço restante na carga total de hoje.')
         from .study_agenda import StudyAgenda
-        from .study_storage import StudyStore
         payload={'kind':'recovery.quantity.done','plan_id':config['id'],'day':day,'count':count,'returning':returning,'sequence':len(events)}
         # Um lançamento retroativo não pode consumir saldo usado posteriormente.
         candidate={'id':max((e['id'] for e in events),default=0)+1,**payload}
-        outstanding_batches(config,[*events,candidate],today_local().isoformat())
-        if day==today_local().isoformat():
+        outstanding_batches(config,[*events,candidate],today)
+        if day==today:
             if token!=view['planning_token']:
                 raise ValueError('O plano mudou. Atualize a prévia antes de aplicar.')
             service.remember_day(view)
