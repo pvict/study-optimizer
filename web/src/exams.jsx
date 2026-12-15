@@ -299,9 +299,13 @@ function Corrections({data, selection, setSelection, onSaved}) {
   const pending = data.feedback.filter(row => row.date <= data.day);
   return <div className="stack">
     {pending.length > 0 && <Section title="Erros originais para conferir">
+      <p className="muted">Abra o gabarito do simulado ou treino e marque os temas cujas questões erradas você já revisou.
+        {' '}<strong>Conferir</strong> mostra sua seleção. <strong>Marcar como conferidos</strong> retira os temas selecionados
+        desta lista de pendências. Use os blocos de reforço do plano para praticar esses temas com outras questões.</p>
       <ReviewForm prepare={f => ({token: data.token, feedback_ids: f.getAll('checked')})}
         save={p => study('exams/feedback', p)} label="Marcar como conferidos"
-        summary={p => <p>{p.feedback_ids.length} temas conferidos.</p>} onSaved={() => onSaved('Correção registrada.')}>
+        summary={p => <p>{p.feedback_ids.length === 1 ? '1 tema selecionado' : `${p.feedback_ids.length} temas selecionados`} para marcar como conferido{p.feedback_ids.length === 1 ? '' : 's'}.</p>}
+        onSaved={() => onSaved('Conferência registrada.')}>
         {pending.map(r => <Toggle key={r.feedback_id} name="checked" value={r.feedback_id}
           label={`${r.path.at(-1)} · ${r.name}`}/>)}
       </ReviewForm>
