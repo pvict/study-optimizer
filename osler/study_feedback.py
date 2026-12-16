@@ -1,6 +1,26 @@
 """Leitura de atividade e retorno do bloco, sem criar resultados ou reservas."""
 from .models import normalize_path
 from .planner_snapshot import planner_supply
+from .exam_practice import correction_sources
+
+
+def block_label(item, area_exam_keys):
+    """Public label for the scheduled activity, independent of question novelty."""
+    if item.get('correction'):
+        sources=correction_sources(item)
+        return 'Erro de treino' if sources and area_exam_keys.issuperset(sources) else 'Erro de simulado'
+    if item.get('added_by_user'):
+        return 'Lista extra'
+    if item.get('review_kind')=='lot_only':
+        return 'Retorno de questões'
+    if item.get('review_kind')=='combined':
+        return 'Revisão + retorno'
+    if item.get('is_new_for_day'):
+        return 'Novo'
+    if item.get('theme_continuation'):
+        return 'Continuação'
+    stage=item.get('stage','')
+    return stage if stage.startswith('Revisão') or stage in {'Manutenção','Diagnóstico'} else 'Revisão'
 
 
 def study_signal_labels(state,day):

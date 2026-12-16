@@ -193,6 +193,13 @@ details[open] > summary .chevron {transform: rotate(225deg); margin-top: 3px}
 .list-row {padding: 12px 0; border-bottom: 1px solid var(--line)}
 .list-row:last-child {border-bottom: 0}
 .list-row small {display: block; margin-top: 2px}
+.block-heading {display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 12px}
+.block-heading strong {overflow-wrap: anywhere}
+.block-metadata {display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; color: var(--muted); font-size: 12px}
+.block-label {padding: 2px 7px; border-radius: 5px; background: var(--tint); color: var(--accent); font-size: 11px; font-weight: 650; line-height: 1.45}
+.block-quantity {color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums}
+.hero .block-metadata {color: inherit}
+.hero .block-label {background: #eeebff; color: #3e2a9d}
 .completed-row .text-button {flex: 0 0 auto}
 .list-row .button, .card .button:not(.row .button) {margin-top: 8px}
 .tabs {width: fit-content; display: flex; flex-wrap: wrap; gap: 4px; border-radius: 8px; padding: 4px; margin-bottom: 8px; background: var(--base)}
@@ -258,7 +265,6 @@ progress::-moz-progress-bar {background: var(--accent)}
 .agenda-blocks summary {display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent); font-weight: 580}
 .agenda-blocks summary:hover {text-decoration: underline; text-underline-offset: 3px}
 .agenda-blocks li {padding: 6px 0; border-top: 1px solid var(--line)}
-.agenda-blocks li span {flex: none}
 
 dialog {
   width: min(560px, calc(100% - 28px)); max-height: 90dvh; color: var(--ink); background: var(--card);

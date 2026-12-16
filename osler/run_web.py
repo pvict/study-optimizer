@@ -33,7 +33,7 @@ from .planner_service import today_local
 from .storage import Repository
 from .study_attention import topic_accuracy
 from .study_dashboard import date_label, hero_state
-from .study_feedback import day_activity, result_feedback, study_signal_labels
+from .study_feedback import block_label, day_activity, result_feedback, study_signal_labels
 from .study_models import StudyEntry
 
 
@@ -135,7 +135,7 @@ def _ordinary_block(item):
     return not item.get('group_members') and not item.get('fragment_group') and item.get('review_kind') not in {'lot_only', 'combined'}
 
 
-def _block(item, day, view):
+def _block(item, day, view, area_exam_keys):
     from .balanced_reviews import first_block_action, review_parts
     from .planner_completion import can_skip_complement, partial_block_context
     action = first_block_action(item, day, view['profile']['review_strategy'])
@@ -144,6 +144,7 @@ def _block(item, day, view):
     accuracy = topic_accuracy(item)
     return {
         'id': item['topic_id'], 'path': item['path'], 'questions': item['questions'], 'stage': item['stage'],
+        'label': block_label(item, area_exam_keys),
         'practice': {
             'done': item.get('question_exposure', 0),
             'accuracy_pct': round(100 * accuracy['rate'], 1) if accuracy['rate'] is not None else None,
@@ -168,6 +169,7 @@ def _today(service, view, writes):
     from .rplus import RPlusService
     plan, day = view['plan'], view['date']
     results = MockExams(service.repository).active()
+    area_exam_keys = {r['exam_key'] for r in results if r['exam'].get('practice_id')}
     datasets = service.guide.datasets()
     priorities = priority_analysis(view, datasets, results, view['agenda']['active'])
     coverage = exam_coverage(view, datasets, priorities['errors'])
@@ -188,8 +190,8 @@ def _today(service, view, writes):
         'coverage': {key: coverage[key] for key in (
             'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',
         )},
-        'blocks': [_block(i, day, view) for i in plan['items']],
-        'optional': [_block(i, day, view) for i in plan.get('optional_items', [])],
+        'blocks': [_block(i, day, view, area_exam_keys) for i in plan['items']],
+        'optional': [_block(i, day, view, area_exam_keys) for i in plan.get('optional_items', [])],
         'completed': [{'id': s['session_id'], 'path': s['entry']['path'], 'questions': s['entry']['questions'],
                        'correct': s['entry'].get('correct'),
                        **({'topic_id': stable_topic_id(s['entry']['path']), 'event': s} if writes else {})}

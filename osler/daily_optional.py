@@ -24,8 +24,10 @@ def add_optional_balance(plan,rows,states,swaps=(),unavailable=()):
         if not q:continue
         state=by_id[tid]
         new=min(q,max(0,state['available_new']-item.get('new_questions',0)))
+        source=item or row
+        correction={k:source[k] for k in ('correction','source_exam_key','source_exam_keys') if k in source}
         optional.append({**state,'questions':q,'new_questions':new,'repeat_questions':q-new,
-                         'original_remaining':row['remaining'],'within_goal':covered})
+                         'original_remaining':row['remaining'],'within_goal':covered,**correction})
         if item:item.update(optional_questions=q,original_remaining=row['remaining'])
     plan.update(optional_items=optional,optional_questions=sum(i['questions'] for i in optional))
 

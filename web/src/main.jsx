@@ -121,8 +121,9 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, referenc
         : <p>{active.rest ? 'Descanso' : 'Sem atividades previstas'}</p>}
       {large && active.blocks.length>0 && <details className="agenda-blocks">
         <summary><span className="chevron" aria-hidden="true"/>Ver blocos do dia</summary>
-        <ul>{active.blocks.map(([path, questions]) => <li key={path.join('›')} className="row">
-          <strong>{path.at(-1)}</strong><span>{count(questions)}</span>
+        <ul>{active.blocks.map(([path, questions, label]) => <li key={path.join('›')} className="block-heading">
+          <div><strong>{path.at(-1)}</strong><BlockMetadata label={label}/></div>
+          <span className="block-quantity">{count(questions)}</span>
         </li>)}</ul>
       </details>}
       {large && active.day >= month.today && <div className="button-list">
@@ -274,6 +275,13 @@ function TopicPractice({practice}) {
   </p>;
 }
 
+function BlockMetadata({area, label}) {
+  return <div className="block-metadata">
+    {area && <span>{area}</span>}
+    {label && <span className="block-label">{label}</span>}
+  </div>;
+}
+
 function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
   const [tab, setTab] = useState('pending');
   const [modal, setModal] = useState(null);
@@ -302,7 +310,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
     <div className="dashboard">
       <div className="stack">
         {hero ? <HeroMotion>
-          <div><small>Próximo bloco</small><h2>{topic(hero)}</h2><p>{hero.path[0]} · {hero.stage}</p>
+          <div><small>Próximo bloco</small><h2>{topic(hero)}</h2><BlockMetadata area={hero.path[0]} label={hero.label}/>
             <TopicPractice practice={hero.practice}/>
             <BlockAction item={hero} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
@@ -333,8 +341,10 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
               aria-label={`Corrigir registro de ${topic(item)}`}
               onClick={() => onStudy({id: item.topic_id, path: item.path, event: item.event})}>Corrigir</button>}
           </div>) : planned.map(item => <div className="list-row" key={item.id}>
-            <div className="row"><strong>{topic(item)}</strong><small>{count(item.questions)}</small></div>
-            <small>{item.path[0]}</small>
+            <div className="block-heading">
+              <div><strong>{topic(item)}</strong><BlockMetadata area={item.path[0]} label={item.label}/></div>
+              <small className="block-quantity">{count(item.questions)}</small>
+            </div>
             {data.writes && <><BlockAction item={item} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/>
               <BlockTools item={item} day={data.day} onSaved={onSaved} onStudy={onStudy} optional={tab === 'optional'}/></>}
           </div>)}

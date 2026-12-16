@@ -3,6 +3,7 @@ from collections import defaultdict
 
 from .error_cards_service import ErrorCardsService
 from .rplus import RPlusService
+from .study_feedback import block_label
 
 
 def _quantity(n, singular, plural):
@@ -15,6 +16,7 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
     for row in service.exam_dates(as_of=current):
         notes[row['date']].append(f"{row['label']} · {row['institution']}")
     full_results = {r['exam']['day'] for r in results if not r['exam'].get('practice_id')}
+    area_exam_keys = {r['exam_key'] for r in results if r['exam'].get('practice_id')}
     for day, names in mock_dates.items():
         if day >= current and day not in full_results:
             notes[day].extend(names)
@@ -55,7 +57,7 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
             first = items[0]['path'][-1]
             more = f' +{len(items)-1}' if len(items)>1 else ''
             notes[day].append(f"{_quantity(total, 'questão', 'questões')} · {first}{more}")
-            blocks[day] = [(item['path'], item['questions']) for item in items]
+            blocks[day] = [(item['path'], item['questions'], block_label(item, area_exam_keys)) for item in items]
         if plan['kind'] == 'descanso':
             rest_days.add(day)
 
