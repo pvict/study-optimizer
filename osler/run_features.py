@@ -2,6 +2,7 @@
 import base64
 from collections import OrderedDict
 from dataclasses import asdict
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -341,6 +342,11 @@ class Replan(DateRange):
     mode: Literal['balanced', 'reviews', 'extra']
     selected: list[Text] | None = None
     extra_questions: Int = 20
+
+
+class OverdueRequest(Input):
+    start: Day
+    selected: list[Text] = Field(min_length=1, max_length=500)
 
 
 class CancelPlan(Expected):
@@ -1117,6 +1123,29 @@ def feature_routes(storage, authenticate, write_access):
                     'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day', 'overrides')}
                                for r in report['active'] if r.get('scope') not in {'mock_schedule', 'area_practice'}]}
         return run(read)
+
+    @router.get('/overdue')
+    def overdue():
+        from .home_overdue import overdue_activities
+        day = today_local()
+
+        def read(s):
+            view = s.overview(day.isoformat())
+            earliest = max((day + timedelta(days=1)).isoformat(), view['profile']['start_date'] or day.isoformat())
+            return {'items': overdue_activities(s, view), 'earliest': earliest,
+                    'last': min(view['profile']['exam_date'], (day + timedelta(days=547)).isoformat())}
+        return run(read)
+
+    @router.post('/overdue/preview', dependencies=write)
+    def overdue_preview(payload: OverdueRequest):
+        from .home_overdue import preview_overdue
+        return preview('overdue', lambda s: preview_overdue(s, payload.start, payload.selected),
+                       lambda p: {'entries': p['entries'], 'end': p['end']})
+
+    @router.post('/overdue/apply', dependencies=write)
+    def overdue_apply(payload: Confirm):
+        from .home_overdue import apply_overdue
+        return apply('overdue', payload, apply_overdue)
 
     @router.get('/capacity')
     def capacity(start: Day):

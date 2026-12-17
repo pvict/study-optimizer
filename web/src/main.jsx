@@ -5,6 +5,7 @@ import {HeroMotion} from './hero-motion.jsx';
 import {BlockTools, DayAdjust, ErrorNote, ExtraList, StudyRecord} from './study-day.jsx';
 import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
+import {OverdueCard, OverduePlanner} from './overdue.jsx';
 import {Progress} from './progress.jsx';
 import {Recovery, Replanning, Settings} from './settings.jsx';
 import {Button, ConfirmAction, Details, Field, Metrics, Tabs, integer, percentLabel, request, study} from './study-ui.jsx';
@@ -396,6 +397,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <div className="row"><strong>{data.done} de {count(data.target)}</strong><small>{data.pending} previstas</small></div>
           {data.target > 0 && <progress value={Math.min(data.done, data.target)} max={data.target} aria-label="Progresso nas questões de hoje"/>}
         </section>
+        <OverdueCard data={data.overdue} onOpen={() => setModal('overdue')}/>
         <CoverageWidget data={data.coverage} openMentor={() => go('progress', 'mentor')}/>
         <section className="card">
           <div className="row"><h2>Calendário</h2><a href={agendaPath} onClick={openAgenda} className="text-button">Abrir agenda</a></div>
@@ -405,6 +407,8 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
     </div>
     {modal === 'extra' && <ExtraList day={data.day} onClose={() => setModal(null)} onSaved={onSaved}/>}
     {modal === 'goal' && <DayAdjust day={data.day} target={data.target} onClose={() => setModal(null)} onSaved={onSaved}/>}
+    {modal === 'overdue' && <OverduePlanner initialIds={data.overdue.items.map(item => item.id)} canWrite={data.writes}
+      onClose={() => setModal(null)} onSaved={() => {setModal(null); onSaved('Atrasos reagendados.');}}/>}
   </>;
 }
 

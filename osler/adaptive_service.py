@@ -450,10 +450,11 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         if question_target is not None and as_of==today_local().isoformat() and kind!='descanso' and override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}:
             from .daily_excess import daily_completion_context,day_policy
             from .study_allocation import extra_credits,sort_new_slots
+            from .study_agenda import daily_agenda_revision
             policy=day_policy(day['settings'],override,agenda.get('quantity_recovery'))
             explicit_credits={}
             extra_credits(extras,allocation_sessions,as_of,swaps,all_by_session=explicit_credits)
-            completion=daily_completion_context(self.repository,as_of,allocation_sessions,record['id'],day['revision'],sorted(r['id'] for r in agenda.get('active',[])),policy,explicit_credits)
+            completion=daily_completion_context(self.repository,as_of,allocation_sessions,record['id'],day['revision'],daily_agenda_revision(agenda,as_of),policy,explicit_credits)
             if _profile_override is None and _agenda_override is None and questions is None and minutes is None:
                 frozen=completion.get('anchor')
                 if frozen:

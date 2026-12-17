@@ -27,18 +27,20 @@ def pending_feedback(records,results,day):
     return sorted([r for key,r in tasks.items() if key not in done],key=lambda r:(r['date'],-r.get('weight',0),r['path']))
 
 
-def schedule_feedback(items,start,profile,settings,overrides):
+def schedule_feedback(items,start,profile,settings,overrides,*,reserved=(),days=90):
     """Referência operacional de 15 erros originais; não credita acertos."""
-    days=[]
-    for offset in range(90):
+    available=[]
+    for offset in range(days):
         day=(_date(start)+timedelta(days=offset)).isoformat()
         if day>profile.exam_date:break
         if settings.get(day,{}).get('kind')=='descanso' or overrides.get(day,{}).get('mode') in EXCLUSIVE|{'external_day'}:continue
-        days.append(day)
+        available.append(day)
     capacity=defaultdict(int); rows=[]; left=[]
+    for row in reserved:
+        capacity[row['date']]+=row['errors'] or 1
     for item in sorted(items,key=lambda r:(-r.get('weight',0),r['path'],r['exam_key'])):
         units=item['errors'] or 1
-        chosen=next((d for d in days if d>=item.get('not_before',start) and
+        chosen=next((d for d in available if d>=item.get('not_before',start) and
                      (capacity[d]+units<=FEEDBACK_DAILY_REFERENCE or not capacity[d] and units>FEEDBACK_DAILY_REFERENCE)),None)
         if chosen is None:left.append(item);continue
         capacity[chosen]+=units

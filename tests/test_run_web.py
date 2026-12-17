@@ -125,6 +125,52 @@ def test_today_and_agenda_reflect_actual_planner_without_recording(scenario):
         assert service.agenda.token() == token
 
 
+def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
+    from osler.mock_exams import MockExam, MockExams
+    from osler.mock_feedback import feedback_id, pending_feedback
+
+    service = AdaptiveService(Repository(scenario))
+    today = today_local()
+    day = today.isoformat()
+    missed = (today - timedelta(days=1)).isoformat()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    bank, _ = service.catalog(day)
+    themes = bank[:2]
+    exams = MockExams(service.repository)
+    exam = exams.save(MockExam(missed, 10, 4, name='Simulado de teste'))
+    feedback = [{'date': missed, 'exam_key': exam['exam_key'], 'exam_version': exam['version'],
+                 'annotation_id': 0, 'name': 'Simulado de teste', 'path': t['path'], 'errors': 2,
+                 'feedback_id': feedback_id(exam['exam_key'], t['topic_id'], exam['version'], 0)} for t in themes]
+    service.agenda.append({'kind': 'reschedule.apply', 'scope': 'mock_correction', 'created_day': day,
+                           'rows': [], 'feedback_rows': feedback, 'cutoff': 0}, service.agenda.token())
+    service.configure_day(tomorrow, 50, 'descanso', 0)
+    service.remember_day(service.overview(day))
+    token = service.agenda.token()
+    original_plan = service.overview(day)['plan']
+    headers = {'X-Ritmo-Request': '1'}
+    with TestClient(run_web.create_app(run_web.Config(local=scenario, allow_writes=True))) as client:
+        shown = client.get('/api/today').json()['overdue']
+        full = client.get('/api/study/overdue').json()['items']
+        assert shown['total'] == len(full) and shown['items'] == full[:4]
+        original_errors = [r for r in full if r['kind'] == 'feedback']
+        assert len(original_errors) == 2
+        response = client.post('/api/study/overdue/preview', json={
+            'start': tomorrow, 'selected': [r['id'] for r in original_errors],
+        }, headers=headers)
+        assert response.status_code == 200, response.text
+        preview = response.json()
+        assert all(r['date'] > tomorrow for r in preview['entries'])
+        assert token == service.agenda.token()
+        response = client.post('/api/study/overdue/apply', json={'preview': preview['preview']}, headers=headers)
+        assert response.status_code == 200, response.text
+        assert not any(r['kind'] == 'feedback' for r in client.get('/api/study/overdue').json()['items'])
+    pending = pending_feedback(service.agenda.records(), exams.active(), day)
+    assert all(r['date'] > tomorrow for r in pending if r['exam_key'] == exam['exam_key'])
+    result = service.overview(day)['plan']
+    assert result['daily_anchor_id'] == original_plan['daily_anchor_id']
+    assert result['items'] == original_plan['items']
+
+
 def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
     config = run_web.Config(local=scenario, allow_writes=True)
     with TestClient(run_web.create_app(config)) as client:

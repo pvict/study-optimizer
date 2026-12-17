@@ -198,6 +198,15 @@ details[open] > summary .chevron {transform: rotate(225deg); margin-top: 3px}
 .block-metadata {display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; color: var(--muted); font-size: 12px}
 .block-label {padding: 2px 7px; border-radius: 5px; background: var(--tint); color: var(--accent); font-size: 11px; font-weight: 650; line-height: 1.45}
 .block-quantity {color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums}
+.overdue-card {position: relative}
+.overdue-open::after {content: ''; position: absolute; inset: 0; border-radius: var(--radius)}
+.overdue-card:focus-within {outline: 2px solid var(--accent); outline-offset: 2px}
+.overdue-list {list-style: none; padding: 0}
+.overdue-list > :is(li, label) {padding: 9px 0}
+.overdue-list > :is(li, label) + :is(li, label) {border-top: 1px solid var(--line)}
+.overdue-list small {display: block}
+.overdue-list strong {overflow-wrap: anywhere}
+.overdue-scroll {max-height: 40vh; overflow: auto; overscroll-behavior: contain; padding-inline-end: 8px}
 .hero .block-metadata {color: inherit}
 .hero .block-label {background: #eeebff; color: #3e2a9d}
 .completed-row .text-button {flex: 0 0 auto}
@@ -421,6 +430,8 @@ td .more > summary {min-height: 28px}
 
 @media(max-width: 960px) {
   .dashboard {grid-template-columns: 1fr}
+  .dashboard > aside:has(.overdue-card) {display: contents}
+  .dashboard .overdue-card {grid-row: 1}
 }
 @media(max-width: 720px) {
   .mobile {display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line)}

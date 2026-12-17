@@ -26,6 +26,7 @@ from .cloud_postgres import SupabasePostgres
 from .cloud_store import CloudError, CloudWorkspace
 from .error_cards_service import ErrorCardsService
 from .home_calendar import calendar_activity
+from .home_overdue import CARD_LIMIT, overdue_activities
 from .home_priorities import priority_analysis
 from .mock_exams import MockExams
 from .models import stable_topic_id
@@ -178,6 +179,7 @@ def _today(service, view, writes):
     kind = 'external' if plan.get('routine_override', {}).get('mode') == 'external_day' else hero_state(view)
     rplus = RPlusService(service)
     optional_training = rplus.plan(view, weeks=1, only_day=day) if rplus.settings().sessions_per_week else []
+    overdue = overdue_activities(service, view, results)
     return {
         'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
         'target': plan['target_questions'], 'done': plan['done_questions'], 'pending': plan['questions'],
@@ -187,6 +189,7 @@ def _today(service, view, writes):
         'new_floor': plan.get('capacity', {}).get('new_floor', {}),
         'external_reserved': plan.get('routine_override', {}).get('recovery_reserved', 0),
         'rplus': optional_training,
+        'overdue': {'items': overdue[:CARD_LIMIT], 'total': len(overdue)},
         'coverage': {key: coverage[key] for key in (
             'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',
         )},

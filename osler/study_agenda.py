@@ -58,6 +58,11 @@ def planning_token(db):
     return hashlib.sha256(_encoded(values).encode()).hexdigest()
 
 
+def daily_agenda_revision(agenda, day):
+    return sorted(r['id'] for r in agenda.get('active', [])
+                  if r.get('scope') != 'home_overdue' or r['start'] <= day)
+
+
 def booking_completed(item,sessions):
     """Mesmo crédito para saldo da reserva e conclusão parcial."""
     from .mock_exams import _prefix
@@ -155,7 +160,7 @@ class StudyAgenda:
         payload.update(event_cutoff=max((s['id'] for s in view['sessions']),default=0),
             actual_at_capture={i['topic_id']:actual.get(tuple(normalize_path(i['path'])),0) for i in view['plan']['items']},
             planned_totals={i['topic_id']:i['questions']+credited.get(tuple(normalize_path(i['path'])),0) for i in view['plan']['items']},
-            agenda_revision=sorted(r['id'] for r in view.get('agenda',{}).get('active',[])),
+            agenda_revision=daily_agenda_revision(agenda,view['date']),
             profile_id=view.get('profile_id',0),day_revision=view.get('day',{}).get('revision',0))
         previous=next((r for r in reversed(self.records()) if r.get('kind')=='daily_schedule' and r['plan']['date']==view['date']),None)
         if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions','daily_activities']) and (
@@ -183,7 +188,7 @@ class StudyAgenda:
             selected=set(r.get('selected',[]))
             rows={key:item for key,item in rows.items() if item['topic_id'] not in selected}
             for item in r['rows']:
-                general=r.get('scope') is None and r.get('mode') in {'balanced','reviews','extra','custom'}
+                general=r.get('scope') in {None,'home_overdue'} and r.get('mode') in {'balanced','reviews','extra','custom'}
                 rows[tuple(normalize_path(item['path']))]={**item,'plan_id':r['id'],'cutoff':r['cutoff'],'created_day':r['created_day'],
                     'automatic_replan':bool(general and r['mode']!='custom'),
                     'manual_date':bool(item.get('manual_date') or general and r['mode']=='custom')}
