@@ -29,6 +29,8 @@ def add_optional_balance(plan,rows,states,swaps=(),unavailable=()):
         optional.append({**state,'questions':q,'new_questions':new,'repeat_questions':q-new,
                          'original_remaining':row['remaining'],'within_goal':covered,**correction})
         if item:item.update(optional_questions=q,original_remaining=row['remaining'])
+    from .study_allocation import sort_new_slots
+    sort_new_slots(optional)
     plan.update(optional_items=optional,optional_questions=sum(i['questions'] for i in optional))
 
 

@@ -17,18 +17,31 @@ def topic(index, specialty, incidence, exposure=0, last=None, bank=30):
             'last_contact':last, 'status':'sem_registro', 'is_new_for_day':True}
 
 
-def test_rotation_is_dated_and_preserves_four_out_of_five_regular_intake_slots():
+def test_rotation_favors_underpracticed_specialties_only_when_both_counts_tie():
     candidates=[topic(i,'Frequente',100-i) for i in range(15)]
-    overlooked=topic(30,'Psiquiatria',1)
-    candidates.append(overlooked)
+    overlooked=topic(30,'Psiquiatria',100)
+    lower_institutions=topic(31,'Ortopedia',1,bank=200)
+    lower_general=topic(32,'Dermatologia',100,bank=10)
+    candidates.extend((overlooked,lower_institutions,lower_general))
     states=candidates+[topic(40,'Frequente',0,40,'2026-12-13')]
     normal=sorted(candidates,key=new_topic_order)
     assert specialty_intake_order(candidates,states,profile(),'2026-12-13')==normal
     active=specialty_intake_order(candidates,states,profile(),'2026-12-14')
     assert active[0]==overlooked
-    assert active[1:5]==normal[:4]
+    assert active[1:3]==[candidates[0],lower_general]
+    assert active[-1]==lower_institutions
     assert sorted(t['topic_id'] for t in active)==sorted(t['topic_id'] for t in candidates)
     assert specialty_intake_order(candidates,states,profile(specialty_coverage_start=None),'2026-12-14')==normal
+
+
+def test_new_intake_uses_the_numeric_general_count_from_the_planner():
+    first=topic(1,'Ortopedia',15,bank=200)
+    first['planner_snapshot']={'available_questions':20}
+    second=topic(2,'Frequente',15,bank=50)
+    second['planner_snapshot']={'available_questions':50}
+    third=topic(3,'Psiquiatria',16,bank=8)
+    rows=[first,second,third]
+    assert specialty_intake_order(rows,rows,profile(),'2026-12-14')==[third,second,first]
 
 
 def test_rotation_does_not_falsely_treat_forecast_as_practice():

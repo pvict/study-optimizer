@@ -449,7 +449,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             allocation_sessions=[s for s in allocation_sessions if not s['session_id'].startswith('mock-')]
         if question_target is not None and as_of==today_local().isoformat() and kind!='descanso' and override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}:
             from .daily_excess import daily_completion_context,day_policy
-            from .study_allocation import extra_credits
+            from .study_allocation import extra_credits,sort_new_slots
             policy=day_policy(day['settings'],override,agenda.get('quantity_recovery'))
             explicit_credits={}
             extra_credits(extras,allocation_sessions,as_of,swaps,all_by_session=explicit_credits)
@@ -462,6 +462,9 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                     reservations=[{**by_reservation.get(i['topic_id'],{}),**i,'date':as_of,
                         'original_due':by_reservation.get(i['topic_id'],{}).get('original_due',as_of),
                         'daily_proposal':True} for i in frozen['rows']]
+                    sort_new_slots(reservations,by_id)
+                    for index,row in enumerate(reservations):
+                        row['frozen_order']=index
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
         plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)

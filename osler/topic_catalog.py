@@ -62,6 +62,7 @@ def fragment_group_topic(theme_path,members):
     return {'topic_id':stable_topic_id(path),'path':path,'theme_path':theme_path,'fragment_group':True,
             'is_practice_unit':True,'is_leaf':False,'rollup':False,
             'total':sum(t['total'] for t in members),'answered_pdf':sum(t.get('answered_pdf',0) for t in members),
+            'general_incidence_count':sum((t.get('planner_snapshot') or {}).get('available_questions',t['total']) for t in members),
             'studied_cards':sum(t.get('studied_cards') or 0 for t in members),
             'pdf_accuracy':{'value':None,'operator':None,'raw':'-'},
             'report_date':min((t['report_date'] for t in members if t.get('report_date')),default=None),

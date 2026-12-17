@@ -44,8 +44,25 @@ def topic_is_new(t):
     return t.get('is_new_for_day',t['status']=='sem_registro')
 
 
+def new_topic_priority(topic):
+    snapshot=topic.get('planner_snapshot') or {}
+    general=topic.get('general_incidence_count',snapshot.get('available_questions',topic['total']))
+    return (-topic.get('new_topic_incidence',topic.get('theme_incidence',0)),-general)
+
+
 def new_topic_order(topic):
-    return (-topic.get('theme_incidence',0),-topic['total'],topic['path'])
+    return (*new_topic_priority(topic),topic['path'])
+
+
+def sort_new_slots(items, states_by_id=None):
+    """Ordena os novos entre si e preserva a posição dos outros tipos de atividade."""
+    def state(item):
+        return item if states_by_id is None else states_by_id.get(item['topic_id'])
+
+    positions=[i for i,t in enumerate(items) if state(t) is not None and topic_is_new(state(t))
+               and not t.get('correction') and not t.get('added_by_user')]
+    for position,topic in zip(positions,sorted((items[i] for i in positions),key=lambda t:new_topic_priority(state(t)))):
+        items[position]=topic
 
 
 def has_small_bank(topic,minimum=None):
@@ -113,7 +130,9 @@ def category_allocation(available,states,profile,budget,day_target,today,*,new_o
         want_new+=round(spare*profile.new_share)
         want_reviews=budget-want_new
     available=[t for t in available if not topic_is_new(t) or t['total']>=profile.min_block]
-    pools=[sorted((t for t in available if topic_is_new(t)),key=lambda t:((new_order or {}).get(t['topic_id'],float('inf')),new_topic_order(t))),
+    new_order=new_order or {}
+    pools=[sorted((t for t in available if topic_is_new(t)),
+                  key=lambda t:(*new_topic_priority(t),new_order.get(t['topic_id'],float('inf')),t['path'])),
            [t for t in available if not topic_is_new(t)]]
     balanced=profile.review_strategy in {'balanced_v2','coverage_v3'}
     minimum=profile.min_block if balanced else min(profile.min_block,budget)

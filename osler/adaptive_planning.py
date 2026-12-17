@@ -30,7 +30,7 @@ def posterior(correct, n):
 def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None):
     from .algorithm_parameters import V1
     parameters=parameters or V1
-    if not topics: return {'weights':{},'theme_weights':{},'warnings':[],'coverage':0,'contexts':[]}
+    if not topics: return {'weights':{},'theme_weights':{},'new_topic_weights':{},'warnings':[],'coverage':0,'contexts':[]}
     contexts,warnings,uniform_mass=active_incidence_sources(datasets,institution_weights,as_of)
     members={t['topic_id']: t.get('group_member_topics') or [t] for t in topics}
     units=[member for group in members.values() for member in group]
@@ -39,6 +39,7 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
     weights={key:uniform_mass/len(keys) for key in keys}
     theme_keys={t['topic_id']:tuple(normalize_path(t.get('theme_path') or t['path'])) for t in topics}
     theme_weights=dict.fromkeys(theme_keys,0.)
+    new_topic_weights=dict.fromkeys(theme_keys,0.)
     covered=set()
     for dataset,context_weight in contexts:
         index=dataset['_index']
@@ -82,6 +83,11 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
                 node=theme if theme in index else chosen.get(key)
                 value=index[node]['value'] if node else sum(raw[t['topic_id']] for t in members[key])
                 theme_weights[key]+=context_weight*value/documented_total
+                # Pontue o conteúdo do bloco. Uma folha sem dado próprio
+                # não deve herdar a contagem inteira da especialidade.
+                specific=sum(index[keys[mid]]['value'] if keys[mid] in index else raw[mid] if mid in rolled else 0
+                             for mid in (t['topic_id'] for t in members[key]))
+                new_topic_weights[key]+=context_weight*specific/documented_total
         if missing:
             exploration=sum(raw.values())*parameters.exploration_reserve/len(missing)
             for key in missing: raw[key]=exploration
@@ -92,7 +98,7 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
             weights[key]+=context_weight*(raw[key]/total if total else 1/len(keys))
     combined_weights={key:sum(weights[t['topic_id']] for t in group) for key,group in members.items()}
     known={key for key,group in members.items() if any(t['topic_id'] in covered for t in group)}
-    return {'weights':combined_weights,'theme_weights':theme_weights,'warnings':list(dict.fromkeys(warnings)),
+    return {'weights':combined_weights,'theme_weights':theme_weights,'new_topic_weights':new_topic_weights,'warnings':list(dict.fromkeys(warnings)),
             'coverage':len(known)/len(topics),'known_topic_ids':sorted(known),
             'fully_covered_topic_ids':sorted(key for key,group in members.items() if all(t['topic_id'] in covered for t in group)),
             'contexts':[{'dataset_id':d['id'],'institutions':d['institutions'],'observed_date':d['observed_date'],'weight':w,'unit':d['unit']} for d,w in contexts]}
@@ -338,6 +344,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                        'domain_evidence':domain_evidence(seen,snapshot if snapshot_current else None,phase=='dominado',bool(low_accuracy or manual_adverse or registered_error),profile.target_accuracy),
                        'importance':importance,'incidence_strength':incidence_strength,'incidence_known':topic['topic_id'] in incidence.get('known_topic_ids',[]),'score':score,'reason':reason,'available_new':available,'bank_balance_uncertain':balance_uncertain,
                        'theme_incidence':incidence.get('theme_weights',{}).get(topic['topic_id'],0),
+                       'new_topic_incidence':incidence.get('new_topic_weights',incidence.get('theme_weights',{})).get(topic['topic_id'],0),
                        'theme_continuation':theme_continuation,'is_new_for_day':starts_leaf and not theme_continuation,
                        'planner_safety':snapshot,'planner_snapshot_current':snapshot_current,'manual_adverse':manual_adverse,'registered_error':registered_error,
                        'reported_difficulty':reported_difficulty,
@@ -667,12 +674,13 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
             if 'frozen_supply_required' in row:
                 required=row['frozen_supply_required'];completed=row['frozen_supply_completed']
         item['planner_supply']=planner_supply(item,required,completed,as_of)
-    order={'urgente':0,'alta':1,'normal':2}
     if freeze_daily:
         original_order={r['topic_id']:r.get('frozen_order',len(reservations)) for r in reservations}
         items.sort(key=lambda t:original_order.get(t.get('day_swap_origin_id',t['topic_id']),len(original_order)))
     else:
         items.sort(key=lambda t:(not t.get('rescheduled',False),*review_order(t,as_of)))
+    from .study_allocation import sort_new_slots
+    sort_new_slots(items)
     capacity['unused_questions']=max(0,target-done-total)
     plan={'items':items,'questions':total,'capacity':capacity,'done_questions':done,'spent_minutes':spent,'reserves_minutes':reserves,
             'planned_minutes':spent+reserves+total*profile.minutes_per_question,'budget':budget,'minutes_per_question':profile.minutes_per_question,

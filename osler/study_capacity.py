@@ -51,7 +51,7 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
     # Compromissos futuros continuam na carga, mas não disputam uma nova admissão.
     candidates=sorted((t for t in states if not t.get('review_committed',True) and
                        (eligible_ids is None or t['topic_id'] in eligible_ids)),key=lambda t:review_order(t,day))
-    from .specialty_coverage import specialty_intake_order,specialty_coverage_active,specialty_diagnostic_order
+    from .specialty_coverage import specialty_diagnostic_order,specialty_intake_order,specialty_coverage_active
     new_candidates=specialty_intake_order([t for t in candidates if topic_is_new(t)],states,profile,day)
     if specialty_coverage_active(profile,day):
         meta['_new_order']={t['topic_id']:i for i,t in enumerate(new_candidates)}

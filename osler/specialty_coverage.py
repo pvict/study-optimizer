@@ -2,7 +2,7 @@
 from collections import defaultdict, deque
 from .planning import _date
 from .models import normalize_path
-from .study_allocation import new_topic_order
+from .study_allocation import new_topic_order, new_topic_priority
 
 
 ROTATION_EVERY = 5
@@ -20,13 +20,8 @@ def specialty_key(topic):
     return tuple(normalize_path(topic['path'][:2]))
 
 
-def specialty_intake_order(candidates, states, profile, day):
-    """Uma em cinco posições de admissão explora especialidades pouco praticadas.
-
-    A fase gira por data (mesmo com poucas vagas diárias). As demais posições
-    mantêm a ordem de incidência. Datas projetadas influem somente no rodízio,
-    sem modificar exposição, acerto ou histórico.
-    """
+def specialty_intake_order(candidates, states, profile, day, *, same_incidence=True):
+    """Em uma de cada cinco posições, favorece especialidades empatadas e pouco praticadas."""
     regular=sorted(candidates,key=new_topic_order)
     if not specialty_coverage_active(profile,day) or len(regular)<2:
         return regular
@@ -64,6 +59,8 @@ def specialty_intake_order(candidates, states, profile, day):
         t=head(normal)
         if len(result)%ROTATION_EVERY==phase:
             alternatives=[candidate for queue in by_specialty.values() if (candidate:=head(queue)) is not None]
+            if same_incidence:
+                alternatives=[candidate for candidate in alternatives if new_topic_priority(candidate)==new_topic_priority(t)]
             if alternatives:
                 t=min(alternatives,key=diversity_rank)
         seen.add(t['topic_id'])
@@ -81,7 +78,7 @@ def specialty_diagnostic_order(candidates, states, profile, day):
         return candidates
     eligible=[t for t in candidates if t.get('question_exposure',0)<LOW_EXPOSURE]
     if not eligible: return candidates
-    chosen=specialty_intake_order(eligible,states,profile,day)[0]
+    chosen=specialty_intake_order(eligible,states,profile,day,same_incidence=False)[0]
     return [chosen]+[t for t in candidates if t['topic_id']!=chosen['topic_id']]
 
 
