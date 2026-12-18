@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import timedelta
 from math import ceil
 from .planning import _date
-from .study_allocation import topic_is_new,practice_minimum,practice_capacity
+from .study_allocation import first_contact_available,topic_is_new,practice_minimum,practice_capacity
 from .review_policy import review_order
 
 HORIZON=14
@@ -49,7 +49,8 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
           'deferred_admissions':0,'horizon_days':HORIZON,'protected_intake_topic':None,'intake_future_pressure':False}
     if profile.workload_mode!='adaptive' or budget<=0: return states,profile,meta
     # Compromissos futuros continuam na carga, mas não disputam uma nova admissão.
-    candidates=sorted((t for t in states if not t.get('review_committed',True) and
+    def keeps_review(t): return t.get('review_committed',True) and not first_contact_available(t)
+    candidates=sorted((t for t in states if not keeps_review(t) and
                        (eligible_ids is None or t['topic_id'] in eligible_ids)),key=lambda t:review_order(t,day))
     from .specialty_coverage import specialty_diagnostic_order,specialty_intake_order,specialty_coverage_active
     new_candidates=specialty_intake_order([t for t in candidates if topic_is_new(t)],states,profile,day)
@@ -68,7 +69,7 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
         offset=(due-start).days
         return list(range(offset,HORIZON,interval)) if offset<HORIZON else []
     for t in states:
-        if not t.get('review_committed',True) or not t.get('next_review'): continue
+        if not keeps_review(t) or not t.get('next_review'): continue
         per_day={}
         theme_due=t.get('theme_review_due',t.get('next_review'))
         if theme_due:
@@ -108,7 +109,7 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
         return bool(not t.get('review_committed',True) and not topic_is_new(t) and
                     (deadline and deadline<=day or t.get('reported_difficulty') or t.get('limited_practice')))
     def admit(t,left,protect=False):
-        if t['topic_id'] in admitted or t.get('review_committed',True): return 0
+        if t['topic_id'] in admitted or keeps_review(t): return 0
         if eligible_ids is not None and t['topic_id'] not in eligible_ids:return 0
         due=t.get('allocation_due',t.get('next_review'))
         if due and due>day:return 0
@@ -150,9 +151,10 @@ def capacity_policy(states,profile,day,budget,target,limits=None,*,eligible_ids=
         for t in candidates:
             candidate=next(ordered_new) if topic_is_new(t) else t
             left-=admit(candidate,left,protect=expired(candidate))
-    kept=[t for t in states if t.get('review_committed',True) or t['topic_id'] in admitted or t.get('manual_adverse')]
+    kept=[t for t in states if keeps_review(t) or t['topic_id'] in admitted or t.get('manual_adverse')]
     kept_ids={t['topic_id'] for t in kept}
-    meta['deferred_admissions']=sum(not t.get('review_committed',True) and t['topic_id'] not in kept_ids and
-                                    (not t.get('next_review') or t['next_review']<=day) for t in states)
+    meta['deferred_admissions']=sum(not keeps_review(t) and t['topic_id'] not in kept_ids and
+                                    (not t.get('allocation_due',t.get('next_review')) or
+                                     t.get('allocation_due',t.get('next_review'))<=day) for t in states)
     meta['slot_pressure']=any(slots[i]>limits[i][1] for i in range(HORIZON))
     return kept,effective,meta

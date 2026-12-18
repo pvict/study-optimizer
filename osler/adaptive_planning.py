@@ -12,7 +12,7 @@ from .planning import _date, _number
 from .topic_spacing import spacing_state, learning_state
 from .review_queue import review_queue
 from .topic_trajectory import question_dose, next_stage
-from .study_allocation import category_allocation,practice_minimum,practice_capacity
+from .study_allocation import FIRST_CONTACT_QUESTIONS,category_allocation,first_contact_available,practice_minimum,practice_capacity
 from .review_policy import initial_interval,domain_evidence,review_order
 from .balanced_reviews import confirmed_deficit,coordinate_due,unresolved_linked_failure,daily_evidence,operational_contact_due
 from .coverage_retention import INCIDENCE_PRIORITY_FLOOR
@@ -186,10 +186,13 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         last=max(contact_dates) if contact_dates else None
         age=(day-_date(last)).days if last else None
         seen=bool(topic['answered_pdf'] or topic.get('studied_cards') or entries or last or snapshot and snapshot['unique_questions'])
-        starts_leaf=not (topic['answered_pdf'] or topic.get('studied_cards') or baselines or manual_baseline
-                         or snapshot and snapshot['unique_questions'] or any(d<as_of for d in contact_dates))
-        theme_path=topic.get('theme_path') or topic['path']
-        theme_continuation=bool(starts_leaf and topic.get('theme_started') and len(theme_path)<len(topic['path']))
+        # Retratos acumulados podem se sobrepor aos registros do app.
+        prior_report=max(topic['answered_pdf'] or 0, snapshot['unique_questions'] if snapshot else 0,
+                         max((e['questions'] for e in baselines),default=0), manual.get('questoes_distintas') or 0)
+        blocks=[e for e in entries if e['kind']=='bloco']
+        exposure=max(prior_report,sum(e['questions'] for e in blocks))
+        opening_exposure=max(prior_report,sum(e['questions'] for e in blocks if e['day']<as_of))
+        starts_leaf=opening_exposure<FIRST_CONTACT_QUESTIONS
         observed=performance['reported_percent']
         small_sample=observed is not None and not measured
         # Sinais adversos alteram urgência, mantendo cada modalidade fora do posterior das outras.
@@ -345,7 +348,8 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                        'importance':importance,'incidence_strength':incidence_strength,'incidence_known':topic['topic_id'] in incidence.get('known_topic_ids',[]),'score':score,'reason':reason,'available_new':available,'bank_balance_uncertain':balance_uncertain,
                        'theme_incidence':incidence.get('theme_weights',{}).get(topic['topic_id'],0),
                        'new_topic_incidence':incidence.get('new_topic_weights',incidence.get('theme_weights',{})).get(topic['topic_id'],0),
-                       'theme_continuation':theme_continuation,'is_new_for_day':starts_leaf and not theme_continuation,
+                       'is_new_for_day':starts_leaf,'needs_first_contact':exposure<FIRST_CONTACT_QUESTIONS,
+                       'question_exposure':exposure,'limited_practice':0<exposure<profile.parameters.sufficient_sample,
                        'planner_safety':snapshot,'planner_snapshot_current':snapshot_current,'manual_adverse':manual_adverse,'registered_error':registered_error,
                        'reported_difficulty':reported_difficulty,
                        'recorded_attempts':sum(e['questions'] for e in entries if e['kind']=='bloco'),
@@ -384,14 +388,8 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                 states[-1]['next_review']=min([q['due_date'] for q in pending]+([operational_due] if operational_due else []),default=None)
         from .study_capacity import practice_state
         states[-1].update(practice_state(states[-1],as_of,profile))
-        # Indicador de exposição, separado do posterior de acertos. As fontes
-        # acumuladas podem se sobrepor; nunca as somamos como novas tentativas.
-        exposure=max(topic['answered_pdf'] or 0, snapshot['unique_questions'] if snapshot else 0,
-                     sum(e['questions'] for e in entries if e['kind']=='bloco'),
-                     max((e['questions'] for e in baselines),default=0),
-                     manual.get('questoes_distintas') or 0)
-        states[-1].update(question_exposure=exposure,
-            limited_practice=not states[-1]['is_new_for_day'] and exposure<profile.parameters.sufficient_sample)
+        if first_contact_available(states[-1]):
+            states[-1]['allocation_due']=None
         if balanced and profile.workload_mode=='adaptive' and not committed and states[-1]['incidence_known']:
             states[-1]['coverage_gap_priority']=importance*max(0,1-exposure/params.sufficient_sample)
         number,stage=next_stage(states[-1],as_of)

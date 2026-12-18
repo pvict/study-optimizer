@@ -4,6 +4,7 @@ from datetime import timedelta
 from math import ceil
 
 from .planning import _date
+from .study_allocation import topic_is_new
 
 
 MAX_BANK_CYCLES=3
@@ -94,18 +95,20 @@ def question_dose(state,profile,entries=(),as_of=None):
 
 
 def next_stage(state,as_of=None):
+    if topic_is_new(state):
+        return 0,'Primeiro contato'
     if 'coverage_days' in state.get('spacing',{}):
         days=[d for d in state['spacing']['coverage_days'] if not as_of or d<as_of]
         if len(days)>=3: return len(days),'Manutenção'
         if len(days)==2: return 2,'Revisão 2'
         if len(days)==1: return 1,'Revisão 1'
-        return 0,'Primeiro contato' if state['status']=='sem_registro' else 'Diagnóstico'
+        return 0,'Diagnóstico'
     days=state['spacing']['block_days']
     if as_of: days=[d for d in days if d<as_of]
     if days: return len(days),'Revisão '+str(len(days))
     if state.get('theme_continuation'):
         return 0,'Continuação do tema'
-    return 0,'Primeiro contato' if state['status']=='sem_registro' else 'Diagnóstico'
+    return 0,'Diagnóstico'
 
 
 def topic_trajectory(state,profile,start):

@@ -1,6 +1,7 @@
 """Prevenção por tema/janela, sem transformar projeções em contatos reais."""
 from datetime import timedelta
 from .planning import _date
+from .study_allocation import first_contact_available
 
 PREVENTION_MODES={'balanced':'Manter carga e equilibrar revisões',
                   'reviews':'Reservar o período para revisões',
@@ -8,8 +9,8 @@ PREVENTION_MODES={'balanced':'Manter carga e equilibrar revisões',
 
 
 def preventive_state(state,day,policies,pending_due_dates=None):
-    due=state.get('next_review')
     pending=pending_due_dates if pending_due_dates is not None else [q['due_date'] for q in state.get('pending_reviews',[])]
+    due=None if first_contact_available(state) and not pending else state.get('next_review')
     selected=bool(due and any(p['start']<=day<=p['end'] and state['topic_id'] in p['topics'] for p in policies))
     lead=min(2,max(0,state.get('review_interval_days',0)//5)) if selected else 0
     # Um lote de7dias ainda não vencido não é antecipado como revisão individual.

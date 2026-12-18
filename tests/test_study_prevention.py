@@ -30,7 +30,8 @@ def test_preventive_lead_is_bounded_and_does_not_hold_first_contact_or_advance_q
     policy=[{'start':'2026-10-15','end':'2026-10-30','topics':[state['topic_id']]}]
     fresh=preventive_state(state,'2026-10-15',policy)
     assert fresh.get('allocation_due') is None
-    state.update(next_review='2026-10-22',review_interval_days=7,status='revisao')
+    state.update(next_review='2026-10-22',review_interval_days=7,status='revisao',
+                 question_exposure=10,is_new_for_day=False,needs_first_contact=False)
     before=deepcopy(state)
     assert preventive_state(state,'2026-10-21',policy)['allocation_due']=='2026-10-21'
     assert preventive_state(state,'2026-10-20',policy)['allocation_due']=='2026-10-21'

@@ -238,13 +238,13 @@ def coverage_categories(view, datasets, errors):
 
 def specialty_forecast(view, forecast):
     """Exposição individual registrada e vagas previstas são evidências distintas."""
-    from .specialty_coverage import LOW_EXPOSURE
+    from .study_allocation import FIRST_CONTACT_QUESTIONS
     buckets=defaultdict(list)
     for row in coverage_units(view['states']).values():
         buckets[tuple(row['path'][:2])].append(row)
     result=[]
     for path, rows in buckets.items():
-        gaps=[row for row in rows if row.get('question_exposure',0)<LOW_EXPOSURE]
+        gaps=[row for row in rows if row.get('question_exposure',0)<FIRST_CONTACT_QUESTIONS]
         if not gaps: continue
         contacts=[forecast['contacts'][row['topic_id']] for row in gaps
                   if row['topic_id'] in forecast['contacts'] and forecast['contacts'][row['topic_id']]['date']<=forecast['end']]

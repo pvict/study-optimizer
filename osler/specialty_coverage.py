@@ -2,13 +2,12 @@
 from collections import defaultdict, deque
 from .planning import _date
 from .models import normalize_path
-from .study_allocation import new_topic_order, new_topic_priority
+from .study_allocation import FIRST_CONTACT_QUESTIONS, new_topic_order, new_topic_priority
 
 
 ROTATION_EVERY = 5
 MAX_GROUP_MEMBERS = 4
 MEMBER_SCREENING_QUESTIONS = 4
-LOW_EXPOSURE = 10
 
 
 def specialty_coverage_active(profile, day):
@@ -30,9 +29,9 @@ def specialty_intake_order(candidates, states, profile, day, *, same_incidence=T
         bucket=stats[specialty_key(t)]
         members=t.get('group_details') or [t]
         bucket['total']+=len(members)
-        bucket['missing']+=sum(m.get('question_exposure',0)<LOW_EXPOSURE for m in members)
-        contacts=[m.get('last_contact') for m in members if m.get('question_exposure',0)>0]
-        if t.get('awaiting_result') or t.get('question_exposure',0)>0:
+        bucket['missing']+=sum(m.get('question_exposure',0)<FIRST_CONTACT_QUESTIONS for m in members)
+        contacts=[m.get('last_contact') for m in members if m.get('question_exposure',0)>=FIRST_CONTACT_QUESTIONS]
+        if t.get('awaiting_result') or t.get('question_exposure',0)>=FIRST_CONTACT_QUESTIONS:
             contacts.append(t.get('last_contact'))
         bucket['latest']=max((v for v in [bucket['latest'],*contacts] if v),default=None)
     by_specialty=defaultdict(deque)
@@ -76,7 +75,7 @@ def specialty_diagnostic_order(candidates, states, profile, day):
     critical=('registered_error','weak_recent_transfer','manual_adverse','reported_difficulty','linked_adverse','group_member_adverse')
     if any(t.get('priority')=='urgente' or any(t.get(flag) for flag in critical) for t in candidates):
         return candidates
-    eligible=[t for t in candidates if t.get('question_exposure',0)<LOW_EXPOSURE]
+    eligible=[t for t in candidates if t.get('question_exposure',0)<FIRST_CONTACT_QUESTIONS]
     if not eligible: return candidates
     chosen=specialty_intake_order(eligible,states,profile,day,same_incidence=False)[0]
     return [chosen]+[t for t in candidates if t['topic_id']!=chosen['topic_id']]
@@ -90,7 +89,7 @@ def apply_group_floor(states, leaf_states, profile, day):
         members=t.get('group_members') or []
         if not members or not all(mid in by_id for mid in members) or t.get('review_committed'): continue
         references=[{'path':by_id[mid]['path'],
-                     'questions':min(MEMBER_SCREENING_QUESTIONS if by_id[mid].get('question_exposure',0)<LOW_EXPOSURE else 1,
+                     'questions':min(MEMBER_SCREENING_QUESTIONS if by_id[mid].get('question_exposure',0)<FIRST_CONTACT_QUESTIONS else 1,
                                      by_id[mid]['total'])} for mid in members]
         floor=min(t['total'],sum(r['questions'] for r in references))
         t['group_screening']=references

@@ -13,7 +13,7 @@ from .final_review import special_config,final_reservations
 from .study_triage_policy import apply_triage
 from .exam_practice import practice_context,decorate_practice_plan
 from .study_agenda import unavailable_return_ids
-from .study_allocation import fits_recovery_bank,has_small_bank
+from .study_allocation import fits_recovery_bank,has_small_bank,topic_is_new
 from .topic_trajectory import MAX_BANK_CYCLES
 
 
@@ -119,8 +119,9 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
             already_recorded=day in t.get('spacing',{}).get('coverage_days' if profile.review_strategy=='coverage_v3' else 'block_days',[])
             number=contact_counts[t['topic_id']]-(1 if already_recorded else 0)
             item['review_number']=number
-            item['stage']='Revisão '+str(number) if number else 'Continuação do tema' if t.get('theme_continuation') else 'Primeiro contato' if t['status']=='sem_registro' else 'Diagnóstico'
-            if profile.review_strategy=='coverage_v3' and number>=3:item['stage']='Manutenção'
+            item['stage']=('Primeiro contato' if topic_is_new(item) else
+                           'Manutenção' if profile.review_strategy=='coverage_v3' and number>=3 else
+                           'Revisão '+str(number) if number else 'Diagnóstico')
             if next_contact_only:
                 item['forecast_basis']='known_return' if item.get('review_kind')=='lot_only' else 'next_contact'
                 item['conditional']=offset>0
@@ -151,7 +152,7 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
             t['available_new']=max(0,t['available_new']-item['new_questions'])
             t['status']='revisao'
             t['is_new_for_day']=False
-            t['theme_continuation']=False
+            t['needs_first_contact']=False
             t['priority']=t.get('evidence_priority',t['priority'])
             t['review_committed']=True
             # Só projeção: evidência observada, posteriors e sessões não são alterados.

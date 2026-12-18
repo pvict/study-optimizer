@@ -2,6 +2,14 @@
 from .models import normalize_path
 
 
+FIRST_CONTACT_QUESTIONS = 10
+
+
+def first_contact_available(topic):
+    return bool(topic.get('is_new_for_day') and topic.get('needs_first_contact') and not topic.get('pending_reviews')
+                and not topic.get('cards_reduced_day'))
+
+
 def extra_credits(batches,sessions,day,swaps=(),manual_by_session=None,all_by_session=None):
     """Mesmo crédito por evento para alocação, prévia e reserva externa."""
     credits={b['extra_id']:0 for b in batches}
@@ -41,7 +49,7 @@ def pending_extra_questions(settings,states,sessions,day,swaps=(),include_over_l
 
 
 def topic_is_new(t):
-    return t.get('is_new_for_day',t['status']=='sem_registro')
+    return t.get('is_new_for_day',t.get('status')=='sem_registro')
 
 
 def new_topic_priority(topic):

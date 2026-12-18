@@ -88,12 +88,17 @@ def grouped_frontier(topics,profile,candidates):
     return [{**t,'rollup':False} for t in topics if is_practice_topic(t) and t['topic_id'] not in excluded]+groups
 
 
-def protect_group_evidence(states,leaf_states):
+def protect_group_evidence(states,leaf_states,as_of=None):
     """Uma média ou contato de um filho não comprova retenção dos demais."""
     index={t['topic_id']:t for t in leaf_states}
     for t in states:
         if not t.get('group_members'): continue
         members=[index[i] for i in t['group_members'] if i in index]
+        if len(members)==len(t['group_members']):
+            from .topic_trajectory import next_stage
+            t['is_new_for_day']=t['is_new_for_day'] and any(m['is_new_for_day'] for m in members)
+            t['needs_first_contact']=t['needs_first_contact'] and any(m['needs_first_contact'] for m in members)
+            t['review_number'],t['stage']=next_stage(t,as_of)
         t['group_details']=[{'path':m['path'],'last_contact':m['last_contact'],'priority':m['priority'],
                             'question_exposure':m.get('question_exposure',0),
                             'next_review':m['next_review'],'accuracy':m['performance']['observed']} for m in members]

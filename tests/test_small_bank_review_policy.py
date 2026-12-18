@@ -37,7 +37,7 @@ def test_supported_failure_still_returns_in_three_days(strategy, correct):
 
 
 @pytest.mark.parametrize('strategy', ['legacy_v1', 'balanced_v2'])
-def test_unstudied_leaf_under_started_theme_is_continuation(strategy):
+def test_unstudied_leaf_under_started_theme_is_first_contact(strategy):
     from osler.algorithm_parameters import AlgorithmParameters
     profile = AdaptiveProfile(review_strategy=strategy, parameter_values=AlgorithmParameters(version=2,diagnostic_dose=40).to_dict())
     studied_parent = {**topic('A'), 'path':['Área','Pai','A'], 'theme_started': True, 'theme_path': ['Área', 'Pai']}
@@ -45,8 +45,8 @@ def test_unstudied_leaf_under_started_theme_is_continuation(strategy):
     states = {t['topic_id']:t for t in topic_states([studied_parent,new], [], [], {}, DAY, profile)}
     a, b = states['A'], states['B']
     assert a['status'] == 'sem_registro' and a['last_contact'] is None
-    assert not a['is_new_for_day'] and a['stage'] == 'Continuação do tema'
-    assert a['theme_recommended_questions'] < 40
+    assert a['is_new_for_day'] and a['stage'] == 'Primeiro contato'
+    assert a['theme_recommended_questions'] >= 40
     assert b['is_new_for_day'] and b['stage'] == 'Primeiro contato'
     assert b['theme_recommended_questions'] >= 40
 

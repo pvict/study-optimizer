@@ -375,7 +375,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 planning_topics=[t for t in planning_topics if t['topic_id'] not in members]
                 planning_topics.append({**group,'historical_aggregate':False,'is_practice_unit':True,'retained_group_return':True})
         planning_states=topic_states(planning_topics,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
-        protect_group_evidence(planning_states,states)
+        protect_group_evidence(planning_states,states,as_of)
         from .specialty_coverage import apply_group_floor
         apply_group_floor(planning_states,states,effective,as_of)
         opened=ErrorStore(self.repository).active(as_of)

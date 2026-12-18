@@ -34,13 +34,39 @@ def test_limited_question_practice_does_not_merge_overlapping_evidence():
     states = topic_states([t], [session(n=8, correct=7, day='2026-10-16')], [], {}, '2026-10-17', p)
     s = states[0]
     assert s['question_exposure'] == 8  # Não soma 2 PDF + 5 Planner + 8 app.
-    assert s['limited_practice'] and not s['is_new_for_day']
+    assert s['limited_practice'] and s['is_new_for_day'] and s['needs_first_contact']
     assert s['performance']['exact_n'] == 8
     cards_only = topic_states([{**topic(), 'studied_cards':200}], [], [], {}, '2026-10-17', p)[0]
-    assert cards_only['question_exposure'] == 0 and cards_only['limited_practice']
-    assert not cards_only['is_new_for_day']
+    assert cards_only['question_exposure'] == 0
+    assert cards_only['is_new_for_day'] and cards_only['needs_first_contact']
     practiced = topic_states([topic(answered=35)], [], [], {}, '2026-10-17', p)[0]
     assert not practiced['limited_practice']
+
+
+@pytest.mark.parametrize(('prior_questions','selected'), [(1,'Incidente'),(9,'Incidente'),(10,'Raro')])
+def test_first_contact_slots_rank_poorly_practiced_topics_by_incidence(prior_questions, selected):
+    p = AdaptiveProfile(review_strategy='coverage_v3', workload_mode='adaptive', return_mode='theme',
+                        max_topics=1, max_questions=20, new_share=1, minimum_new_share=.4, min_block=6)
+    topics = [topic('Incidente'), topic('Raro')]
+    datasets = [{'id':1,'institutions':['FMUSP'],'unit':'questoes','observed_date':'2026-10-15',
+                 'rows':[{'path':topics[0]['path'],'value':12}, {'path':topics[1]['path'],'value':1}]}]
+    sessions = [session('Incidente', day='2026-10-16', n=prior_questions, correct=prior_questions)]
+    day = '2026-10-17'
+    rows = topic_states(topics, sessions, datasets, {}, day, p)
+    plan = allocate_day(rows,p,None,'normal',sessions,day,question_target=20)
+    assert [item['topic_id'] for item in plan['items']] == [selected]
+    assert plan['items'][0]['stage'] == 'Primeiro contato'
+    assert plan['distribution']['planned_new'] == plan['questions']
+
+
+def test_crossing_ten_questions_keeps_same_day_credit_as_first_contact():
+    p = AdaptiveProfile(review_strategy='coverage_v3', return_mode='theme')
+    sessions = [session(day='2026-10-16',n=9,correct=8),session(day='2026-10-17',n=1,correct=1)]
+    current, = topic_states([topic()],sessions,[],{},'2026-10-17',p)
+    tomorrow, = topic_states([topic()],sessions,[],{},'2026-10-18',p)
+    assert current['question_exposure'] == tomorrow['question_exposure'] == 10
+    assert current['is_new_for_day'] and not current['needs_first_contact']
+    assert not tomorrow['is_new_for_day'] and not tomorrow['needs_first_contact']
 
 
 def test_automatic_backlog_cannot_consume_the_new_topic_floor():
