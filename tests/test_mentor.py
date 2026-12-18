@@ -49,8 +49,8 @@ def test_weekly_checkin_validation_and_expiration():
 def test_recommendations_distinguish_unmeasured_time_and_prioritize_correction():
     coverage={'high_incidence_low_practice':3,'incident_unpracticed':2}
     areas=[{'area':'Clínica Médica','questions':96,'correct':64}]
-    report=study_recommendations({'feedback_count':4,'reinforcement_questions':20,'overdue_feedback':2},areas,coverage,None,{'topic_questions':20}, {'target_questions':50})
-    assert report[0]['id']=='feedback'
+    report=study_recommendations({'reinforcement_questions':20},areas,coverage,None,{'topic_questions':20}, {'target_questions':50})
+    assert report[0]['id']=='reinforce'
     assert any(r['id']=='measure_time' for r in report)
     measured=latest_checkin([checkin_payload('2026-11-30',60,300,0)],'2026-11-30')
     assert any(r['id']=='balance' for r in study_recommendations({},[],{},measured,{'topic_questions':20},{'target_questions':50}))

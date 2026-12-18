@@ -126,9 +126,6 @@ def study_recommendations(correction, areas, coverage, checkin, week, today, *, 
     if correction.get('unplanned_corrections'):
         add('feedback_details','Organizar os erros ainda sem revisão',
             f"{correction['unplanned_corrections']} simulados ou treinos precisam de temas errados ou de nova conferência. Abra a correção para planejar o reforço.", 'Simulados')
-    if correction.get('feedback_count'):
-        add('feedback','Corrigir os erros originais',
-            f"{correction['feedback_count']} itens de correção registrados ainda pendentes. Identifique se faltou conteúdo, raciocínio, atenção ou convicção antes de fazer outra lista; ler o gabarito não conta como acerto.", 'Simulados')
     if correction.get('reinforcement_questions'):
         add('reinforce','Treinar novamente os conceitos que errou',
             f"{correction['reinforcement_questions']} questões de reforço ainda reservadas. Faça perguntas diferentes, registre acertos e convicção; o app ajusta os próximos contatos pela resposta.", 'Calendário')
@@ -171,7 +168,6 @@ def study_recommendations(correction, areas, coverage, checkin, week, today, *, 
 def mentor_report(service, view, results, targets, records, cards):
     from .exam_coverage import exam_coverage
     from .home_priorities import priority_analysis
-    from .mock_feedback import pending_feedback
     day = view['date']
     history = cards['history']
     week = weekly_window(day,view['sessions'],results,history)
@@ -179,13 +175,10 @@ def mentor_report(service, view, results, targets, records, cards):
     datasets = service.guide.datasets()
     priorities = priority_analysis(view,datasets,results,records)
     coverage = exam_coverage(view, datasets, priorities['errors'])
-    feedback = pending_feedback(records,results,day)
     rows = [r for r in view.get('agenda',{}).get('rows',[]) if r.get('correction') and r.get('remaining',0)>0]
     unplanned=[r for r in service.exam_learning_agenda() if r.get('exam_key') and r['source_day']<=day
                and (r.get('needs_details') or r.get('stale'))]
-    correction = {'feedback_count':len(feedback),'overdue_feedback':sum(r['date']<day for r in feedback),
-                  'unplanned_corrections':len(unplanned),
-                  'feedback_known_errors':sum(r['errors'] or 0 for r in feedback),
+    correction = {'unplanned_corrections':len(unplanned),
                   'reinforcement_questions':sum(r['remaining'] for r in rows),
                   'reinforcement_rows':len(rows)}
     checkins=checkin_history(records,day)

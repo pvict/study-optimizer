@@ -314,20 +314,7 @@ function AreaPreview({preview, data, revise, busy}) {
 function Corrections({data, selection, setSelection, onSaved}) {
   const catalog = useResource(selection ? 'catalog' : null);
   const errors = useResource(selection ? `exams/errors?key=${encodeURIComponent(selection)}` : null);
-  const pending = data.feedback.filter(row => row.date <= data.day);
   return <div className="stack">
-    {pending.length > 0 && <Section title="Erros originais para conferir">
-      <p className="muted">Abra o gabarito do simulado ou treino e marque os temas cujas questões erradas você já revisou.
-        {' '}<strong>Conferir</strong> mostra sua seleção. <strong>Marcar como conferidos</strong> retira os temas selecionados
-        desta lista de pendências. Use os blocos de reforço do plano para praticar esses temas com outras questões.</p>
-      <ReviewForm prepare={f => ({token: data.token, feedback_ids: f.getAll('checked')})}
-        save={p => study('exams/feedback', p)} label="Marcar como conferidos"
-        summary={p => <p>{p.feedback_ids.length === 1 ? '1 tema selecionado' : `${p.feedback_ids.length} temas selecionados`} para marcar como conferido{p.feedback_ids.length === 1 ? '' : 's'}.</p>}
-        onSaved={() => onSaved('Conferência registrada.')}>
-        {pending.map(r => <Toggle key={r.feedback_id} name="checked" value={r.feedback_id}
-          label={`${r.path.at(-1)} · ${r.name}`}/>)}
-      </ReviewForm>
-    </Section>}
     <Section title="Temas errados e reforço" className="exam-correction">
       <Choose label="Escolher simulado ou treino" placeholder="Selecione um resultado" value={selection}
         options={data.results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
@@ -421,11 +408,8 @@ function CorrectionSchedule({data, selection, onSaved}) {
       exam_keys: [...new Set([selection, ...f.getAll('other')])], start: f.get('start'), questions: num(f, 'questions'),
     })} save={p => study('exams/correction/apply', {preview: p.preview})} label="Aplicar reforço" reviewLabel="Ver prévia"
     summary={p => <>
-      {p.unassigned.length + p.feedback_unassigned.length > 0 && <p className="notice">Há temas sem vaga. Antecipe a data ou ajuste a carga.</p>}
+      {p.unassigned.length > 0 && <p className="notice">Há temas sem vaga. Antecipe a data ou ajuste a carga.</p>}
       <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data', r => dayLabel(r.date)], ['Questões', r => r.questions]]}/>
-      <Details title="Conferência dos erros originais">
-        <PageTable rows={p.feedback_rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data', r => dayLabel(r.date)]]}/>
-      </Details>
     </>} onSaved={() => onSaved('Reforço dos erros agendado.')}>
       <div className="fields">
         <Field label="Primeiro dia de prática" name="start" type="date" min={data.day} max={data.end} defaultValue={data.day} required/>

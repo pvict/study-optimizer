@@ -127,22 +127,25 @@ def test_today_and_agenda_reflect_actual_planner_without_recording(scenario):
 
 def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
     from osler.mock_exams import MockExam, MockExams
-    from osler.mock_feedback import feedback_id, pending_feedback
 
     service = AdaptiveService(Repository(scenario))
     today = today_local()
     day = today.isoformat()
     missed = (today - timedelta(days=1)).isoformat()
     tomorrow = (today + timedelta(days=1)).isoformat()
-    bank, _ = service.catalog(day)
-    themes = bank[:2]
+    theme = next(t for t in service.overview(day)['planning_states'] if t['last_contact'] and t['total'] >= 20)
     exams = MockExams(service.repository)
     exam = exams.save(MockExam(missed, 10, 4, name='Simulado de teste'))
     feedback = [{'date': missed, 'exam_key': exam['exam_key'], 'exam_version': exam['version'],
-                 'annotation_id': 0, 'name': 'Simulado de teste', 'path': t['path'], 'errors': 2,
-                 'feedback_id': feedback_id(exam['exam_key'], t['topic_id'], exam['version'], 0)} for t in themes]
+                 'annotation_id': 0, 'name': 'Simulado de teste', 'path': theme['path'], 'errors': 2,
+                 'feedback_id': 'original-legacy'}]
+    reinforcement = {'topic_id': theme['topic_id'], 'path': theme['path'], 'date': missed,
+                     'original_due': missed, 'questions': 20, 'new_topic': False, 'correction': True,
+                     'source_exam_key': exam['exam_key']}
+    cutoff = max(row['id'] for row in service.store.events())
     service.agenda.append({'kind': 'reschedule.apply', 'scope': 'mock_correction', 'created_day': day,
-                           'rows': [], 'feedback_rows': feedback, 'cutoff': 0}, service.agenda.token())
+                           'rows': [reinforcement], 'feedback_rows': feedback, 'cutoff': cutoff}, service.agenda.token())
+    service.configure_day(day, 50, 'descanso', 0)
     service.configure_day(tomorrow, 50, 'descanso', 0)
     service.remember_day(service.overview(day))
     token = service.agenda.token()
@@ -152,10 +155,12 @@ def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
         shown = client.get('/api/today').json()['overdue']
         full = client.get('/api/study/overdue').json()['items']
         assert shown['total'] == len(full) and shown['items'] == full[:4]
-        original_errors = [r for r in full if r['kind'] == 'feedback']
-        assert len(original_errors) == 2
+        assert all(r['kind'] == 'review' for r in full)
+        assert 'feedback' not in client.get('/api/study/exams').json()
+        review = next(r for r in full if r['topic_id'] == theme['topic_id'])
+        assert review['label'] == 'Reforço de prova'
         response = client.post('/api/study/overdue/preview', json={
-            'start': tomorrow, 'selected': [r['id'] for r in original_errors],
+            'start': tomorrow, 'selected': [review['id']],
         }, headers=headers)
         assert response.status_code == 200, response.text
         preview = response.json()
@@ -163,11 +168,11 @@ def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
         assert token == service.agenda.token()
         response = client.post('/api/study/overdue/apply', json={'preview': preview['preview']}, headers=headers)
         assert response.status_code == 200, response.text
-        assert not any(r['kind'] == 'feedback' for r in client.get('/api/study/overdue').json()['items'])
-    pending = pending_feedback(service.agenda.records(), exams.active(), day)
-    assert all(r['date'] > tomorrow for r in pending if r['exam_key'] == exam['exam_key'])
+        assert all(r['id'] != review['id'] for r in client.get('/api/study/overdue').json()['items'])
+    assert any(r.get('feedback_rows') == feedback for r in service.agenda.records())
+    booking = next(r for r in service.overview(day)['agenda']['rows'] if r['topic_id'] == theme['topic_id'])
+    assert booking['correction'] and booking['source_exam_key'] == exam['exam_key']
     result = service.overview(day)['plan']
-    assert result['daily_anchor_id'] == original_plan['daily_anchor_id']
     assert result['items'] == original_plan['items']
 
 

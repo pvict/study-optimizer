@@ -278,36 +278,6 @@ def _render_due_corrections(service,day,results):
             st.button(f'Ver outras {len(corrections)-3} correções',key='correction_today_more',on_click=_open_mock_section,args=('Correção',))
 
 
-def _render_original_feedback(service,view,results):
-    from .mock_feedback import pending_feedback,FEEDBACK_DAILY_REFERENCE
-    from .action_feedback import confirm_button,notify_success
-    day=view['date']; plan=view['plan']
-    if plan['kind']=='descanso' or plan.get('routine_override',{}).get('mode') in {'mock_reserved','mock_day','final_rest','final_review','external_day'}:
-        return
-    due=[r for r in pending_feedback(service.agenda.records(),results,day) if r['date']<=day]
-    if not due:return
-    chosen=[];units=0
-    for row in due:
-        n=row['errors'] or 1
-        if chosen and units+n>FEEDBACK_DAILY_REFERENCE:continue
-        chosen.append(row);units+=n
-    known=sum(r['errors'] or 0 for r in chosen);unknown=sum(r['errors'] is None for r in chosen)
-    label=' · '.join(x for x in (f'{known} erros originais' if known else '',f'{unknown} temas sem contagem' if unknown else '') if x)
-    with st.container(border=True,key='bento_original_feedback'):
-        st.subheader('Conferir os erros originais')
-        st.write(label+' · antes do reforço em questões novas.')
-        with st.expander('Ver os temas e provas'):
-            st.dataframe([{'Prova ou treino':r['name'],'Tema':' › '.join(r['path']),'Erros':r['errors']} for r in chosen],
-                         hide_index=True,width='stretch')
-        if confirm_button('Marcar erros conferidos',key='original_feedback_done',action_key='original_feedback_done',
-            details='Confirme apenas depois de rever o comentário e entender o motivo do erro. Não serão registrados acertos ou questões novas.'):
-            try:
-                notify_success(service.complete_mock_feedback([r['feedback_id'] for r in chosen],view['planning_token']),'Conferência dos erros registrada.')
-                st.rerun()
-            except ValueError as exc:st.error(str(exc))
-        if len(due)>len(chosen):st.caption('O restante da fila de conferência permanece pendente.')
-
-
 def _open_agenda_day(day):
     st.session_state['calendar_reference']=day
     st.session_state['calendar_selected']=day.isoformat()
@@ -503,7 +473,6 @@ def render_today(service,go_record,go_review,go_edit=None):
                         st.button('Registrar outro estudo',key='nav_register',on_click=register_view)
                         if not panel:_extra_controls(service,view,day)
                         _render_due_corrections(service,day,mock_results)
-                        _render_original_feedback(service,view,mock_results)
                         render_today_replanning(service,view)
                         if not scheduled:
                             _render_full_mocks_today(service,expanded=mock_open)

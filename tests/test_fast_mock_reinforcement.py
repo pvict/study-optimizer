@@ -99,20 +99,16 @@ def test_completed_correction_credits_daily_cap(tmp_path,sample_pdf):
     assert service.overview('2026-10-16')['agenda']['correction_done_today']==0
 
 
-def test_feedback_schedule_respects_protected_days_and_is_not_question_volume(tmp_path,sample_pdf):
-    from osler.mock_feedback import pending_feedback
+def test_correction_schedules_practice_without_manual_checklist(tmp_path,sample_pdf):
     service,topic=configured(tmp_path,sample_pdf)
     row=MockExams(service.repository).save(MockExam('2026-10-14',20,15))
     service.save_mock_errors(row['exam_key'],1,[{'path':topic.qbank.path,'errors':3}],0,service.agenda.token())
     preview=service.preview_mock_correction(row['exam_key'],'2026-10-15',30)
-    assert len(preview['feedback_rows'])==1 and preview['feedback_rows'][0]['errors']==3
-    assert preview['feedback_rows'][0]['date']=='2026-10-15'
-    service.apply_mock_correction(preview)
     events=service.store.events()
-    tasks=pending_feedback(service.agenda.records(),MockExams(service.repository).active(),'2026-10-15')
-    service.complete_mock_feedback([tasks[0]['feedback_id']],service.agenda.token())
-    assert not pending_feedback(service.agenda.records(),MockExams(service.repository).active(),'2026-10-15')
-    assert not service.preview_mock_correction(row['exam_key'],'2026-10-15',30)['feedback_rows']
+    assert 'feedback_rows' not in preview and preview['rows'][0]['path']==topic.qbank.path
+    service.apply_mock_correction(preview)
+    assert service.correction_schedule(row['exam_key'])['rows']==preview['rows']
+    assert all('feedback_rows' not in record for record in service.agenda.records())
     assert service.store.events()==events
 
 

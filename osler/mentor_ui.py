@@ -171,12 +171,8 @@ def _coverage(report):
     correction=report['correction']; coverage=report['priorities']['coverage']
     with st.container(border=True,key='mentor_coverage'):
         a,b=st.columns(2,gap='medium')
-        a.metric('Erros originais a conferir (itens)',correction['feedback_count'])
+        a.metric('Provas e treinos com reforço a planejar',correction['unplanned_corrections'])
         b.metric('Questões de reforço reservadas',correction['reinforcement_questions'])
-        if correction['overdue_feedback']:
-            st.write(f"{correction['overdue_feedback']} itens de correção estão atrasados.")
-        if correction['unplanned_corrections']:
-            st.write(f"{correction['unplanned_corrections']} provas ou treinos precisam de conferência de erros para planejar o reforço.")
         st.write(f"**{coverage['high_incidence_low_practice']}** temas de alta incidência e pouca prática · **{coverage['incident_unpracticed']}** temas incidentes sem prática registrada.")
         if coverage['without_exact_incidence']:
             st.caption(f"{coverage['without_exact_incidence']} temas não têm incidência específica informada. Isso não significa incidência zero.")

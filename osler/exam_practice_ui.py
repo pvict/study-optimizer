@@ -279,20 +279,14 @@ def render_mock_correction(service):
         preview=st.session_state.get('correction_apply_preview')
         if preview and preview['exam_key']==selected:
             st.write(f"{len(preview['rows'])} temas · {sum(r['questions'] for r in preview['rows'])} questões na fila de reforço")
-            if preview.get('feedback_rows'):
-                with st.expander('Antes do reforço: conferir erros originais'):
-                    st.dataframe(pd.DataFrame([{'Prova ou treino':r['name'],'Tema':r['path'][-1],
-                        'Erros':r['errors'],'Data':_day(r['date'])} for r in preview['feedback_rows']]),hide_index=True,width='stretch')
-                    explain('Confira por que errou e o gabarito atualizado. Essa tarefa não registra questões inéditas nem inventa novos acertos.')
             st.dataframe(_rows(preview['rows']),hide_index=True,width='stretch')
             st.caption(preview['basis']+' Não é incidência específica da banca quando a fonte reúne instituições.')
             if preview['replaced']:
                 with st.expander('Reservas anteriores que serão reorganizadas'):
                     st.dataframe(_rows(preview['replaced']),hide_index=True,width='stretch')
-            if preview['unassigned'] or preview.get('feedback_unassigned'):
+            if preview['unassigned']:
                 st.warning('Alguns temas não cabem no período. Antecipe o início ou amplie a carga de correção. Nada será aplicado com temas sem vaga.')
                 if preview['unassigned']:st.dataframe(pd.DataFrame([{'Tema':r['path'][-1],'Questões':r['questions'],'Motivo':r['reason']} for r in preview['unassigned']]),hide_index=True,width='stretch')
-                if preview.get('feedback_unassigned'):st.caption(f"{len(preview['feedback_unassigned'])} temas sem data para conferência do gabarito.")
             else: _apply(service,preview,'correction_apply','apply_mock_correction','Reservar prática dos erros')
         if active:
             explain('Programação aplicada. Registre os blocos em Hoje; fazer o reforço não apaga os erros do simulado nem comprova domínio.')

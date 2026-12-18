@@ -34,10 +34,8 @@ def _transfer(blocks):
 
 def recent_exam_risks(view,results,records,as_of):
     """Erros de provas e reforços reservados não desaparecem por falta de bloco temático."""
-    from .mock_feedback import pending_feedback
     risks={tuple(normalize_path(r['path'])) for r in view.get('agenda',{}).get('rows',[])
            if r.get('correction') and r.get('remaining',0)>0}
-    risks.update(tuple(normalize_path(r['path'])) for r in pending_feedback(records,results,as_of))
     notes={r['exam_key']:r for r in records if r.get('kind')=='mock.errors' and r.get('created_day','0001')<=as_of}
     day=_date(as_of)
     for result in results:

@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {Button, Field, Load, Modal, ReviewForm, Toggle, study, useResource} from './study-ui.jsx';
 
 const shortDate = value => value.slice(5).split('-').reverse().join('/');
-const metadata = item => `${item.label} · ${item.exam || item.path[0]}`;
+const metadata = item => `${item.label} · ${item.path[0]}`;
 
 const recoveryLabel = item => item.recovery_date ? `Recuperação em ${shortDate(item.recovery_date)}` : 'Sem nova data';
 

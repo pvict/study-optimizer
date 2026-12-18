@@ -414,27 +414,12 @@ class ExamPracticeServiceMixin:
         rows=[{**r,'correction':True,'reinforcement_policy':policy,
                'correction_daily_limit':min(questions,MAX_DAILY_CORRECTION)} for r in planned+shared]
         rows.sort(key=lambda r:(r['date'],-r['weight'],r['path']))
-        from .mock_feedback import pending_feedback,feedback_id,schedule_feedback
-        records=self.agenda.records()
-        done={key for r in records if r.get('kind')=='mock.feedback_complete' for key in r.get('feedback_ids',[])}
-        feedback={r['feedback_id']:{**r,'not_before':max(current,min(start,r['date']))}
-                  for r in pending_feedback(records,active_results,current)}
-        weights={r['topic_id']:r['weight'] for r in doses}
-        for key in requested:
-            for tid,row in checked[key].items():
-                ref=refs[key]; fid=feedback_id(key,tid,ref['version'],ref['annotation_id'])
-                if fid not in done:
-                    feedback[fid]={**row,'feedback_id':fid,'exam_key':key,'exam_version':ref['version'],
-                        'annotation_id':ref['annotation_id'],'name':contexts[key]['exam']['exam']['name'],
-                        'weight':weights.get(tid,0),'not_before':start}
-        feedback_start=min([start]+[r['not_before'] for r in feedback.values()])
-        feedback_rows,feedback_unassigned=schedule_feedback(list(feedback.values()),feedback_start,p,self.store.days(),base['overrides'])
         if token!=self.agenda.token(): raise ValueError('Seu plano mudou. Recalcule a prévia.')
         primary=requested[0]; all_keys=list(dict.fromkeys(requested+[k for r in errors for k in correction_sources(r)]))
         coverage={k:sorted(prior_coverage(k)|{r['topic_id'] for r in errors if k in correction_sources(r)}) for k in all_keys}
         return {'exam_key':primary,'exam_version':refs[primary]['version'],'annotation_id':refs[primary]['annotation_id'],
                 'exam_keys':all_keys,'requested_exam_keys':requested,'exam_refs':{k:refs[k] for k in all_keys},
-                'covered_by_exam':coverage,'feedback_rows':feedback_rows,'feedback_unassigned':feedback_unassigned,
+                'covered_by_exam':coverage,
                 'start':start,'questions':questions,'daily_limit':min(questions,MAX_DAILY_CORRECTION),
                 'rows':rows,'selected':sorted(selected),'replaced':replaced,'unassigned':unassigned,'token':token,
                 'created_day':current,'overrides':{},'replaces_plan_id':None,'basis':basis,
@@ -444,17 +429,6 @@ class ExamPracticeServiceMixin:
         self._practice_preview_current(preview)
         fresh=self.preview_mock_corrections(preview.get('requested_exam_keys',[preview['exam_key']]),preview['start'],preview['questions'])
         if fresh!=preview: raise ValueError('A correção mudou. Recalcule a prévia.')
-        if fresh['unassigned'] or fresh['feedback_unassigned']: raise ValueError('Há temas sem vaga. Amplie a carga ou antecipe a data antes de aplicar.')
+        if fresh['unassigned']: raise ValueError('Há temas sem vaga. Amplie a carga ou antecipe a data antes de aplicar.')
         return self.agenda.append({**fresh,'kind':'reschedule.apply','scope':'mock_correction',
             'cutoff':max((e['id'] for e in self.store.events()),default=0)},fresh['token'])
-
-    def complete_mock_feedback(self,feedback_ids,expected_token):
-        from .mock_feedback import pending_feedback
-        current=today_local().isoformat()
-        if not isinstance(feedback_ids,list) or not feedback_ids or len(set(feedback_ids))!=len(feedback_ids):
-            raise ValueError('Escolha as correções originais que conferiu.')
-        due={r['feedback_id'] for r in pending_feedback(self.agenda.records(),MockExams(self.repository).active(),current)
-             if r['date']<=current}
-        if not set(feedback_ids)<=due: raise ValueError('A lista de correção mudou. Atualize a tela.')
-        return self.agenda.append({'kind':'mock.feedback_complete','created_day':current,
-                                   'feedback_ids':feedback_ids},expected_token)

@@ -269,10 +269,6 @@ class CorrectionDay(Input):
     day: Day
 
 
-class FeedbackDone(Expected):
-    feedback_ids: list[Text] = Field(min_length=1, max_length=500)
-
-
 class RPlusConfig(Expected):
     sessions_per_week: Int
     questions: Int
@@ -810,13 +806,11 @@ def feature_routes(storage, authenticate, write_access):
     def exams():
         def read(s):
             today = today_local().isoformat()
-            from .mock_feedback import pending_feedback
             results = MockExams(s.repository).active()
             return {'day': today, 'token': s.agenda.token(), 'end': s.store.profile()['profile']['exam_date'],
                     'results': [{k: r[k] for k in ('exam_key', 'version', 'exam')} for r in reversed(results)],
                     'targets': ExamGoals(s.repository).active(), 'area': s.area_schedule(), 'full': s.mock_schedule(),
-                    'corrections': s.exam_learning_agenda(),
-                    'feedback': pending_feedback(s.agenda.records(), results, today)}
+                    'corrections': s.exam_learning_agenda()}
         return run(read)
 
     @router.post('/exams/result', dependencies=write)
@@ -915,10 +909,6 @@ def feature_routes(storage, authenticate, write_access):
     @router.post('/exams/correction/day/apply', dependencies=write)
     def correction_day_apply(payload: Confirm):
         return apply('correction-day', payload, lambda s, p: s.apply_correction_day(p))
-
-    @router.post('/exams/feedback', dependencies=write)
-    def exam_feedback(payload: FeedbackDone):
-        return {'saved': run(lambda s: s.complete_mock_feedback(payload.feedback_ids, payload.token), save=True)}
 
     @router.get('/rplus')
     def rplus():
