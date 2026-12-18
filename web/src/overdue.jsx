@@ -4,6 +4,8 @@ import {Button, Field, Load, Modal, ReviewForm, Toggle, study, useResource} from
 const shortDate = value => value.slice(5).split('-').reverse().join('/');
 const metadata = item => `${item.label} · ${item.exam || item.path[0]}`;
 
+const recoveryLabel = item => item.recovery_date ? `Recuperação em ${shortDate(item.recovery_date)}` : 'Sem nova data';
+
 export function OverdueCard({data, onOpen}) {
   if (!data?.items.length) return null;
   return <section className="card overdue-card" aria-labelledby="overdue-title">
@@ -13,7 +15,8 @@ export function OverdueCard({data, onOpen}) {
     </div>
     <ul className="overdue-list">
       {data.items.map(item => <li className="block-heading" key={item.id}>
-        <div><strong>{item.path.at(-1)}</strong><small>{metadata(item)}</small></div>
+        <div><strong>{item.path.at(-1)}</strong><small>{metadata(item)}</small>
+          {item.kind === 'area' && <small>{recoveryLabel(item)}</small>}</div>
         <time className="block-quantity" dateTime={item.due}>{shortDate(item.due)}</time>
       </li>)}
     </ul>
@@ -21,13 +24,28 @@ export function OverdueCard({data, onOpen}) {
   </section>;
 }
 
-export function OverduePlanner({initialIds, canWrite, onClose, onSaved}) {
+export function OverduePlanner({initialIds, canWrite, onClose, onSaved, onArea}) {
   const resource = useResource('overdue');
   const [busy, setBusy] = useState(false);
   return <Modal title="Reagendar atrasos" onClose={onClose} busy={busy}>
-    <Load resource={resource}>{data => data.items.length
-      ? <OverdueForm data={data} initialIds={initialIds} canWrite={canWrite} onBusy={setBusy} onSaved={onSaved}/>
-      : <p>Nenhuma pendência em atraso para reagendar.</p>}</Load>
+    <Load resource={resource}>{data => {
+      const area = data.items.filter(item => item.kind === 'area');
+      const reviews = data.items.filter(item => item.kind !== 'area');
+      return data.items.length ? <div className="stack">
+        {area.length > 0 && <section>
+          <div className="row"><h3>Treinos por área em atraso</h3>
+            <Button className="text-button" onClick={onArea} disabled={busy}>Abrir treinos</Button></div>
+          <ul className="overdue-list overdue-scroll">
+            {area.map(item => <li className="block-heading" key={item.id}>
+              <div><strong>{item.path.join(' · ')}</strong><small>{recoveryLabel(item)}</small></div>
+              <time className="block-quantity" dateTime={item.due}>{shortDate(item.due)}</time>
+            </li>)}
+          </ul>
+        </section>}
+        {reviews.length > 0 && <OverdueForm data={{...data, items: reviews}} initialIds={initialIds}
+          canWrite={canWrite} onBusy={setBusy} onSaved={onSaved}/>}
+      </div> : <p>Nenhuma pendência em atraso para reagendar.</p>;
+    }}</Load>
   </Modal>;
 }
 

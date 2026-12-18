@@ -15,7 +15,7 @@ MAX_REPLAN_DAYS = 90
 def overdue_activities(service, view, results=None):
     day = view['date']
     plan = view['plan']
-    if plan.get('not_started') or not view['planning_states']:
+    if plan.get('not_started'):
         return []
     context = service.replanning(day, view=view)
     bookings = {r['topic_id']: r for r in context['rows']}
@@ -36,6 +36,16 @@ def overdue_activities(service, view, results=None):
     records = service.agenda.records()
     if results is None:
         results = MockExams(service.repository).active()
+    completed_area = {r['exam'].get('practice_id') for r in results}
+    for row in context.get('area_practice', []):
+        missed = row.get('missed_date')
+        if not missed or missed >= day or row['id'] in completed_area:
+            continue
+        entries.append((0, 1, {
+            'id': 'area:' + row['id'], 'kind': 'area', 'path': [row['institution'], row['area']],
+            'label': 'Treino por área', 'due': missed, 'quantity': row['questions'],
+            'recovery_date': row['date'] if row['date'] >= day else None,
+        }))
     for row in pending_feedback(records, results, day):
         if row['date'] < day:
             entries.append((0, min(5, row.get('weight', 0)), {
@@ -44,6 +54,14 @@ def overdue_activities(service, view, results=None):
             }))
     return [item for _, _, item in sorted(entries, key=lambda entry: (
         entry[0], -entry[1], -_date(entry[2]['due']).toordinal(), entry[2]['path'], entry[2]['id']))]
+
+
+def overdue_card(items):
+    shown = items[:CARD_LIMIT]
+    first_area = next((r for r in items if r['kind'] == 'area'), None)
+    if first_area and first_area not in shown:
+        shown[-1] = first_area
+    return {'items': shown, 'total': len(items)}
 
 
 def preview_overdue(service, start, selected):
@@ -55,7 +73,7 @@ def preview_overdue(service, start, selected):
     horizon = (_date(day) + timedelta(days=547)).isoformat()
     if not max(tomorrow, profile.start_date or tomorrow) <= start <= min(profile.exam_date, horizon):
         raise ValueError('Escolha uma data a partir de amanhã, dentro da preparação.')
-    available = {item['id']: item for item in overdue_activities(service, view)}
+    available = {item['id']: item for item in overdue_activities(service, view) if item['kind'] != 'area'}
     if not selected or len(selected) != len(set(selected)) or set(selected) - available.keys():
         raise ValueError('A lista de atrasos mudou. Confira novamente os itens selecionados.')
     chosen = [item for key, item in available.items() if key in selected]

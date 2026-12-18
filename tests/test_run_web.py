@@ -171,6 +171,62 @@ def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
     assert result['items'] == original_plan['items']
 
 
+def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
+    from osler.error_cards_service import ErrorCardsService
+    from osler.mock_exams import MockExam, MockExams
+    from osler.recovery import RecoveryService
+    from osler.study_models import StudyEntry
+
+    today = today_local()
+    day = today.isoformat()
+    yesterday = today - timedelta(days=1)
+    missed = yesterday.isoformat()
+    end = (today + timedelta(days=7)).isoformat()
+    folder = tmp_path / 'synthetic'
+    seed_demo_data(folder, yesterday)
+    repo = Repository(folder)
+    service = AdaptiveService(repo)
+    bank, _ = service.catalog(day)
+    service.save_entry(StudyEntry(bank[0]['path'], missed, 10, 6, cards_created=50), 'qa-create-cards')
+    cards = ErrorCardsService(repo)
+    card_view = cards.overview(day)
+    item = card_view['items'][0]
+    cards.record(item['topic_id'], day, 20, 80, None, 'qa-card-workload', card_view['token'])
+
+    def occurrence(key, date, area):
+        return {'id': key, 'original_date': date, 'date': date, 'institution': 'FMUSP',
+                'area': area, 'questions': 20}
+
+    completed = (today - timedelta(days=3)).isoformat()
+    MockExams(repo).save(MockExam(completed, 20, 16, name='FMUSP', institution='FMUSP',
+                                practice_id='area-completed',
+                                areas=[{'area': 'Pediatria', 'questions': 20, 'correct': 16}]))
+    service.agenda.append({'kind': 'reschedule.apply', 'scope': 'area_practice', 'created_day': day,
+                           'rows': [], 'cutoff': 0, 'occurrences': [
+                               occurrence('area-completed', completed, 'Pediatria'),
+                               occurrence('area-missed', missed, 'Clínica Médica'),
+                               occurrence('area-today', day, 'Preventiva & Social'),
+                           ], 'request': {'end': end}}, service.agenda.token())
+    RecoveryService(repo).save(100, 10, 60, 50, 70, day, service.agenda.token())
+
+    token = service.agenda.token()
+    with TestClient(run_web.create_app(run_web.Config(local=folder))) as client:
+        response = client.get('/api/today')
+        assert response.status_code == 200, response.text
+        current = response.json()
+        assert current['flashcard_status'] == {'active': True, 'done_today': 100}
+        assert current['flashcards'] == []
+        assert current['flashcard_recovery_limit'] == 30
+        assert current['external_reserved'] == 10 and current['theme_capacity'] == 0
+        assert current['blocks'] == [] and current['area_tasks'][0]['questions'] == 20
+        assert any(row['kind'] == 'area' for row in current['overdue']['items'])
+        full = client.get('/api/study/overdue').json()['items']
+        late = [row for row in full if row['kind'] == 'area']
+        assert [row['id'] for row in late] == ['area:area-missed']
+        assert late[0]['due'] == missed and late[0]['recovery_date'] > day
+    assert service.agenda.token() == token
+
+
 def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
     config = run_web.Config(local=scenario, allow_writes=True)
     with TestClient(run_web.create_app(config)) as client:

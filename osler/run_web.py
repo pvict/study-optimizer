@@ -26,7 +26,7 @@ from .cloud_postgres import SupabasePostgres
 from .cloud_store import CloudError, CloudWorkspace
 from .error_cards_service import ErrorCardsService
 from .home_calendar import calendar_activity
-from .home_overdue import CARD_LIMIT, overdue_activities
+from .home_overdue import overdue_activities, overdue_card
 from .home_priorities import priority_analysis
 from .mock_exams import MockExams
 from .models import stable_topic_id
@@ -180,6 +180,11 @@ def _today(service, view, writes):
     rplus = RPlusService(service)
     optional_training = rplus.plan(view, weeks=1, only_day=day) if rplus.settings().sessions_per_week else []
     overdue = overdue_activities(service, view, results)
+    recovery = view['agenda'].get('quantity_recovery') or {}
+    override = plan.get('routine_override', {})
+    limit = override.get('recovery_limit')
+    flashcard_limit = (limit if limit is not None and day in recovery.get('large_days', [])
+                       and limit < recovery['config']['limit'] else None)
     return {
         'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
         'target': plan['target_questions'], 'done': plan['done_questions'], 'pending': plan['questions'],
@@ -187,9 +192,11 @@ def _today(service, view, writes):
         'completions': plan.get('planner_completions', []),
         'deferred_returns': [row for row in view['agenda'].get('return_deferrals', []) if row['created_day'] == day],
         'new_floor': plan.get('capacity', {}).get('new_floor', {}),
-        'external_reserved': plan.get('routine_override', {}).get('recovery_reserved', 0),
+        'external_reserved': override.get('recovery_reserved', 0),
         'rplus': optional_training,
-        'overdue': {'items': overdue[:CARD_LIMIT], 'total': len(overdue)},
+        'overdue': overdue_card(overdue),
+        'theme_capacity': plan['base_questions'],
+        'flashcard_recovery_limit': flashcard_limit,
         'coverage': {key: coverage[key] for key in (
             'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',
         )},
@@ -203,7 +210,8 @@ def _today(service, view, writes):
                         'results': row['full_results'] + row['area_results']}
                        for row in priorities['highlights']],
         'flashcards': [{'path': item['path'], 'count': item['planned']} for item in cards['items']],
-        'area_tasks': [{key: t[key] for key in ('id','institution','area','questions','completed')}
+        'flashcard_status': {key: cards[key] for key in ('active', 'done_today')},
+        'area_tasks': [{key: t.get(key) for key in ('id','institution','area','questions','completed','missed_date')}
                        for t in plan.get('area_tasks', [])],
     }
 

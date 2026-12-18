@@ -289,6 +289,12 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [hero, ...remaining] = data.blocks;
   const planned = tab === 'pending' ? remaining : data.optional;
+  const trainingQuestions = data.area_tasks.reduce((total, task) => total + task.questions, 0);
+  const allocatedLoad = [
+    trainingQuestions > 0 && `${count(trainingQuestions)} de treino por área`,
+    data.external_reserved > 0 && `${count(data.external_reserved)} de revisão na Osler`,
+  ].filter(Boolean).join(' e ');
+  const flashcardStatus = data.flashcard_status;
   return <>
     <header className="day-heading">
       <div><h1>Hoje</h1><p className="muted">{data.label}</p></div>
@@ -316,7 +322,12 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
             <BlockAction item={hero} writes={data.writes} onRecord={onRecord} onStudy={onStudy}/></div>
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
           {data.writes && <BlockTools item={hero} day={data.day} onSaved={onSaved} onStudy={onStudy}/>}
-        </HeroMotion> : <section className="card"><h2>{stateLabels[data.kind]}</h2>
+        </HeroMotion> : <section className="card">
+          <h2>{data.kind === 'free' && allocatedLoad ? 'Sem blocos de temas hoje' : stateLabels[data.kind]}</h2>
+          {data.kind === 'free' && data.theme_capacity === 0 && allocatedLoad && <p className="muted">
+            {data.flashcard_recovery_limit && `O volume de flashcards reduziu a carga de retomada para ${count(data.flashcard_recovery_limit)}. `}
+            A carga foi reservada para {allocatedLoad}.
+          </p>}
           {data.kind === 'mock' && <button className="button" onClick={() => go('exams', 'schedule')}>Abrir simulados</button>}
           {data.kind === 'empty' && <button className="button" onClick={() => go('settings', 'data')}>Importar dados</button>}
         </section>}
@@ -329,6 +340,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
         {data.area_tasks.filter(t => !t.completed).map(task => <section className="card" key={task.id}>
           <h2>{task.institution} · {task.area}</h2>
           <p>Treino por área · {count(task.questions)}</p>
+          {task.missed_date && <small>Recuperação do treino de {date(task.missed_date)}</small>}
           <button className="button" onClick={() => go('exams', 'area', task.id)}>Registrar treino por área</button>
         </section>)}
         <section className="card">
@@ -374,8 +386,12 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
               </ConfirmAction>
             </div>)}</Details>
         </section>}
-        {data.flashcards.length > 0 && <section className="card">
+        {(data.flashcards.length > 0 || flashcardStatus?.active || flashcardStatus?.done_today > 0) && <section className="card">
           <h2>Flashcards de hoje</h2>
+          {flashcardStatus?.done_today > 0 && <p className="muted">
+            {integer.format(flashcardStatus.done_today)} respostas registradas hoje.
+          </p>}
+          {data.flashcards.length === 0 && <p className="muted">Nenhum deck pendente no plano de hoje.</p>}
           {data.flashcards.map(item => <div className="row list-row" key={item.path.join('›')}>
             <strong>{topic(item)}</strong><small>{item.count} cards</small>
           </div>)}<button className="button" onClick={() => go('cards')}>Abrir flashcards</button>
@@ -408,7 +424,8 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
     {modal === 'extra' && <ExtraList day={data.day} onClose={() => setModal(null)} onSaved={onSaved}/>}
     {modal === 'goal' && <DayAdjust day={data.day} target={data.target} onClose={() => setModal(null)} onSaved={onSaved}/>}
     {modal === 'overdue' && <OverduePlanner initialIds={data.overdue.items.map(item => item.id)} canWrite={data.writes}
-      onClose={() => setModal(null)} onSaved={() => {setModal(null); onSaved('Atrasos reagendados.');}}/>}
+      onClose={() => setModal(null)} onArea={() => {setModal(null); go('exams', 'area');}}
+      onSaved={() => {setModal(null); onSaved('Atrasos reagendados.');}}/>}
   </>;
 }
 
