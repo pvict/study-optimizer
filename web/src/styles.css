@@ -266,6 +266,8 @@ progress::-moz-progress-bar {background: var(--accent)}
 .day.outside {color: var(--muted)}
 .day:is(:hover, [aria-current], [aria-pressed="true"]) {background: var(--tint); border-color: var(--accent)}
 .day.booked::after {position: absolute; content: ''; width: 4px; height: 4px; border-radius: 50%; left: calc(50% - 2px); bottom: 2px; background: var(--accent)}
+.day.booked.has-rplus::after {display: none}
+.day-rplus {display: block; color: var(--accent); font-size: .625rem; font-weight: 700; line-height: 1}
 .day-preview {margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere}
 .day-preview ul {list-style: none; padding: 0; color: var(--muted)}
 .agenda {max-width: 720px}

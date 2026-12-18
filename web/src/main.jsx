@@ -62,15 +62,18 @@ function NavItem({id, path, label, current, onClick, collapsed}) {
   </a>;
 }
 
-function Month({month, large = false, moveMonth, onAdjust, onOpenToday, referenceDay = ''}) {
+function Month({month, large = false, moveMonth, onAdjust, onOpenToday, onOpenRPlus, referenceDay = '',
+  mode = 'month', onModeChange}) {
   const [hover, setHover] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [mode, setMode] = useState('month');
   if (!month) return <p className="muted" role="status">Carregando calendário…</p>;
-  const choice = selected || referenceDay || (month.today.startsWith(month.month.slice(0, 7)) ? month.today : month.month);
+  const defaultDay = selected || referenceDay || (month.today.startsWith(month.month.slice(0, 7)) ? month.today : month.month);
+  const rplusDays = month.days.filter(cell => !cell.outside && cell.rplus?.length);
+  const choice = mode === 'rplus' ? (rplusDays.find(cell => cell.day === defaultDay) || rplusDays[0])?.day || '' : defaultDay;
   const active = month.days.find(cell => cell.day === (hover || (large ? choice : selected)));
   const weekStart = Math.max(0, Math.floor(month.days.findIndex(cell => cell.day === choice)/7)*7);
   const week = month.days.slice(weekStart, weekStart + 7);
+  const listedDays = mode === 'rplus' ? rplusDays : week;
   const MonthHeading = large ? 'h2' : 'h3';
   return <div className="month" onPointerLeave={() => setHover(null)}>
     <div className="month-bar">
@@ -87,23 +90,26 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, referenc
       </div>}
     </div>
     {large && <div className="calendar-tools">
-      <Tabs label="Visualização do calendário" value={mode} onChange={setMode}
-        items={[[ 'month', 'Mês' ], ['week', 'Semana'], ['list', 'Agenda']]}/>
+      <Tabs label="Visualização do calendário" value={mode} onChange={onModeChange}
+        items={[[ 'month', 'Mês' ], ['week', 'Semana'], ['list', 'Agenda'], ['rplus', 'R+']]}/>
       <Field label="Ir para uma data" type="date" value={choice} min={month.first_month}
         onChange={e => {if (e.target.value) moveMonth(e.target.value.slice(0, 7), e.target.value);}}/>
     </div>}
-    {large && mode === 'list' ? <ul className="week-overview">
-      {week.map(cell => <li className="list-row" key={cell.day}>
-        <Button aria-pressed={choice === cell.day} onClick={() => setSelected(cell.day)}>{cell.label}</Button>
-        <small>{cell.activities[0] || (cell.rest ? 'Descanso' : 'Sem atividades previstas')}</small>
-      </li>)}
-    </ul> : <div className="calendar" onKeyDown={e => {
+    {large && ['list', 'rplus'].includes(mode) ? <>
+      {listedDays.length ? <ul className="week-overview">{listedDays.map(cell => <li className="list-row" key={cell.day}>
+        {mode === 'rplus' ? <time dateTime={cell.day}>{cell.label}</time>
+          : <Button aria-pressed={choice === cell.day} onClick={() => setSelected(cell.day)}>{cell.label}</Button>}
+        <div>{mode === 'rplus' ? cell.rplus.map(line => <small key={line}>{line}</small>)
+          : <small>{cell.rplus?.[0] || cell.activities[0] || (cell.rest ? 'Descanso' : 'Sem atividades previstas')}</small>}</div>
+      </li>)}</ul> : <p className="muted">Nenhum treino R+ previsto ou registrado neste mês.</p>}
+      {mode === 'rplus' && <Button className="text-button" onClick={onOpenRPlus}>Abrir treinos R+</Button>}
+    </> : <div className="calendar" onKeyDown={e => {
       if (e.key === 'Escape') {setHover(null); setSelected(null);}
     }}>
       {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(d => <span className="weekday" key={d}>{d}</span>)}
       {(large && mode === 'week' ? week : month.days).map(cell => <button type="button" key={cell.day}
-        className={`day ${cell.outside ? 'outside' : ''} ${cell.activities.length ? 'booked' : ''}`}
-        aria-label={`${cell.label}${cell.activities.length ? ' · com atividades' : ''}`}
+        className={`day ${cell.outside ? 'outside' : ''} ${cell.activities.length ? 'booked' : ''} ${cell.rplus?.length ? 'has-rplus' : ''}`}
+        aria-label={`${cell.label}${cell.rplus?.length ? ' · treino R+' : cell.activities.length ? ' · com atividades' : ''}`}
         aria-current={cell.day === month.today ? 'date' : undefined}
         aria-pressed={cell.day === (large ? choice : selected)}
         aria-describedby={active?.day === cell.day ? 'day-preview' : undefined}
@@ -112,9 +118,10 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, referenc
         onBlur={() => setHover(null)}
         onClick={() => {setHover(null); setSelected(selected === cell.day ? null : cell.day);}}>
         {Number(cell.day.slice(-2))}
+        {cell.rplus?.length > 0 && <small className="day-rplus" aria-hidden="true">R+</small>}
       </button>)}
     </div>}
-    {active && <div className="day-preview" id="day-preview">
+    {active && mode !== 'rplus' && <div className="day-preview" id="day-preview">
       <strong>{active.label}{active.day > month.today && active.activities.length > 0 && ' · Previsão'}</strong>
       {active.activities.length
         ? <ul>{(large ? active.activities : active.activities.slice(0, 4)).map(line => <li key={line}>{line}</li>)}
@@ -437,6 +444,7 @@ function App() {
   const [calendarError, setCalendarError] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(null);
   const [agendaDay, setAgendaDay] = useState(() => new URLSearchParams(location.search).get('dia') || '');
+  const [agendaMode, setAgendaMode] = useState('month');
   const [adjust, setAdjust] = useState(null);
   const [monthError, setMonthError] = useState('');
   const [block, setBlock] = useState(null);
@@ -564,8 +572,8 @@ function App() {
           {monthError ? <p role="alert">{monthError} <button className="button" onClick={() => moveMonth('')}>Voltar ao mês atual</button></p>
             : calendarError && !reference ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
             : <Month key={`${shownMonth?.month}:${agendaDay}`} month={shownMonth} large moveMonth={moveMonth}
-              referenceDay={agendaDay} onAdjust={shownMonth?.writes ? setAdjust : null}
-              onOpenToday={() => go('today')}/>}
+              referenceDay={agendaDay} mode={agendaMode} onModeChange={setAgendaMode} onAdjust={shownMonth?.writes ? setAdjust : null}
+              onOpenToday={() => go('today')} onOpenRPlus={() => go('exams', 'rplus')}/>}
         </section>
         <div className="agenda-tools"><Replanning onSaved={changed} onExams={() => go('exams', 'schedule')}/></div>
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>

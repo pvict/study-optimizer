@@ -62,10 +62,13 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
             rest_days.add(day)
 
     rplus = RPlusService(service)
+    rplus_days = defaultdict(list)
     for row in rplus.plan(view, weeks=min(12, (horizon+12)//7)):
-        notes[row['date']].append(f"R+ · {_quantity(row['questions'], 'questão', 'questões')}")
+        rplus_days[row['date']].append(f"R+ · {row['path'][-1]} · {_quantity(row['questions'], 'questão', 'questões')}")
     for row in rplus.results():
-        notes[row['day']].append(f"R+ · {_quantity(row['questions'], 'questão feita', 'questões feitas')}")
+        rplus_days[row['day']].append(f"R+ · {row['path'][-1]} · {_quantity(row['questions'], 'questão feita', 'questões feitas')}")
+    for day, activities in rplus_days.items():
+        notes[day].extend(activities)
 
     cards = ErrorCardsService(service.repository)
     card_view = cards.overview(current, question_view=view)
@@ -81,4 +84,4 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
     for day, n in cards_done.items():
         if n:
             notes[day].append(_quantity(n, 'flashcard feito', 'flashcards feitos'))
-    return notes, rest_days, blocks
+    return notes, rest_days, blocks, rplus_days

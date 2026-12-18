@@ -200,38 +200,44 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
   const planned = data.area?.occurrences || [];
   const old = data.area?.request || {};
   const completed = new Set(data.results.map(result => result.exam.practice_id));
-  const upcoming = planned.filter(row => !completed.has(row.id));
+  const upcoming = planned.filter(row => !completed.has(row.id))
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const [record, setRecord] = useState(() => upcoming.find(row => row.id === linkedArea) || null);
   const [move, setMove] = useState(null);
+  const [editMode, setEditMode] = useState('institution');
+  const [series, setSeries] = useState(false);
   const [busy, setBusy] = useState(false);
-  const close = () => {setRecord(null); setMove(null);};
-  return <Section title="Rodízio por grande área">
+  const close = () => {setRecord(null); setMove(null); setSeries(false);};
+  const banks = [...new Set([...(old.institutions || []), ...data.targets.map(row => row.target.institution)])];
+  const seriesLabel = data.area ? 'Configurar rodízio' : 'Programar rodízio';
+  return <Section title="Rodízio por grande área" actions={<Button onClick={() => setSeries(true)}>{seriesLabel}</Button>}>
+    {old.institutions?.length > 0 && <p className="muted">{old.institutions.join(' · ')}</p>}
     <PageTable rows={upcoming} columns={[
       ['Data', row => dayLabel(row.date)], ['Treino', row => `${row.institution} · ${row.area}`], ['Questões', row => row.questions],
       ['Ações', row => <div className="button-list">
         {row.date && row.status !== 'blocked' && <Button onClick={() => setRecord(row)}>Registrar treino</Button>}
-        <Button onClick={() => setMove(row)}>Reagendar</Button>
+        <Button onClick={() => {setEditMode(row.date ? 'institution' : 'date'); setMove(row);}}>Editar treino</Button>
       </div>],
     ]}/>
-    <Details title={data.area ? 'Ajustar rodízio' : 'Programar rodízio'}>
-      <ReviewForm reviewLabel="Ver prévia" label="Aplicar rodízio"
+    {series && <Modal title={seriesLabel} onClose={close} busy={busy}>
+      <ReviewForm onBusy={setBusy} onCancel={close} reviewLabel="Ver prévia" label="Aplicar rodízio"
         prepare={f => study('exams/area/preview', {
           first: f.get('first'), end: f.get('end'), frequency: num(f, 'frequency'), questions: num(f, 'questions'),
           institutions: String(f.get('institutions')).split('\n').map(name => name.trim()).filter(Boolean),
           exceptions: old.exceptions || {}, topic_dates: old.topic_dates || {},
         })} save={p => study('exams/area/apply', {preview: p.preview})}
         summary={(p, controls) => <AreaPreview key={p.preview} data={data} preview={p} {...controls}/>}
-        onSaved={() => onSaved('Rodízio aplicado.')}>
+        onSaved={() => {close(); onSaved('Rodízio aplicado.');}}>
+        <Field label="Instituições do rodízio (uma por linha)"><textarea name="institutions" rows={3} required
+          defaultValue={old.institutions?.join('\n') || ''}/></Field>
         <div className="fields">
           <Field label="Início" name="first" type="date" defaultValue={old.first || data.day} required/>
           <Field label="Até" name="end" type="date" defaultValue={old.end || data.end} max={data.end} required/>
           <NumberField label="Treinos na semana" name="frequency" min={1} max={2} defaultValue={old.frequency || 2} required/>
           <NumberField label="Questões por treino" name="questions" min={1} max={100} defaultValue={old.questions || 20} required/>
         </div>
-        <Field label="Instituições (uma por linha)"><textarea name="institutions" rows={3} required
-          defaultValue={old.institutions?.join('\n') || ''}/></Field>
       </ReviewForm>
-    </Details>
+    </Modal>}
     {record && <Modal title="Registrar treino por área" onClose={close} busy={busy}>
       <p>{record.institution} · {record.area}</p>
       <ReviewForm onBusy={setBusy} onCancel={close} label="Salvar resultado"
@@ -247,15 +253,27 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
         <Toggle label="Todas eram inéditas para mim" name="unseen"/>
       </ReviewForm>
     </Modal>}
-    {move && <Modal title="Reagendar treino" onClose={close} busy={busy}>
-      <ReviewForm onBusy={setBusy} onCancel={close} label="Aplicar nova data" reviewLabel="Ver prévia"
+    {move && <Modal title="Editar treino por área" onClose={close} busy={busy}>
+      <p className="muted">{move.institution} · {move.area} · {dayLabel(move.date)}</p>
+      {move.date && <Tabs label="O que editar" value={editMode} onChange={mode => {if (!busy) setEditMode(mode);}}
+        items={[[ 'institution', 'Instituição' ], ['date', 'Data']]}/>}
+      {editMode === 'institution' ? <ReviewForm key="institution" onBusy={setBusy} onCancel={close}
+        label="Salvar instituição" reviewLabel="Ver prévia"
+        prepare={f => study('exams/area/institution/preview', {occurrence_id: move.id, institution: f.get('institution')})}
+        save={p => study('exams/area/institution/apply', {preview: p.preview})}
+        summary={p => <p>{dayLabel(p.date)} · {p.area} · de {p.previous_institution} para <strong>{p.institution}</strong></p>}
+        onSaved={() => {close(); onSaved('Instituição do treino atualizada.');}}>
+        <Field label="Nova instituição" name="institution" required maxLength={200}
+          list="area-institutions" autoComplete="off"/>
+        <datalist id="area-institutions">{banks.filter(name => name !== move.institution)
+          .map(name => <option key={name} value={name}/>)}</datalist>
+      </ReviewForm> : <ReviewForm key="date" onBusy={setBusy} onCancel={close} label="Aplicar nova data" reviewLabel="Ver prévia"
         prepare={f => study('exams/area/preview', {...old, exceptions: {...old.exceptions, [move.id]: opt(f, 'day')}})}
         save={p => study('exams/area/apply', {preview: p.preview})} summary={p => <SchedulePreview preview={p} area/>}
         onSaved={() => {close(); onSaved('Treino atualizado.');}}>
-        <p>{move.institution} · {move.area}</p>
         <Field label="Nova data (vazio para dispensar)" name="day" type="date" min={data.day} max={old.end}
           defaultValue={move.date || ''}/>
-      </ReviewForm>
+      </ReviewForm>}
     </Modal>}
   </Section>;
 }
@@ -429,13 +447,14 @@ function RPlus({onSaved}) {
   const [edit, setEdit] = useState(null);
   function done(message) {resource.refresh(); onSaved(message);}
   return <Load resource={resource}>{data => <Section title="Treino complementar R+">
-    <PageTable rows={data.plan} columns={[
+    {data.plan.length > 0 ? <PageTable rows={data.plan} columns={[
       ['Dia', row => dayLabel(row.date || row.day)], ['Tema', row => labelPath(row.path)], ['Questões', row => row.questions],
       ['Ação', row => row.date === data.day && <ConfirmAction title="Pular treino de hoje"
         confirm={() => study('rplus/skip', {token: data.token})} onSaved={() => done('Treino de hoje dispensado.')}>
         <p>{row.path.at(-1)} · {row.questions} questões</p>
       </ConfirmAction>],
-    ]}/>
+    ]}/> : <p className="muted">{data.settings.sessions_per_week
+      ? 'Nenhum treino R+ previsto nas próximas quatro semanas.' : 'A rotina R+ está pausada.'}</p>}
     <Details title="Registrar treino realizado">
       <Load resource={catalog}>{topics => <ReviewForm prepare={f => {
         const selected = topics.topics.find(t => t.id === topicId);

@@ -51,6 +51,12 @@ def correction_regular_reserve(profile,total,new_volume,new_slots):
     return profile.min_block,1
 
 
+def area_institutions(occurrences, records, day):
+    changes = {r['occurrence_id']: r['institution'] for r in records
+               if r.get('kind') == 'area.institution' and r['created_day'] <= day}
+    return [{**row, 'institution': changes.get(row['id'], row['institution'])} for row in occurrences]
+
+
 def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=(),*,pinned=None,pinned_day=None):
     """Projeção de recuperação, sem mudar identidade, resultado ou data original."""
     from copy import deepcopy

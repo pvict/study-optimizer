@@ -23,11 +23,12 @@ def test_schedule_is_optional_weekly_and_respects_capacity_and_protected_days():
 def test_schedule_respects_external_reservations_and_actual_workload():
     p=AdaptiveProfile(max_questions=120)
     s=RPlusSettings(sessions_per_week=1,questions=15,daily_ceiling=90,preferred_days=(3,))
-    overrides={DAY:{'recovery_limit':80,'recovery_reserved':30}}
-    assert not schedule_slots(s,DAY,p,{},overrides,[],[],weeks=1)
-    rows=schedule_slots(replace(s,daily_ceiling=100),DAY,p,{},overrides,[],[],weeks=1)
+    days={DAY:{'questions':50,'kind':'normal'}}
+    overrides={DAY:{'recovery_reserved':30}}
+    assert not schedule_slots(s,DAY,p,days,overrides,[],[],weeks=1)
+    rows=schedule_slots(replace(s,daily_ceiling=100),DAY,p,days,overrides,[],[],weeks=1)
     assert rows==[{'date':DAY,'questions':15,'primary_load':80}]
-    assert not schedule_slots(replace(s,daily_ceiling=100),DAY,p,{},overrides,[],[],weeks=1,today_load=90)
+    assert not schedule_slots(replace(s,daily_ceiling=100),DAY,p,days,overrides,[],[],weeks=1,today_load=90)
 
 
 def test_real_exam_or_recorded_mock_date_cannot_receive_rplus():

@@ -253,6 +253,59 @@ def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
         assert client.post('/api/study/library/preview', json={}).status_code == 401
 
 
+def test_area_institution_preview_changes_only_the_selected_training(scenario):
+    service = AdaptiveService(Repository(scenario))
+    today = today_local()
+    day = today.isoformat()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    rows = [{'id': 'area-test-' + date, 'date': date, 'original_date': date, 'institution': 'FMUSP',
+             'area': 'Clínica Médica', 'questions': 20} for date in (day, tomorrow)]
+    service.agenda.append({'kind': 'reschedule.apply', 'scope': 'area_practice', 'created_day': day,
+                           'rows': [], 'cutoff': 0, 'occurrences': rows,
+                           'request': {'end': tomorrow, 'institutions': ['FMUSP']}}, service.agenda.token())
+    token = service.agenda.token()
+    headers = {'X-Ritmo-Request': '1'}
+    path = '/api/study/exams/area/institution/'
+    with TestClient(run_web.create_app(run_web.Config(local=scenario, allow_writes=True))) as client:
+        response = client.post(path + 'preview', json={'occurrence_id': rows[0]['id'], 'institution': 'UNESP'}, headers=headers)
+        assert response.status_code == 200, response.text
+        preview = response.json()
+        assert preview['previous_institution'] == 'FMUSP' and preview['date'] == day
+        assert service.agenda.token() == token
+        response = client.post(path + 'apply', json={'preview': preview['preview']}, headers=headers)
+        assert response.status_code == 200, response.text
+        area = client.get('/api/study/exams').json()['area']
+        assert area['request']['institutions'] == ['FMUSP']
+        assert area['occurrences'] == [{**rows[0], 'institution': 'UNESP'}, rows[1]]
+        assert client.get('/api/today').json()['area_tasks'][0]['institution'] == 'UNESP'
+        cell = next(r for r in client.get('/api/agenda').json()['days'] if r['day'] == day)
+        assert 'Treino · UNESP · Clínica Médica' in cell['activities']
+        result = client.post('/api/study/exams/area/result', json={
+            'occurrence_id': rows[0]['id'], 'day': day, 'questions': 20, 'correct': 16,
+            'token': service.agenda.token(),
+        }, headers=headers)
+        assert result.status_code == 200, result.text
+        response = client.post(path + 'preview', json={'occurrence_id': rows[0]['id'], 'institution': 'FMUSP'}, headers=headers)
+        assert response.status_code == 422
+
+
+def test_calendar_identifies_recorded_rplus_apart_from_general_activities(scenario):
+    from osler.rplus import RPlusService
+
+    service = AdaptiveService(Repository(scenario))
+    day = today_local().isoformat()
+    topic = service.catalog(day)[0][0]['path']
+    RPlusService(service).save_result(topic, day, 15, 9, 'Banco de teste', service.agenda.token())
+    with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        response = client.get('/api/agenda')
+        assert response.status_code == 200, response.text
+        days = response.json()['days']
+    cell = next(row for row in days if row['day'] == day)
+    assert cell['rplus'] == [f'R+ · {topic[-1]} · 15 questões feitas']
+    assert cell['rplus'][0] in cell['activities']
+    assert sum(bool(row['rplus']) for row in days) == 1
+
+
 def test_react_topics_separates_due_date_from_calendar_availability(scenario):
     with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
         response = client.get('/api/study/topics', params={'search': 'Insuficiência Cardíaca'})

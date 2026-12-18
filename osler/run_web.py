@@ -219,11 +219,12 @@ def _month(service, view, today, reference):
         if row.get('date') and row.get('status') == 'reserved':
             mock_dates.setdefault(row['date'], []).append(row.get('name') or 'Simulado completo')
     horizon = max(1, min(548, (dates[-1]-today).days+1))
-    notes, rest, blocks = calendar_activity(service, view, today, horizon, mock_dates,
-                                             MockExams(service.repository).active())
+    notes, rest, blocks, rplus = calendar_activity(service, view, today, horizon, mock_dates,
+                                                   MockExams(service.repository).active())
     return [{'day': d.isoformat(), 'label': date_label(d.isoformat()),
              'outside': d.month != reference.month, 'rest': d.isoformat() in rest,
              'activities': list(dict.fromkeys(notes[d.isoformat()])),
+             'rplus': list(dict.fromkeys(rplus[d.isoformat()])),
              'blocks': blocks.get(d.isoformat(), [])} for d in dates]
 
 

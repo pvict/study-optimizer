@@ -2,7 +2,7 @@
 from copy import deepcopy
 from datetime import timedelta
 
-from .exam_practice import area_rotation,validate_errors,correction_doses,practice_context,next_correction_day,EXCLUSIVE
+from .exam_practice import area_institutions,area_rotation,validate_errors,correction_doses,practice_context,next_correction_day,EXCLUSIVE
 from .mock_exams import MockExam,MockExams
 from .models import normalize_path
 from .planning import _date,_number
@@ -15,10 +15,12 @@ class ExamPracticeServiceMixin:
     def exam_learning_agenda(self):
         """Marcos de correção não são questões feitas nem dívida automática."""
         current=today_local().isoformat(); results=MockExams(self.repository).active()
-        active=effective_applies(self.agenda.records(),current); sources=[]
+        records=self.agenda.records();active=effective_applies(records,current);sources=[]
         for record in active:
             if record.get('scope') not in {'mock_schedule','area_practice'}: continue
-            for r in record.get('occurrences',[]):
+            occurrences=record.get('occurrences',[])
+            if record['scope']=='area_practice':occurrences=area_institutions(occurrences,records,current)
+            for r in occurrences:
                 if not r['date'] or r.get('status')=='blocked': continue
                 is_area=record['scope']=='area_practice'
                 linked=next((e for e in results if e['exam'].get('practice_id')==r['id']),None) if is_area else next((e for e in results if not e['exam'].get('practice_id') and e['exam']['day']==r['date']),None)
@@ -64,9 +66,11 @@ class ExamPracticeServiceMixin:
         return self.agenda.append({**fresh,'kind':'reschedule.apply','scope':'correction_day','rows':[],'cutoff':0},fresh['token'])
 
     def area_schedule(self):
-        active=effective_applies(self.agenda.records(),today_local().isoformat())
+        current=today_local().isoformat()
+        records=self.agenda.records();active=effective_applies(records,current)
         record=next((deepcopy(r) for r in reversed(active) if r.get('scope')=='area_practice'),None)
         if not record: return None
+        record['occurrences']=area_institutions(record['occurrences'],records,current)
         overrides={}; settings=self.store.days()
         for r in active: overrides.update(r.get('overrides',{}))
         exams={r['date'] for r in self.exam_dates() if r['kind']=='exam_date'}
@@ -98,7 +102,7 @@ class ExamPracticeServiceMixin:
         if reconfigured:
             valid_ids={r['id'] for r in area_rotation(first,end,frequency,questions,institutions)}
             request['exceptions']={k:v for k,v in request['exceptions'].items() if k in valid_ids}
-        occurrences=area_rotation(first,end,frequency,questions,institutions)
+        occurrences=area_institutions(area_rotation(first,end,frequency,questions,institutions),self.agenda.records(),current)
         if set(request['exceptions'])-{r['id'] for r in occurrences}: raise ValueError('Ocorrência desconhecida.')
         manual_dates=[]
         for row in occurrences:
@@ -212,6 +216,25 @@ class ExamPracticeServiceMixin:
     def _practice_preview_current(self,preview):
         if preview['created_day']!=today_local().isoformat() or preview['token']!=self.agenda.token():
             raise ValueError('O plano mudou. Recalcule a prévia.')
+
+    def preview_area_institution(self, occurrence_id, institution):
+        current=today_local().isoformat();token=self.agenda.token()
+        schedule=self.area_schedule()
+        row=next((r for r in (schedule or {}).get('occurrences',[]) if r['id']==occurrence_id),None)
+        completed=any(r['exam'].get('practice_id')==occurrence_id for r in MockExams(self.repository).active())
+        if not row or completed or not row['date']:
+            raise ValueError('Escolha um treino programado e ainda sem resultado.')
+        institution=institution.strip()
+        if not institution or len(institution)>200 or normalize_path([institution])==normalize_path([row['institution']]):
+            raise ValueError('Informe uma instituição diferente da atual.')
+        return {'occurrence_id':occurrence_id,'institution':institution,'previous_institution':row['institution'],
+                'date':row['date'],'area':row['area'],'questions':row['questions'],'created_day':current,'token':token}
+
+    def apply_area_institution(self, preview):
+        self._practice_preview_current(preview)
+        fresh=self.preview_area_institution(preview['occurrence_id'],preview['institution'])
+        if fresh!=preview:raise ValueError('O treino mudou. Confira a nova prévia.')
+        return self.agenda.append({**fresh,'kind':'area.institution'},fresh['token'])
 
     def register_area_result(self,occurrence_id,day,questions,correct,*,unseen=False,token=None):
         old=self.area_schedule()

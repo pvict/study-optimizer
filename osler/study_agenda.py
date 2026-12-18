@@ -218,9 +218,10 @@ class StudyAgenda:
                 item['planner_completed_day']=closed['day']
                 if as_of>closed['day'] or closed.get('manual_partial'):item['remaining']=0
         from .mock_exams import MockExams
-        from .exam_practice import practice_context,EXCLUSIVE
+        from .exam_practice import area_institutions,practice_context,EXCLUSIVE
         practice=next((r for r in reversed(applies) if r.get('scope')=='area_practice'),{})
-        area_rows=[dict(r) for r in practice.get('occurrences',[]) if r['date'] and r.get('status')!='blocked']
+        area_rows=[r for r in area_institutions(practice.get('occurrences',[]),records,as_of)
+                   if r['date'] and r.get('status')!='blocked']
         results=[r for r in MockExams(self.repo).active() if r['exam'].get('practice_id')]
         practice_agenda={'area_practice':area_rows,'area_results':results}
         day_settings=self.store.days()

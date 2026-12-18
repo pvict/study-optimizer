@@ -23,7 +23,7 @@ def test_today_puts_action_before_settings_and_labels_current_screen(tmp_path,mo
     assert not AdaptiveService(repo).store.active('2026-10-15')
 
 
-def test_advance_review_appears_in_today_during_recovery(tmp_path,monkeypatch,project_root,sample_pdf):
+def test_advance_review_appears_in_today_with_external_reviews(tmp_path,monkeypatch,project_root,sample_pdf):
     from osler.day_goal_service import goal_summary
     from osler.recovery import RecoveryService
     from ui_actions import confirm_action
@@ -43,7 +43,7 @@ def test_advance_review_appears_in_today_during_recovery(tmp_path,monkeypatch,pr
     assert any(extra['topic_id']==topic_id for extra in view['day']['settings']['extra_topics'])
     assert app.session_state['today_blocks_tab']=='Para fazer'
     assert any('10 questões extras para hoje' in c.value for c in app.caption)
-    assert goal_summary(view)['total']==before['total']
+    assert goal_summary(view)['total']==before['total']+10
     assert goal_summary(view)['external']==before['external']
 
 

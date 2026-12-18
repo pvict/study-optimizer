@@ -229,6 +229,11 @@ class AreaPlan(Input):
     topic_dates: dict[Text, Day] = Field(default_factory=dict, max_length=160)
 
 
+class AreaInstitution(Input):
+    occurrence_id: Text
+    institution: Text
+
+
 class ExamPlan(Input):
     first_day: Day
     interval: Int
@@ -864,6 +869,14 @@ def feature_routes(storage, authenticate, write_access):
     @router.post('/exams/area/apply', dependencies=write)
     def area_apply(payload: Confirm):
         return apply('area', payload, lambda s, p: s.apply_area_schedule(p))
+
+    @router.post('/exams/area/institution/preview')
+    def area_institution_preview(payload: AreaInstitution):
+        return preview('area-institution', lambda s: s.preview_area_institution(**payload.model_dump()))
+
+    @router.post('/exams/area/institution/apply', dependencies=write)
+    def area_institution_apply(payload: Confirm):
+        return apply('area-institution', payload, lambda s, p: s.apply_area_institution(p))
 
     @router.post('/exams/schedule/preview')
     def schedule(payload: ExamPlan):
