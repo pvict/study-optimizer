@@ -120,7 +120,6 @@ def _extra_controls(service,view,day,advance=False,*,standalone=False):
                 maximum=1000000 if over_limit else min(1000,chosen['total']-already)
                 if maximum>0:
                     q=st.number_input('Questões extras',min_value=1,max_value=maximum,value=min(10,maximum),key=f'extra_count_{selected}_{maximum}')
-                    capped='recovery_limit' in override and not view['day']['settings'].get('effective_goal')
                     details=f"Adicionar {q} questões de {chosen['path'][-1]} aos blocos de hoje."
                     if mock_day:
                         details+=' A lista ficará disponível junto com o simulado.'
@@ -128,8 +127,6 @@ def _extra_controls(service,view,day,advance=False,*,standalone=False):
                         details+=' São adicionais à meta e às atividades já previstas.'
                         total=plan['target_questions']+override.get('recovery_reserved',0)+q
                         st.caption(f"Total do dia com retornos externos: {total} questões.")
-                    elif capped:
-                        details+=' Elas entram na carga da retomada e podem reduzir as revisões externas previstas para hoje.'
                     if over_limit and q>chosen['total']:
                         st.caption(f"Acervo conhecido: {chosen['total']} questões. Use o banco completo ou questões repetidas para complementar.")
                     confirm_button('Adicionar ao meu dia',on_click=_change_extra,

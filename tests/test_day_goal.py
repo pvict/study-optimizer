@@ -26,12 +26,12 @@ def configured(tmp_path,monkeypatch,area=0):
     return s
 
 
-def test_explicit_total_changes_effective_budget_without_changing_legacy_defaults():
+def test_legacy_recovery_cap_does_not_reduce_a_regular_or_explicit_goal():
     p=AdaptiveProfile()
     over={'recovery_limit':80,'recovery_reserved':30,'area_reserved':20}
-    assert effective_routine(p,StudyDay(questions=100).to_dict(),over)[1]==30
+    assert effective_routine(p,StudyDay(questions=100).to_dict(),over)[1]==80
     config=StudyDay(questions=100,effective_goal=True).to_dict()
-    assert effective_routine(p,config,over)[1]==50
+    assert effective_routine(p,config,over)[1]==80
     with pytest.raises(ValueError):replace(StudyDay(),effective_goal=1).validate()
 
 
@@ -39,17 +39,16 @@ def test_preview_is_read_only_and_applied_goal_changes_only_one_date(tmp_path,mo
     s=configured(tmp_path,monkeypatch,area=20)
     before=(s.agenda.token(),s.store.days(),s.store.profile(),s.store.events())
     preview=s.preview_day_goal(DAY,100)
-    assert preview['before']['total']==80
+    assert preview['before']['total']==120
     assert preview['after']['total']==100
-    assert preview['after']['themes']==50
+    assert preview['after']['themes']==80
     assert preview['after']['area']==20 and preview['after']['external']==30
     assert (s.agenda.token(),s.store.days(),s.store.profile(),s.store.events())==before
     s.apply_day_goal(preview)
     v=s.overview(DAY)
-    assert v['plan']['base_questions']==50
-    assert v['plan']['routine_override']['recovery_limit']==100
+    assert v['plan']['base_questions']==80
     assert v['plan']['routine_override']['area_reserved']==20
-    assert s.overview('2026-10-16')['plan']['routine_override']['recovery_limit']==80
+    assert s.overview('2026-10-16')['plan']['base_questions']==120
     assert s.store.profile()==before[2] and s.store.events()==before[3]
     assert any(r.get('kind')=='day_goal.change' for r in s.agenda.records())
     with pytest.raises(ValueError,match='mud|prévia'):s.apply_day_goal(preview)
@@ -64,10 +63,11 @@ def test_preview_cannot_be_applied_after_another_setting_or_payload_changes(tmp_
     with pytest.raises(ValueError,match='mud|prévia'):s.apply_day_goal(preview)
 
 
-def test_goal_cannot_hide_reserved_training_or_recorded_external_work(tmp_path,monkeypatch):
+def test_goal_reserves_training_independently_of_recorded_external_work(tmp_path,monkeypatch):
     s=configured(tmp_path,monkeypatch,area=20)
     r=RecoveryService(s.repository);r.record(DAY,30,s.agenda.token())
-    with pytest.raises(ValueError,match='50'):s.preview_day_goal(DAY,40)
+    assert s.preview_day_goal(DAY,40)['after']['themes']==20
+    with pytest.raises(ValueError,match='20'):s.preview_day_goal(DAY,19)
     with pytest.raises(ValueError,match='treino'):s.preview_day_goal(DAY,80,kind='descanso')
 
 
@@ -105,7 +105,7 @@ def test_explicit_extras_keep_their_place_inside_recovery_and_the_total(tmp_path
     s.add_topic(DAY,'F',50,0)
     with pytest.raises(ValueError,match='50'):s.preview_day_goal(DAY,10)
     p=s.preview_day_goal(DAY,50)
-    assert p['after']['total']==50 and p['after']['external']==0
+    assert p['after']['total']==50 and p['after']['external']==30
     assert p['after']['items']==[{'topic_id':'F','path':['Área','F'],'questions':50}]
     s.apply_day_goal(p)
     assert s.overview(DAY)['plan']['target_questions']==50
@@ -122,20 +122,18 @@ def test_recovery_loads_previously_saved_extra_in_today_and_calendar(tmp_path,mo
     for plan in [view['plan'],forecast_calendar(view['planning_states'],AdaptiveProfile(**view['profile']),DAY,1,
                                               view['sessions'],s.store.days(),agenda=view['agenda'])[0]]:
         assert next(i['extra_pending'] for i in plan['items'] if i['topic_id']=='F')==50
-        assert plan['base_questions']+plan['extra_questions']+20+plan['routine_override']['recovery_reserved']==80
+        assert plan['base_questions']==100 and plan['extra_questions']==50
+        assert plan['routine_override']['recovery_reserved']==30
 
 
-def test_recovery_refuses_extra_that_would_exceed_room_after_recorded_work(tmp_path,monkeypatch):
+def test_external_work_does_not_block_adding_extra_questions(tmp_path,monkeypatch):
     s=configured(tmp_path,monkeypatch,area=20)
     RecoveryService(s.repository).record(DAY,30,s.agenda.token())
     s.save_entry(StudyEntry(['Área','A'],DAY,25,20),'already-done')
-    with pytest.raises(ValueError,match='Cabem 5 questões extras'):
-        s.add_topic(DAY,'F',6,0)
-    assert s.store.days()=={}
-    s.add_topic(DAY,'F',5,0)
+    s.add_topic(DAY,'F',6,0)
     plan=s.overview(DAY)['plan']
-    assert next(i['extra_pending'] for i in plan['items'] if i['topic_id']=='F')==5
-    assert plan['target_questions']+plan['routine_override']['recovery_reserved']==80
+    assert next(i['extra_pending'] for i in plan['items'] if i['topic_id']=='F')==6
+    assert plan['target_questions']==126 and plan['routine_override']['recovery_reserved']==30
 
 
 def test_free_extra_preserves_recovery_capacity_and_automatic_blocks(tmp_path,monkeypatch):

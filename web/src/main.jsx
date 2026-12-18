@@ -289,11 +289,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [hero, ...remaining] = data.blocks;
   const planned = tab === 'pending' ? remaining : data.optional;
-  const trainingQuestions = data.area_tasks.reduce((total, task) => total + task.questions, 0);
-  const allocatedLoad = [
-    trainingQuestions > 0 && `${count(trainingQuestions)} de treino por área`,
-    data.external_reserved > 0 && `${count(data.external_reserved)} de revisão na Osler`,
-  ].filter(Boolean).join(' e ');
+  const trainingOnly = data.kind === 'free' && data.area_tasks.length > 0 && data.theme_capacity === 0;
   const flashcardStatus = data.flashcard_status;
   return <>
     <header className="day-heading">
@@ -323,11 +319,8 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <div className="dose"><strong>{hero.questions}</strong><small>{hero.questions === 1 ? 'questão' : 'questões'}</small></div>
           {data.writes && <BlockTools item={hero} day={data.day} onSaved={onSaved} onStudy={onStudy}/>}
         </HeroMotion> : <section className="card">
-          <h2>{data.kind === 'free' && allocatedLoad ? 'Sem blocos de temas hoje' : stateLabels[data.kind]}</h2>
-          {data.kind === 'free' && data.theme_capacity === 0 && allocatedLoad && <p className="muted">
-            {data.flashcard_recovery_limit && `O volume de flashcards reduziu a carga de retomada para ${count(data.flashcard_recovery_limit)}. `}
-            A carga foi reservada para {allocatedLoad}.
-          </p>}
+          <h2>{trainingOnly ? 'Sem blocos de temas hoje' : stateLabels[data.kind]}</h2>
+          {trainingOnly && <p className="muted">A carga prevista para hoje está no treino por área.</p>}
           {data.kind === 'mock' && <button className="button" onClick={() => go('exams', 'schedule')}>Abrir simulados</button>}
           {data.kind === 'empty' && <button className="button" onClick={() => go('settings', 'data')}>Importar dados</button>}
         </section>}
@@ -401,7 +394,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <p>{task.path.at(-1)} · {count(task.questions)}</p>
           <button className="button" onClick={() => go('exams', 'rplus')}>Abrir treino R+</button>
         </section>)}
-        {data.external_reserved > 0 && <section className="card">
+        {data.has_external_reviews && <section className="card">
           <Details title="Revisões de questões na Osler" onToggle={event => setRecoveryOpen(event.currentTarget.open)}>
             {recoveryOpen && <Recovery onSaved={onSaved}/>}
           </Details>

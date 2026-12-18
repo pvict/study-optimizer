@@ -142,7 +142,7 @@ class StudyAgenda:
         agenda=view.get('agenda',{})
         recovery=agenda.get('quantity_recovery') or {}
         if view.get('day',{}).get('settings'):
-            payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{}),view.get('agenda',{}).get('quantity_recovery')),
+            payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{})),
                 base_questions=view['plan']['base_questions'],
                 ordinary_target_questions=view['plan'].get('ordinary_target_questions',view['plan']['target_questions']),
                 manual_extra_questions=view['plan'].get('manual_extra_questions',0))

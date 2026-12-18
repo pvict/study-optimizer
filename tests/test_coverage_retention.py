@@ -83,7 +83,7 @@ def test_weekly_envelope_keeps_protected_days_and_counts_exams_only_once():
     assert rows['2026-12-13']['planned']==100
     assert rows['2026-12-12']['planned']==0
     assert rows['2026-12-09']['planned']>=20
-    assert rows['2026-12-10']['planned']<=50
+    assert rows['2026-12-10']['capacity']==120
     assert sum(r['planned'] for r in rows.values())==425
     assert '2026-12-13' not in report['limits'] and '2026-12-12' not in report['limits']
 

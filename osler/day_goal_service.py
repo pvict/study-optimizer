@@ -31,7 +31,7 @@ def goal_summary(view):
     area=over.get('area_reserved',0)
     themes=plan['base_questions']+plan.get('extra_questions',0)
     if plan['kind']=='descanso':themes=area=external=0
-    total=themes+area+external
+    total=themes+area
     return {'total':total,'themes':themes,'area':area,'external':external,
             'planned':sum(i['questions'] for i in plan['items']),
             'done':max(0,plan['done_questions']-sum(t.get('done',0) for t in plan.get('area_tasks',[]))),
@@ -51,8 +51,7 @@ class DayGoalServiceMixin:
                 'final_rest':'Revisão final no Calendário','external_day':'Revisões externas em Hoje'}
         if mode in owners:
             raise ValueError('Este dia tem uma programação protegida. Ajuste primeiro em '+owners[mode]+'.')
-        plan=before['plan'];recovery=before['agenda'].get('quantity_recovery') or {}
-        external_done=recovery.get('done_today',0) if recovery.get('anchor')==day else 0
+        plan=before['plan']
         pending_area=sum(max(0,t['questions']-t.get('done',0)) for t in plan.get('area_tasks',[]) if not t['completed'])
         record=self.store.day(day,self.store.profile()['profile']['max_questions'])
         manual=sum(e['questions'] for e in record['settings']['extra_topics'] if e.get('over_limit'))
@@ -64,7 +63,7 @@ class DayGoalServiceMixin:
         ordinary=practice_context(before['agenda'],day,before['sessions'])['ordinary_sessions']
         pending_extras=pending_extra_questions(record['settings'],before['states']+before['planning_states'],
             ordinary,day,swap_rows(before['agenda'].get('swaps',[]),before['sessions'],day))
-        minimum=plan['done_questions']+external_done+pending_area+pending_extras
+        minimum=plan['done_questions']+pending_area+pending_extras
         if kind=='descanso' and pending_area:
             raise ValueError('Há um treino por área reservado. Remaneje o treino em Simulados antes de marcar descanso.')
         if kind=='descanso' and pending_extras:
@@ -81,8 +80,7 @@ class DayGoalServiceMixin:
         if token!=self.agenda.token():raise ValueError('Os dados mudaram. Confira a prévia novamente.')
         return {'request':{'day':day,'questions':questions,'kind':kind},'created_day':today_local().isoformat(),
                 'token':token,'revision':record['revision'],'before':goal_summary(before),'after':goal_summary(after),
-                'previous_settings':record['settings'],'settings':settings.to_dict(),
-                'replaces_recovery_limit':plan['routine_override'].get('recovery_limit')}
+                'previous_settings':record['settings'],'settings':settings.to_dict()}
 
     def apply_day_goal(self,preview):
         if preview['token']!=self.agenda.token() or preview['created_day']!=today_local().isoformat():

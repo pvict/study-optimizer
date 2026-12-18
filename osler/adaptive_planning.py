@@ -413,7 +413,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     return sorted(states,key=lambda t:review_order(t,as_of))
 
 
-def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,question_ceiling=None,correction_completed=0,freeze_daily=False,allow_manual_on_rest=False):
+def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,correction_completed=0,freeze_daily=False,allow_manual_on_rest=False):
     profile.validate()
     not_started=bool(profile.start_date and as_of<profile.start_date)
     if not_started: kind='descanso'; extra_topics=None; reservations=None
@@ -474,10 +474,6 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         extra_target=sum(t['requested'] for t in batches)
         target=max(question_target+extra_target,credited_done+sum(t['remaining'] for t in grouped.values())) if batches else question_target
         budget=max(0,target-credited_done)
-        if question_ceiling is not None:
-            target=min(target,question_ceiling)
-            extra_target=min(extra_target,max(0,question_ceiling-question_target))
-            budget=min(budget,max(0,target-done+manual_done))
         for t in grouped.values():
             if t['topic_id'] in excluded|swapped_ids: continue
             q=min(t['remaining'],t['total'],budget-sum(e['questions'] for e in extras))
@@ -704,7 +700,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         def evaluate(trial):
             limits=[(q,trial.max_topics if slots else 0) for q,slots in capacity_limits] if capacity_limits else None
             return allocate_day(states,trial,minutes,kind,sessions,as_of,question_target,credit_batches,reservations,
-                                limits,capacity_states,swaps,allocation_credits,unavailable_ids,finalize_plan=finalize_plan,question_ceiling=question_ceiling,correction_completed=correction_completed)
+                                limits,capacity_states,swaps,allocation_credits,unavailable_ids,finalize_plan=finalize_plan,correction_completed=correction_completed)
         eligible_new=[t for t in states if
             topic_is_new(t) and not has_small_bank(t,profile.min_block) and t['topic_id'] not in excluded|swapped_ids|short_recoveries and
             (not t.get('reschedule_date') or t['reschedule_date']<=as_of) and

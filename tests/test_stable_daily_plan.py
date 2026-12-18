@@ -30,14 +30,14 @@ def test_exceeding_question_goal_preserves_external_revisions_without_refilling(
     recovery=RecoveryService(s.repository)
     recovery.save(100,30,80,50,70,day,s.agenda.token())
     initial=s.overview(day)
-    assert initial['plan']['target_questions']==50
+    assert initial['plan']['target_questions']==120
     s.remember_day(initial)
     for k,item in enumerate(initial['plan']['items']):
         s.save_entry(StudyEntry(item['path'],day,item['questions']+12,0),f'block-{k}')
     after=s.overview(day)['plan']
-    assert after['done_questions']>50
+    assert after['done_questions']>120
     assert after['routine_override']['recovery_reserved']==30
-    assert after['target_questions']==50
+    assert after['target_questions']==120
     assert after['items']==[]
     recovery.record(day,30,s.agenda.token())
     refreshed=s.overview(day)

@@ -172,9 +172,11 @@ def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
 
 
 def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
+    from osler.daily_excess import day_policy
     from osler.error_cards_service import ErrorCardsService
     from osler.mock_exams import MockExam, MockExams
     from osler.recovery import RecoveryService
+    from osler.study_agenda import daily_agenda_revision
     from osler.study_models import StudyEntry
 
     today = today_local()
@@ -207,7 +209,14 @@ def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
                                occurrence('area-missed', missed, 'Clínica Médica'),
                                occurrence('area-today', day, 'Preventiva & Social'),
                            ], 'request': {'end': end}}, service.agenda.token())
-    RecoveryService(repo).save(100, 10, 60, 50, 70, day, service.agenda.token())
+    recovery = RecoveryService(repo)
+    recovery.save(100, 10, 60, 50, 70, day, service.agenda.token())
+    view = service.overview(day)
+    service.agenda.append({'kind': 'daily_schedule', 'plan': {'date': day, 'items': []},
+                           'base_questions': 0, 'profile_id': view['plan']['profile_id'],
+                           'day_policy': {**day_policy(view['day']['settings'], view['plan']['routine_override']),
+                                          'recovery_id': recovery.settings()['id']},
+                           'agenda_revision': daily_agenda_revision(view['agenda'], day)}, service.agenda.token())
 
     token = service.agenda.token()
     with TestClient(run_web.create_app(run_web.Config(local=folder))) as client:
@@ -216,9 +225,11 @@ def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
         current = response.json()
         assert current['flashcard_status'] == {'active': True, 'done_today': 100}
         assert current['flashcards'] == []
-        assert current['flashcard_recovery_limit'] == 30
-        assert current['external_reserved'] == 10 and current['theme_capacity'] == 0
-        assert current['blocks'] == [] and current['area_tasks'][0]['questions'] == 20
+        assert current['has_external_reviews']
+        assert current['target'] == 120 and current['theme_capacity'] == 100
+        assert current['blocks'] and current['area_tasks'][0]['questions'] == 20
+        external = client.get('/api/study/recovery').json()
+        assert external['reserved'] == 10 and external['current']['due_now'] == 100
         assert any(row['kind'] == 'area' for row in current['overdue']['items'])
         full = client.get('/api/study/overdue').json()['items']
         late = [row for row in full if row['kind'] == 'area']

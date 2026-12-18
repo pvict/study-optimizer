@@ -87,7 +87,7 @@ render_recovery(a,a.overview(today_local().isoformat()))
             s.save(10,30,80,50,70,'2026-11-14',a.agenda.token())
             self.assertEqual(outstanding_batches(s.settings(),s.events(),'2026-11-14'),[{'due':'2026-11-14','count':10},{'due':'2026-11-21','count':8}])
 
-    def test_manual_generation_waits_for_due_date_and_shared_capacity(self):
+    def test_manual_generation_waits_for_due_date_and_skips_mock_day(self):
         from osler.storage import Repository
         from osler.adaptive_service import AdaptiveService
         from osler.recovery import RecoveryService
@@ -96,7 +96,7 @@ render_recovery(a,a.overview(today_local().isoformat()))
             s.save(0,30,80,50,70,'2026-11-14',a.agenda.token());s.add_generated('2026-11-14',50,a.agenda.token())
             cfg={};over={'2026-11-21':{'mode':'mock_reserved'},'2026-11-22':{'area_reserved':70}}
             p=s.projection('2026-11-14',cfg,over,'2026-12-01')
-            self.assertNotIn('2026-11-21',p['questions']);self.assertEqual(p['questions']['2026-11-22'],10)
+            self.assertNotIn('2026-11-21',p['questions']);self.assertEqual(p['questions']['2026-11-22'],30)
             self.assertEqual(sum(p['questions'].values()),50)
 
     def test_backdated_review_cannot_spend_balance_already_used_on_later_day(self):
@@ -114,7 +114,7 @@ render_recovery(a,a.overview(today_local().isoformat()))
                 self.assertEqual(a.agenda.token(),token)
                 self.assertEqual(a.overview('2026-11-15')['agenda']['quantity_recovery']['remaining'],0)
 
-    def test_resetting_balance_does_not_reset_today_used_capacity(self):
+    def test_resetting_balance_keeps_today_progress_and_accepts_extra_reviews(self):
         from osler.storage import Repository
         from osler.adaptive_service import AdaptiveService
         from osler.recovery import RecoveryService
@@ -126,7 +126,10 @@ render_recovery(a,a.overview(today_local().isoformat()))
             self.assertEqual(p['remaining'],40)
             self.assertEqual(p['done_today'],30)
             self.assertNotIn('2026-11-14',p['questions'])
-            with self.assertRaises(ValueError):s.record('2026-11-14',30,a.agenda.token(),returning=0)
+            s.record('2026-11-14',30,a.agenda.token(),returning=0)
+            refreshed=a.overview('2026-11-14')['agenda']['quantity_recovery']
+            self.assertEqual(refreshed['done_today'],60)
+            self.assertEqual(refreshed['due_now'],10)
 
 
 if __name__=='__main__':unittest.main()

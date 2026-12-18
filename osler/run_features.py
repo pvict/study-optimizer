@@ -356,7 +356,7 @@ class CancelPlan(Expected):
 class RecoveryPlan(Input):
     total: Int
     daily: Int
-    limit: Int
+    limit: Int | None = None
     target: Int
     ceiling: Int
     start: Day
@@ -1178,6 +1178,8 @@ def feature_routes(storage, authenticate, write_access):
             view = s.overview(day)
             plan = view['agenda'].get('quantity_recovery')
             summary = None if plan is None else {k: plan[k] for k in ('remaining', 'due_now', 'done_today', 'future_returns')}
+            if summary is not None and day < plan['config']['start']:
+                summary['due_now'] = 0
             return {'day': day, 'token': view['planning_token'], 'current': summary,
                     'settings': RecoveryService(s.repository).settings(),
                     'reserved': view['plan']['routine_override'].get('recovery_reserved', 0)}
@@ -1188,9 +1190,9 @@ def feature_routes(storage, authenticate, write_access):
         def read(s):
             day = today_local().isoformat()
             valid_date(payload.start)
-            if payload.start < day or not 1 <= payload.daily < payload.limit <= 1000 \
-                    or not 1 <= payload.target <= payload.ceiling <= 2000 or payload.total > 100000:
-                raise ValueError('Confira a data e os limites. A cota de revisões deve ser menor que o total do dia.')
+            if payload.start < day or not 1 <= payload.daily <= 1000 \
+                    or not 1 <= payload.target <= payload.ceiling <= 2000 or not 0 <= payload.total <= 100000:
+                raise ValueError('Confira a data, o saldo e os volumes de revisões e flashcards.')
             view = s.overview(day)
             cards = ErrorCardsService(s.repository)
             raw = payload.html.encode('utf-8') if payload.html else None
@@ -1214,7 +1216,7 @@ def feature_routes(storage, authenticate, write_access):
             return {**payload.model_dump(exclude={'html', 'filename'}), 'token': view['planning_token'],
                     'raw': raw, 'filename': filename, 'observed_day': day, 'question_rows': projected['questions'],
                     'deck_rows': projected['decks']}
-        return preview('recovery', read, lambda p: {k: p[k] for k in ('total', 'limit', 'question_rows', 'deck_rows')})
+        return preview('recovery', read, lambda p: {k: p[k] for k in ('total', 'daily', 'question_rows', 'deck_rows')})
 
     @router.post('/recovery/apply', dependencies=write)
     def recovery_apply(payload: Confirm):

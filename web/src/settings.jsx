@@ -472,17 +472,18 @@ export function Recovery({onSaved}) {
   function done(message) {resource.refresh(); onSaved(message);}
   return <Load resource={resource}>{data => {
     const pending = Math.max(0, data.reserved - (data.current?.done_today || 0));
+    const available = data.current?.due_now || 0;
     return <div className="stack">
-      {data.current && <Metrics items={[[ 'Revisões para hoje', pending ], ['Registradas hoje', data.current.done_today],
+      {data.current && <Metrics items={[[ 'Sugeridas hoje', pending ], ['Disponíveis', available], ['Registradas hoje', data.current.done_today],
         ['Saldo de revisões', data.current.remaining]]}/>}
-      {pending > 0 && <Details title="Registrar revisões feitas">
+      {available > 0 && <Details title="Registrar revisões feitas">
         <ReviewForm prepare={f => ({day: data.day, token: data.token, count: num(f, 'count'), returning: optionalNum(f, 'returning')})}
           save={p => study('recovery/record', p)} summary={p => <p>{p.count} revisões feitas
             {p.returning != null && ` · ${p.returning} retornos em sete dias`}</p>}
           label="Salvar revisões" onSaved={() => done('Revisões registradas.')}>
           <div className="fields">
-            <NumberField label="Revisões feitas" name="count" min={1} max={pending} defaultValue={pending} required/>
-            <NumberField label="Dessas, quantas retornam?" name="returning" max={pending}/>
+            <NumberField label="Revisões feitas" name="count" min={1} max={available} defaultValue={pending || undefined} required/>
+            <NumberField label="Dessas, quantas retornam?" name="returning" min={0} max={available}/>
           </div>
         </ReviewForm>
       </Details>}
@@ -501,21 +502,20 @@ export function Recovery({onSaved}) {
       {data.current?.future_returns.length > 0 && <Details title="Retornos com vencimento futuro">
         <PageTable rows={data.current.future_returns} columns={[[ 'Vencimento', r => dayLabel(r.due) ], ['Questões', r => r.count]]}/>
       </Details>}
-      <ReviewForm reviewLabel="Conferir retomada" label="Aplicar retomada"
+      <ReviewForm reviewLabel="Conferir organização" label="Salvar organização"
         prepare={async f => study('recovery/preview', {
-          total: num(f, 'total'), daily: num(f, 'daily'), limit: num(f, 'limit'), target: num(f, 'target'),
+          total: num(f, 'total'), daily: num(f, 'daily'), target: num(f, 'target'),
           ceiling: num(f, 'ceiling'), start: f.get('start'), ...(f.get('file')?.size ? await htmlSource(f) : {}),
         })} save={p => study('recovery/apply', {preview: p.preview})}
-        onSaved={() => done('Retomada aplicada com backup.')}
+        onSaved={() => done('Organização salva com backup.')}
         summary={p => <>
-          <p>{p.total} revisões externas · até {p.limit} questões por dia · decks completos.</p>
+          <p>{p.total} revisões externas · sugestão de {p.daily} por dia · decks completos.</p>
           <PageTable rows={p.deck_rows.slice(0, 14)} columns={[[ 'Dia', row => dayLabel(row.date) ],
             ['Cards', row => row.cards], ['Decks', row => row.decks.map(deck => deck.path.at(-1)).join(' · ')]]}/>
         </>}>
         <div className="fields">
           <NumberField label="Revisões externas pendentes" name="total" max={100000} defaultValue={data.current?.remaining || 0} required/>
-          <NumberField label="Revisões por dia" name="daily" min={1} max={500} defaultValue={data.settings?.daily || 30} required/>
-          <NumberField label="Limite total de questões" name="limit" min={2} max={1000} defaultValue={data.settings?.limit || 80} required/>
+          <NumberField label="Sugestão diária de revisões" name="daily" min={1} max={500} defaultValue={data.settings?.daily || 30} required/>
           <NumberField label="Referência diária de flashcards" name="target" min={1} max={2000}
             defaultValue={data.settings?.card_target || 50} required/>
           <NumberField label="Limite habitual de cards" name="ceiling" min={1} max={2000}

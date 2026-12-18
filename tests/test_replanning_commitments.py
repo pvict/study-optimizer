@@ -109,15 +109,18 @@ class ReplanningCommitments(unittest.TestCase):
                                         confident_correct=planned_return),'actual-return')
                 self.assertIn('C',[r['topic_id'] for r in s.overview('2026-11-18')['plan']['items']])
 
-    def test_advanced_modes_keep_shared_external_and_area_capacity(self):
+    def test_advanced_modes_keep_area_capacity_and_plan_external_work_separately(self):
         p=AdaptiveProfile(max_questions=60,new_share=0)
         row={'topic_id':'a','path':['Area','A'],'questions':40,'original_due':'2026-11-01','days_late':15}
         prior={'2026-11-16':{'mode':'balanced','recovery_limit':60,'recovery_reserved':30,'area_reserved':10}}
         for mode in ['balanced','reviews','extra']:
             with self.subTest(mode=mode):
                 preview=preview_replan([row],p,'2026-11-16',1,mode,{},[],previous_overrides=prior)
-                self.assertEqual(preview['rows'],[],'Reservas compartilhadas não podem desaparecer')
-                self.assertEqual(len(preview['unassigned']),1)
+                self.assertEqual([r['questions'] for r in preview['rows']],[40])
+                self.assertEqual(preview['unassigned'],[])
+                busy={'2026-11-16':{**prior['2026-11-16'],'area_reserved':51}}
+                preview=preview_replan([row],p,'2026-11-16',1,mode,{},[],previous_overrides=busy)
+                self.assertEqual(preview['rows'],[])
 
     def test_external_day_stays_protected_in_advanced_modes(self):
         p=AdaptiveProfile(max_questions=60,new_share=0)

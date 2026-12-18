@@ -17,8 +17,8 @@ class RecoveryTests(unittest.TestCase):
             token=a.agenda.token();s.save(294,30,60,50,70,day,token)
             v=a.overview(day)
             self.assertEqual(v['plan']['routine_override']['recovery_reserved'],30)
-            self.assertLessEqual(v['plan']['target_questions'],30)
-            self.assertLessEqual(a.overview(day,questions=120)['plan']['target_questions'],30)
+            self.assertEqual(v['plan']['target_questions'],a.store.profile()['profile']['max_questions'])
+            self.assertEqual(a.overview(day,questions=120)['plan']['target_questions'],120)
             token=a.agenda.token();s.record(day,20,token)
             with self.assertRaises(ValueError):s.record(day,5,token)
             v=a.overview(day)
@@ -113,21 +113,21 @@ class RecoveryTests(unittest.TestCase):
             s.record(day,10,a.agenda.token());s.record(day,10,a.agenda.token())
             self.assertEqual(a.overview(day)['agenda']['quantity_recovery']['remaining'],80)
 
-    def test_recovery_reservation_is_inside_total_and_area_is_not_subtracted_twice(self):
+    def test_external_reviews_do_not_reduce_theme_capacity(self):
         from osler.study_replanning import effective_routine
         from osler.study_models import AdaptiveProfile
         _,q=effective_routine(AdaptiveProfile(max_questions=120),{'questions':120},
                              {'recovery_limit':60,'recovery_reserved':30,'area_reserved':20})
-        self.assertEqual(q,10)
+        self.assertEqual(q,100)
 
-    def test_extra_mode_does_not_expand_recovery_ceiling(self):
+    def test_extra_mode_adds_questions_independently_of_legacy_recovery_cap(self):
         from osler.study_replanning import effective_routine
         from osler.study_models import AdaptiveProfile
         _,q=effective_routine(AdaptiveProfile(max_questions=120),{'questions':120},
                              {'mode':'extra','extra_questions':20,'recovery_limit':60,'recovery_reserved':30})
-        self.assertEqual(q,30)
+        self.assertEqual(q,140)
 
-    def test_already_completed_questions_reduce_external_capacity(self):
+    def test_external_logging_can_exceed_the_suggestion_after_ordinary_work(self):
         from osler.storage import Repository
         from osler.adaptive_service import AdaptiveService
         from osler.recovery import RecoveryService
@@ -137,12 +137,15 @@ class RecoveryTests(unittest.TestCase):
             day=__import__('osler.planner_service',fromlist=['today_local']).today_local().isoformat()
             a.store.save_batch([('ordinary',StudyEntry(['Area','Tema'],day,50,correct=25),0)])
             s.save(100,30,60,50,70,day,a.agenda.token())
-            self.assertEqual(a.overview(day)['plan']['routine_override']['recovery_reserved'],10)
-            with self.assertRaises(ValueError):s.record(day,30,a.agenda.token())
-            s.record(day,10,a.agenda.token())
-            self.assertEqual(a.overview(day)['plan']['routine_override']['recovery_reserved'],10)
+            self.assertEqual(a.overview(day)['plan']['routine_override']['recovery_reserved'],30)
+            s.record(day,45,a.agenda.token(),returning=7)
+            view=a.overview(day)
+            self.assertEqual(view['plan']['routine_override']['recovery_reserved'],45)
+            self.assertEqual(view['agenda']['quantity_recovery']['due_now'],55)
+            self.assertEqual(view['agenda']['quantity_recovery']['future_returns'][0]['count'],7)
+            with self.assertRaises(ValueError):s.record(day,56,a.agenda.token())
 
-    def test_completed_large_deck_keeps_smaller_question_limit(self):
+    def test_large_deck_does_not_reduce_question_target(self):
         from osler.storage import Repository
         from osler.adaptive_service import AdaptiveService
         from osler.recovery import RecoveryService
@@ -152,10 +155,11 @@ class RecoveryTests(unittest.TestCase):
             repo=Repository(Path(folder));a=AdaptiveService(repo);s=RecoveryService(repo);c=ErrorCardsService(repo)
             day=__import__('osler.planner_service',fromlist=['today_local']).today_local().isoformat()
             c.import_html(html,'cards.html',day,'pass',c.token());snap=c.latest_snapshot()
+            target=a.overview(day)['plan']['target_questions']
             s.save(100,30,60,50,70,day,a.agenda.token(),snap['tree']['topics'],snap['id'])
-            self.assertEqual(a.overview(day)['plan']['routine_override']['recovery_limit'],30)
+            self.assertEqual(a.overview(day)['plan']['target_questions'],target)
             c.record(snap['tree']['topics'][0]['topic_id'],day,100,0,None,'session-1',c.token())
-            self.assertEqual(a.overview(day)['plan']['routine_override']['recovery_limit'],30)
+            self.assertEqual(a.overview(day)['plan']['target_questions'],target)
             old_id=snap['id'];c.import_html(html,'cards.html',day,'pass',c.token(),new_pass=True)
             self.assertNotEqual(old_id,c.latest_snapshot()['id'])
 

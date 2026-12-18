@@ -7,15 +7,14 @@ from .study_models import AdaptiveProfile
 def _key(path): return tuple(normalize_path(path))
 
 
-def day_policy(settings,override,recovery=None):
+def day_policy(settings,override):
     # Adding/removing an explicit extra is not a request to regenerate the
-    # ordinary list. An actual change of goal, kind or recovery is.
+    # ordinary list. An actual change of goal, kind or schedule is.
     q=settings['questions']
     if settings.get('effective_goal'):
         q-=sum(e['questions'] for e in settings.get('extra_topics',[]) if not e.get('over_limit'))
     return {'questions':q,'kind':settings['kind'],'effective_goal':settings.get('effective_goal',False),
-            'mode':override.get('mode'),
-            'recovery_id':(recovery or {}).get('config',{}).get('id')}
+            'mode':override.get('mode')}
 
 
 def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_revision=(),policy=None,extra_credits=None):
@@ -93,7 +92,8 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
     def compatible(proposal):
         old_profile=next((p['profile'] for p in reversed(profiles) if p['id']==proposal['profile_id']),None) if 'profile_id' in proposal else next((p['profile'] for p in reversed(profiles) if p['created_at']<=proposal['at']),AdaptiveProfile().to_dict())
         compatible=old_profile is not None and settings(old_profile)==settings(current_profile)
-        compatible=compatible and (proposal['day_policy']==policy if policy is not None and 'day_policy' in proposal else
+        stored_policy={k:v for k,v in proposal.get('day_policy',{}).items() if k!='recovery_id'}
+        compatible=compatible and (stored_policy==policy if policy is not None and 'day_policy' in proposal else
             proposal.get('day_revision')==day_revision if 'day_revision' in proposal else proposal['at']>=legacy_cutoff)
         compatible=compatible and (proposal.get('agenda_revision')==list(agenda_revision) if 'agenda_revision' in proposal else proposal['at']>=legacy_cutoff)
         return compatible
@@ -104,6 +104,9 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         for p in reversed(proposals):
             if not compatible(p):break
             anchor=next((a for a in proposals if a['id']==p.get('daily_anchor_id')),p)
+        if anchor and anchor.get('base_questions')==0 and anchor.get('day_policy',{}).get('recovery_id'):
+            # Um teto antigo pode ter congelado um dia sem vagas para temas.
+            anchor=None
         if anchor:
             at=actual_at(anchor)
             now={}

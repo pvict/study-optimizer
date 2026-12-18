@@ -37,7 +37,7 @@ export function Flashcards({onSaved}) {
         {section === 'today' && <Section title="Fila de hoje">
           {!data.items.length && <p className="muted">{data.active ? 'Nenhum deck previsto para hoje.' : 'Importe a árvore de cards para montar sua fila.'}</p>}
           <DeckList items={data.items} onDeck={setDeck}/>
-          {Object.keys(data.recovery_deck_dates || {}).length > 0 && <Details title="Datas da retomada">
+          {Object.keys(data.recovery_deck_dates || {}).length > 0 && <Details title="Datas previstas dos decks">
             <PageTable rows={data.topics.filter(t => data.recovery_deck_dates[t.topic_id]).slice(0, 100)}
               columns={[[ 'Deck', r => labelPath(r.path) ], ['Data', r => dayLabel(data.recovery_deck_dates[r.topic_id])]]}/>
           </Details>}

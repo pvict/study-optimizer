@@ -19,7 +19,7 @@ def render_day_goal(service,view,day,prefix='today',*,compact=False):
     with st.form('day_goal' if prefix=='today' else 'calendar_day_'+day,border=not compact):
         manual=view['plan'].get('manual_extra_questions',0)
         q=st.number_input('Questões por dia' if compact else 'Meta total de questões',min_value=1,max_value=1000+manual,key=qkey,
-                          help=None if compact else 'Inclui questões dos temas, treino por área e revisões externas reservadas.')
+                          help=None if compact else 'Inclui questões dos temas e treinos por área. As revisões externas têm uma sugestão própria.')
         rest=st.checkbox('Hoje é dia de descanso' if prefix=='today' else 'Descanso',key=rkey)
         submit=st.form_submit_button('Ver prévia' if compact else 'Ver prévia da meta',key=prefix+'_goal_preview',type='primary' if compact else 'secondary')
     preview_key=prefix+'_goal_preview_data_'+day
@@ -32,15 +32,12 @@ def render_day_goal(service,view,day,prefix='today',*,compact=False):
     if not preview:return
     st.markdown('**Confira a distribuição**')
     st.dataframe([{'Atividade':label,'Antes':preview['before'][field],'Depois':preview['after'][field]}
-        for label,field in [('Meta total','total'),('Revisões externas','external'),
+        for label,field in [('Meta de questões','total'),('Revisões externas à parte','external'),
                             ('Treino por área','area'),('Temas do app','themes')]],hide_index=True,width='stretch')
     st.caption('Vale somente para '+ '/'.join(reversed(day.split('-')))+'.')
     remaining=max(0,preview['after']['themes']-preview['after']['done']-preview['after']['planned'])
     if remaining:
         st.info(f"{remaining} questões não foram distribuídas.")
-    old=preview.get('replaces_recovery_limit')
-    if old is not None and old!=preview['after']['total'] and not rest:
-        st.info(f"O limite da retomada muda de {old} para {preview['after']['total']} somente neste dia.")
     with st.expander('Ver temas e detalhes da distribuição'):
         a={i['topic_id']:i for i in preview['before']['items']}
         b={i['topic_id']:i for i in preview['after']['items']}

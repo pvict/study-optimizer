@@ -27,7 +27,7 @@ from .topic_catalog import (FRAGMENT_GROUP_LABEL,classify_theme_context,fragment
                             is_practice_topic,mark_practice_units,planning_frontier)
 from .review_queue import review_queue
 from .study_agenda import StudyAgenda
-from .study_replanning import effective_routine,recovery_theme_capacity
+from .study_replanning import effective_routine
 from .prevention_service import PreventiveServiceMixin
 from .study_prevention import preventive_state
 from .planner_snapshot import load_planner_contexts
@@ -222,20 +222,6 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         swaps=swap_rows(agenda.get('swaps',[]),sessions,day)
         if not over_limit and any(topic_id==row['topic_id'] or topic_id in row['excluded_ids'] for row in swaps):
             raise ValueError('Este tema está em uma troca no plano de hoje. Desfaça a troca antes de adicionar uma revisão extra.')
-        if not over_limit and 'recovery_limit' in override and not settings.effective_goal:
-            from .exam_practice import practice_context
-            from .study_allocation import pending_extra_questions,configured_extra_batches,extra_credits
-            ordinary=practice_context(agenda,day,sessions)['ordinary_sessions']
-            done=sum(s['entry']['questions'] for s in ordinary if s['entry']['day']==day and s['entry']['kind']=='bloco')
-            manual_credits={}
-            extra_credits(configured_extra_batches(current['settings'],topics),ordinary,day,swaps,manual_credits)
-            done=max(0,done-sum(manual_credits.values()))
-            pending=pending_extra_questions(current['settings'],topics,ordinary,day,swaps,include_over_limit=False)
-            recovery=agenda['quantity_recovery']
-            reserved={**override,'recovery_reserved':recovery['done_today'] if recovery['anchor']==day else 0}
-            room=max(0,recovery_theme_capacity(current['settings'],reserved)-done-pending)
-            if questions>room:
-                raise ValueError(f'Cabem {room} questões extras na carga de hoje. Reduza a quantidade ou ajuste a meta em Ajustar meu dia.')
         cutoff=max((e['id'] for e in self.store.events()),default=0)
         extras.append({'extra_id':uuid.uuid4().hex,'topic_id':topic_id,'questions':questions,'after_event_id':cutoff})
         if over_limit:extras[-1].update(over_limit=True,path=topic['path'])
@@ -424,8 +410,6 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             source=manual_by_id if extra.get('over_limit') else by_id
             if extra['topic_id'] in source: extras.append({**source[extra['topic_id']],'extra_id':extra['extra_id'],'requested':extra['questions'],'after_event_id':extra['after_event_id'],'over_limit':extra.get('over_limit',False)})
         question_target=questions if questions is not None else routine_questions if minutes is None else None
-        if 'recovery_limit' in override:
-            question_target=min(routine_questions,question_target) if question_target is not None else routine_questions
         extra_paths=[tuple(normalize_path(e['path'])) for e in extras if not e.get('over_limit')]
         disjoint=[t for t in planning_states if not any(tuple(normalize_path(t['path']))!=p and (tuple(normalize_path(t['path']))[:len(p)]==p or p[:len(t['path'])]==tuple(normalize_path(t['path']))) for p in extra_paths)]
         from .study_capacity import capacity_limits
@@ -451,7 +435,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             from .daily_excess import daily_completion_context,day_policy
             from .study_allocation import extra_credits,sort_new_slots
             from .study_agenda import daily_agenda_revision
-            policy=day_policy(day['settings'],override,agenda.get('quantity_recovery'))
+            policy=day_policy(day['settings'],override)
             explicit_credits={}
             extra_credits(extras,allocation_sessions,as_of,swaps,all_by_session=explicit_credits)
             completion=daily_completion_context(self.repository,as_of,allocation_sessions,record['id'],day['revision'],daily_agenda_revision(agenda,as_of),policy,explicit_credits)
@@ -468,7 +452,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                         row['frozen_order']=index
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
-        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,question_ceiling=recovery_theme_capacity(config,override) if extras else None,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)
+        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)
         if completion:
             plan.update(excess_done_questions=completion['excess'],allocation_credits=completion['credits'])
         plan.update(optional_items=[],optional_questions=0)
@@ -480,7 +464,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             if diagnose_new_floor:
                 plan['capacity']['new_floor'].update(options=[],reason='daily_frozen')
         warnings=list(incidence['warnings'])+sources.get('planner_warnings',[])
-        if len(extras)!=len(day_settings.extra_topics) and 'recovery_limit' not in override: warnings.append('Uma revisão adicional antiga é ampla ou não existe no catálogo atual. Sua configuração foi preservada; escolha um tema específico para agendar.')
+        if len(extras)!=len(day_settings.extra_topics): warnings.append('Uma revisão adicional antiga é ampla ou não existe no catálogo atual. Sua configuração foi preservada; escolha um tema específico para agendar.')
         if any(t['last_contact'] is None and t['answered_pdf'] for t in states): warnings.append('PDF não registra a última data de estudo. Esses temas entram como diagnóstico, sem atraso inventado.')
         if any(t['bank_balance_uncertain'] for t in states): warnings.append('O saldo de questões inéditas é uma estimativa: os arquivos e os blocos podem incluir as mesmas questões ou mostrar totais diferentes.')
         if as_of>profile.exam_date: warnings.append('A data da meta já passou. Ajuste a data para continuar a preparação.')
