@@ -69,6 +69,22 @@ def test_crossing_ten_questions_keeps_same_day_credit_as_first_contact():
     assert not tomorrow['is_new_for_day'] and not tomorrow['needs_first_contact']
 
 
+def test_partial_first_contact_keeps_history_without_becoming_an_overdue_review():
+    from osler.study_feedback import study_signal_labels
+    from osler.study_prevention import projected_backlog
+    from osler.study_replanning import collect_backlog
+
+    p = AdaptiveProfile(review_strategy='coverage_v3', return_mode='theme', min_block=6)
+    day = '2026-11-16'
+    sessions = [session(day='2026-10-16',n=6,correct=5)]
+    state, = topic_states([topic()],sessions,[],{},day,p)
+    assert state['last_contact'] == '2026-10-16' and state['question_exposure'] == 6
+    assert state['next_review'] < day
+    assert collect_backlog([state],sessions,[],day) == []
+    assert projected_backlog([state],{},day) == []
+    assert 'Revisão vencida' not in study_signal_labels(state,day)
+
+
 def test_automatic_backlog_cannot_consume_the_new_topic_floor():
     states, p, args = scenario(questions=30, slots=4, minimum=.4)
     p = replace(p, review_strategy='balanced_v2')

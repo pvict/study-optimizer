@@ -25,7 +25,7 @@ def preventive_state(state,day,policies,pending_due_dates=None):
 def projected_backlog(states,pending,day,start_date=None):
     result=[]
     for t in states:
-        due=t.get('next_review')
+        due=None if first_contact_available(t) else t.get('next_review')
         lots=[pending[q['session_id']] for q in t.get('pending_reviews',[]) if pending[q['session_id']]['remaining']>0]
         if not t.get('review_committed',True) and not lots: continue
         dates=[q['due_date'] for q in lots]+([due] if due else [])

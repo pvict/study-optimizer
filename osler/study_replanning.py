@@ -5,7 +5,7 @@ from datetime import timedelta
 from .models import normalize_path
 from .planning import _date
 from .planner_snapshot import planner_supply
-from .study_allocation import explicit_recovery,fits_recovery_bank,has_small_bank,recovery_uses_total_capacity
+from .study_allocation import explicit_recovery,first_contact_available,fits_recovery_bank,has_small_bank,recovery_uses_total_capacity
 
 MODES={'balanced':'Distribuir na carga atual','reviews':'Priorizar revisões por alguns dias',
        'extra':'Acrescentar questões temporariamente','custom':'Escolher datas por tema'}
@@ -65,7 +65,7 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
             covered=[day for (day,path),n in done.items() if path==key and n>=supply['planner_part']]
             recovered=max(covered+([recovered] if recovered else []),default=None)
         failures=[(day,n) for day,n in failures if not recovered or day>=recovered]
-        due=state.get('next_review') if state.get('review_committed',True) or state.get('pending_reviews') else None
+        due=state.get('next_review') if (state.get('review_committed',True) or state.get('pending_reviews')) and not first_contact_available(state) else None
         due=due if due and due<as_of else None
         if failures: due=min([d for d,n in failures]+([due] if due else []))
         if not due: continue

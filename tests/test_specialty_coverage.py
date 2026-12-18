@@ -56,9 +56,11 @@ def test_diagnostic_rotation_preserves_urgent_review_and_explores_small_samples(
     a=topic(1,'Frequente',50,5,'2026-12-13')
     b=topic(2,'Psiquiatria',2,2,'2026-09-01')
     critical={**topic(3,'Frequente',100,5,'2026-12-13'),'registered_error':True}
-    assert specialty_diagnostic_order([a,b],[a,b],profile(),'2026-12-14')[0]==b
-    assert specialty_diagnostic_order([critical,a,b],[critical,a,b],profile(),'2026-12-14')[0]==critical
-    assert specialty_diagnostic_order([a,b],[a,b],profile(),'2026-12-15')==[a,b]
+    recent_contact=topic(4,'Frequente',10,10,'2026-12-12')
+    states=[a,b,recent_contact]
+    assert specialty_diagnostic_order([a,b],states,profile(),'2026-12-14')[0]==b
+    assert specialty_diagnostic_order([critical,a,b],[critical,*states],profile(),'2026-12-14')[0]==critical
+    assert specialty_diagnostic_order([a,b],states,profile(),'2026-12-15')==[a,b]
 
 
 def test_new_fragment_has_at_most_four_members_and_keeps_remaining_topics():

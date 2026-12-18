@@ -89,7 +89,7 @@ class ReplanningCommitments(unittest.TestCase):
             s=AdaptiveService(Repository(folder))
             s.catalog=lambda *args,**kwargs:(topics,{'qbank':None,'flashcards':None})
             s.store.save_profile(AdaptiveProfile(max_questions=60,max_topics=1,new_share=.2),0)
-            s.save_entry(StudyEntry(['Area','C'],'2026-11-14',0,kind='contato'),'real-contact-c')
+            s.save_entry(StudyEntry(['Area','C'],'2026-11-14',10,correct=8),'real-contact-c')
             s.agenda.append({'kind':'daily_schedule','plan':{'date':'2026-11-15','items':[
                 {'topic_id':'C','path':['Area','C'],'questions':20}]}},s.agenda.token())
             original=s.overview('2026-11-16')['plan']['items'][0]['topic_id']

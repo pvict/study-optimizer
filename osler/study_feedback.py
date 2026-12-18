@@ -2,6 +2,7 @@
 from .models import normalize_path
 from .planner_snapshot import planner_supply
 from .exam_practice import correction_sources
+from .study_allocation import first_contact_available
 
 
 def block_label(item, area_exam_keys):
@@ -27,7 +28,7 @@ def study_signal_labels(state,day):
     """Prazo de revisão, acerto e segurança têm indicadores distintos."""
     labels=[]
     due=state.get('theme_review_due')
-    if due and due<day and state.get('review_committed',True) and not state.get('small_bank'):
+    if due and due<day and state.get('review_committed',True) and not state.get('small_bank') and not first_contact_available(state):
         labels.append('Revisão vencida')
     if state.get('low_objective_accuracy'):labels.append('Acerto baixo')
     if state.get('low_conviction'):labels.append('Convicção baixa')
