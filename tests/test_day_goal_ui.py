@@ -21,15 +21,15 @@ if st.radio('Tela',['Hoje','Outra tela'],key='test_view')=='Hoje':
     render_day_goal(s,s.overview('2026-10-15'),'2026-10-15')
 ''',default_timeout=30).run()
     assert not app.exception
-    assert app.number_input(key='day_questions').value==80
+    assert app.number_input(key='day_questions').value==120
     before=service.agenda.token()
     app.number_input(key='day_questions').set_value(100)
     app.button(key='today_goal_preview').click().run()
     assert not app.exception and service.agenda.token()==before
-    assert app.dataframe[0].value['Depois'].tolist()==[100,30,20,50]
+    assert app.dataframe[0].value['Depois'].tolist()==[100,30,20,80]
     confirm_action(app.button(key='today_goal_apply').click().run())
     assert not app.exception
-    assert service.overview(DAY)['plan']['base_questions']==50
+    assert service.overview(DAY)['plan']['base_questions']==80
     assert app.number_input(key='day_questions').value==100
     app.radio(key='test_view').set_value('Outra tela').run()
     app.radio(key='test_view').set_value('Hoje').run()
