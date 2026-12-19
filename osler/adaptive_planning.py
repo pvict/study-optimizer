@@ -527,7 +527,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     urgent_regular_ids={t['topic_id'] for t in states if priority_regular_review(t,as_of,correction_ids|excluded|swapped_ids)}
     due_corrections=any(short_correction(r) and r['date']<=as_of for r in reservations)
     regular_reserve,regular_slots=correction_regular_reserve(profile,day_reference,protected_new,protected_slots) if urgent_regular_ids and due_corrections else (0,0)
-    for row in sorted(reservations or [],key=lambda r:(r.get('frozen_order',0),short_correction(r),r['date'],-r.get('weight',0))):
+    for row in sorted(reservations or [],key=lambda r:(bool(r.get('group_split')),r.get('frozen_order',0),short_correction(r),r['date'],-r.get('weight',0))):
         if flexible_reservation(row):continue
         t=by_id.get(row['topic_id'])
         if not t or t['topic_id'] in excluded|swapped_ids or row['date']>as_of or len(recovered)+len(base_pins)>=profile.max_topics: continue
@@ -555,10 +555,11 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                               'added_by_user':False,'rescheduled':not row.get('daily_proposal',False) or bool(row.get('plan_id')),'daily_proposal_preserved':bool(row.get('daily_proposal')),'reschedule_date':row['date'],'original_due':row['original_due'],
                               'swap_return':row.get('swap_return'),
                               'return_unavailable':bool(row.get('return_unavailable')),
+                              'group_split':row.get('group_split'),
                               'correction':bool(row.get('correction')),'source_exam_key':row.get('source_exam_key'),
                               'source_exam_keys':row.get('source_exam_keys',[]),'reinforcement_policy':row.get('reinforcement_policy'),
                               'shared_reservation':bool(row.get('shared_reservation')),
-                              'reason':'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
+                              'reason':'Subtema de agrupamento dividido' if row.get('group_split') else 'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
     budget-=sum(r['questions'] for r in recovered)
     recovery_ids={r['topic_id'] for r in recovered}
     extra_counts={t['topic_id']:t['questions'] for t in extras}

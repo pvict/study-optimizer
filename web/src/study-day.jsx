@@ -309,13 +309,17 @@ function PlanChanges({item, day, onSaved}) {
   return <>
     <div className="button-list">
       {item.swappable && <Button onClick={() => setOpen('swap')}>Trocar tema</Button>}
+      {item.can_split && <Button onClick={() => setOpen('split')}>Dividir agrupamento</Button>}
       {item.return_available && <Button onClick={() => setOpen('return')}>Retorno indisponível hoje</Button>}
       {item.partial?.completed > 0 && <Button onClick={() => setOpen('complete')}>{actions.complete[0]}</Button>}
       {item.skip_complement && <Button onClick={() => setOpen('skip')}>{actions.skip[0]}</Button>}
       {item.extra && <Button onClick={() => setOpen('remove')}>{actions.remove[0]}</Button>}
     </div>
-    {open && <Modal title={actions[open]?.[0] || (open === 'swap' ? 'Trocar tema' : 'Adiar retorno')} onClose={close} busy={busy}>
-      {open === 'return' ? <ReviewForm onCancel={close} onBusy={setBusy} reviewLabel="Ver prévia" label="Adiar retorno"
+    {open && <Modal title={actions[open]?.[0] || ({swap:'Trocar tema',split:'Dividir agrupamento',return:'Adiar retorno'}[open])}
+      onClose={close} busy={busy}>
+      {open === 'split' ? <SplitGroup item={item} day={day} onBusy={setBusy} onCancel={close}
+        onSaved={() => done('Subtemas distribuídos na agenda.')}/>
+        : open === 'return' ? <ReviewForm onCancel={close} onBusy={setBusy} reviewLabel="Ver prévia" label="Adiar retorno"
         prepare={() => study('day/return/preview', selection)} save={p => study('day/return/apply', {preview: p.preview})}
         onSaved={() => done('Retorno adiado e plano atualizado.')}
         summary={p => <><p>Disponível a partir de {dayLabel(p.available_from)}.</p>
@@ -334,6 +338,45 @@ function PlanChanges({item, day, onSaved}) {
       </ReviewForm>}</Load>}
     </Modal>}
   </>;
+}
+
+function SplitGroup({item, day, onBusy, onCancel, onSaved}) {
+  const [ready, setReady] = useState(false);
+  return <ReviewForm onCancel={onCancel} onBusy={onBusy} onSaved={onSaved}
+    reviewLabel="Ver distribuição" label="Confirmar divisão" disableConfirm={!ready}
+    prepare={async f => {
+      const p = await study('day/group-split/preview', {topic_id:item.id, start:f.get('start'),
+        questions:num(f,'questions'), per_day:num(f,'per_day')});
+      setReady(p.can_apply);
+      return p;
+    }} save={p => study('day/group-split/apply', {preview:p.preview})}
+    summary={p => <>
+      <p><strong>{p.before} questões no bloco original</strong> · {p.after} na divisão</p>
+      {p.rows.filter(r => r.items.length || r.before !== r.after).map(row => <section key={row.date} className="split-day">
+        <div className="row"><h3>{row.date === day ? 'Hoje' : dayLabel(row.date)}</h3>
+          <small>{row.before} → {row.after} questões em blocos</small></div>
+        <ul>{row.items.map(topic => <li className="row" key={topic.topic_id}>
+          <span>{topic.path.at(-1)}{topic.limited_bank && <small> · limite do acervo</small>}</span>
+          <strong>{topic.questions}</strong>
+        </li>)}</ul>
+        {row.changes.length > 0 && <Details title={`${row.changes.length} ${row.changes.length === 1 ? 'bloco previsto muda' : 'blocos previstos mudam'} neste dia`}>
+          <ul>{row.changes.map(path => <li key={labelPath(path)}>{path.at(-1)}</li>)}</ul>
+        </Details>}
+      </section>)}
+      {p.unassigned.length > 0 && <p role="status">Sem vaga no período para {p.unassigned.map(r => r.path.at(-1)).join(', ')}.</p>}
+      {p.conflicts.length > 0 && <p role="status">Esta distribuição conflita com blocos já previstos. Use menos subtemas por dia ou escolha outra data inicial.</p>}
+      {p.changed_dates.length > 0 && <Details title="Outras datas com mudança na previsão">
+        <small>{p.changed_dates.map(dayLabel).join(' · ')}</small>
+      </Details>}
+    </>}>
+    <p><strong>{item.path.at(-1)}</strong> · {item.group.length} subtemas</p>
+    <div className="fields">
+      <Field type="date" label="Começar a partir de" name="start" min={day} defaultValue={day} required/>
+      <NumberField label="Questões por subtema" name="questions" min={4} max={30} defaultValue={8} required/>
+      <NumberField label="Até quantos subtemas por dia" name="per_day" min={1} max={4} defaultValue={2} required/>
+    </div>
+    <small>A prévia procura datas disponíveis nas próximas quatro semanas. O total pode aumentar conforme a quantidade escolhida por subtema.</small>
+  </ReviewForm>;
 }
 
 export function ResultsList({onStudy, onSaved}) {

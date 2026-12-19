@@ -60,7 +60,8 @@ def planning_token(db):
 
 def daily_agenda_revision(agenda, day):
     return sorted(r['id'] for r in agenda.get('active', [])
-                  if r.get('scope') != 'home_overdue' or r['start'] <= day)
+                  if (r.get('scope') != 'home_overdue' or r['start'] <= day)
+                  and (r.get('scope') != 'group_split' or r['created_day'] != day))
 
 
 def booking_completed(item,sessions):
@@ -88,13 +89,14 @@ class StudyAgenda:
         with self.repo._connection() as db:
             return [{'id':r['id'],**json.loads(r['payload'])} for r in db.execute('SELECT id,payload FROM study_plan_runs ORDER BY id')]
 
-    def append(self,payload,expected_token):
-        encoded=_encoded(payload)
-        digest=hashlib.sha256(encoded.encode()).hexdigest()
+    def append(self,payload,expected_token,*,before=()):
         with self.repo._connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if planning_token(db)!=expected_token: raise ValueError('O plano mudou. Atualize a prévia antes de aplicar.')
-            db.execute('INSERT OR IGNORE INTO study_plan_runs(payload,digest,created_at) VALUES(?,?,?)',(encoded,digest,utc_now()))
+            for record in (*before,payload):
+                encoded=_encoded(record)
+                digest=hashlib.sha256(encoded.encode()).hexdigest()
+                db.execute('INSERT OR IGNORE INTO study_plan_runs(payload,digest,created_at) VALUES(?,?,?)',(encoded,digest,utc_now()))
             return db.execute('SELECT id FROM study_plan_runs WHERE digest=?',(digest,)).fetchone()[0]
 
     def daily_plans(self,*,historical_sessions=None):
@@ -104,6 +106,8 @@ class StudyAgenda:
         for r in effective_applies(records,today_local().isoformat()):
             if r.get('scope')=='return_unavailable':
                 unavailable.setdefault(r['created_day'],set()).update(r['selected'])
+            elif r.get('scope')=='group_split':
+                unavailable.setdefault(r['created_day'],set()).add(r['split_group']['topic_id'])
         # Capturas originais ficam intactas. Indisponibilidade declarada não é falta.
         captures=[{**r,'plan':{**r['plan'],'items':[i for i in r['plan']['items']
                 if i['topic_id'] not in unavailable.get(r['plan']['date'],set())]}}
@@ -122,6 +126,12 @@ class StudyAgenda:
                                   'ordinary_target_questions','manual_extra_questions') if k in r} for r in captures]
 
     def remember(self,view,*,rplus=None):
+        payload=self.daily_payload(view,rplus=rplus)
+        if isinstance(payload,dict):
+            return self.store.save_plan(payload,expected_planning_token=view.get('planning_token'))
+        return payload
+
+    def daily_payload(self,view,*,rplus=None):
         if view['plan'].get('not_started'): return None
         if 'states' in view and not view['states']: return None
         if view['plan'].get('routine_override',{}).get('mode') in {'final_review','final_rest','mock_day','mock_reserved'}: return None
@@ -166,7 +176,7 @@ class StudyAgenda:
         if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions','daily_activities']) and (
                 previous.get('daily_anchor_id',previous['id'])==payload.get('daily_anchor_id',previous['id'])): return previous['id']
         payload['previous_daily_id']=previous['id'] if previous else 0
-        return self.store.save_plan(payload,expected_planning_token=view.get('planning_token'))
+        return payload
 
     def active(self,sessions,as_of,excluded_plan_ids=(),*,proposed=None,card_context=None):
         from .planner_service import today_local

@@ -422,10 +422,11 @@ export function Replanning({onSaved, onExams}) {
       {data.active.length > 0 && <Details title="Distribuições ativas">
         <PageTable rows={data.active} columns={[[ 'Registro', r => dayLabel(r.created_day) ],
           ['Início', r => dayLabel(r.start || Object.keys(r.overrides || {})[0])], ['Ação', r => <ConfirmAction
-            title={r.scope === 'mock_day' ? 'Restaurar meta normal' : 'Desfazer distribuição'}
+            title={r.scope === 'mock_day' ? 'Restaurar meta normal' : r.split_group ? 'Desfazer divisão' : 'Desfazer distribuição'}
             confirm={() => study('replan/cancel', {id: r.id, token: data.token})} onSaved={() => done('Distribuição desfeita.')}>
             <p>{r.scope === 'mock_day' ? 'Restaurar a meta deste dia e preservar o resultado do simulado.'
-              : 'O planejamento desta distribuição será desfeito.'}</p>
+              : r.split_group ? `${r.split_group.path.at(-1)} volta à organização normal. Os registros feitos continuam no histórico.`
+                : 'O planejamento desta distribuição será desfeito.'}</p>
           </ConfirmAction>]]}/>
       </Details>}
     </>}</Load>

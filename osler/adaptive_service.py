@@ -331,6 +331,13 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         agenda={**agenda,'rows':active_rows,'superseded_flexible_rows':superseded_rows}
         from .topic_grouping import grouping_candidates,grouped_frontier,protect_group_evidence
         blocked={r['topic_id'] for r in agenda['rows']}
+        split_rows=[r for r in agenda['rows'] if r.get('group_split')]
+        pending_splits={r['plan_id'] for r in split_rows}
+        splits=[r for r in agenda['active'] if r.get('scope')=='group_split' and
+                (r['id'] in pending_splits or r['created_day']==as_of)]
+        split_members={tid for r in splits for tid in r['selected']}
+        split_groups={r['split_group']['topic_id'] for r in splits}
+        blocked.update(split_members)
         blocked.update(t['topic_id'] for t in states if t.get('pending_reviews'))
         blocked.update(e['topic_id'] for date,cfg in self.store.days().items() if date>=as_of for e in cfg.get('extra_topics',[]) if not e.get('over_limit'))
         for swap in agenda.get('swaps',[]):
@@ -339,6 +346,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             blocked.update(r['topic_id'] for r in cfg.get('rows',[]))
         groups=grouping_candidates(all_topics,datasets,effective,as_of,blocked)
         planning_topics=grouped_frontier(all_topics,effective,groups)
+        planning_topics=[t for t in planning_topics if t['topic_id'] not in split_members|split_groups]
         # Trocar de modo não pode apagar retornos de blocos conjuntos já registrados.
         from .topic_grouping import key as group_key
         pending_paths={group_key(q['path']) for q in review_queue(sessions)}
@@ -374,6 +382,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 pending_ids.difference_update(members)
                 planning_topics=[t for t in planning_topics if t['topic_id'] not in members]
                 planning_topics.append({**group,'historical_aggregate':False,'is_practice_unit':True,'retained_group_return':True})
+        split_pending_members={r['topic_id'] for r in split_rows}
+        planning_topics.extend(t for t in topics if t['topic_id'] in split_pending_members)
         planning_states=topic_states(planning_topics,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
         protect_group_evidence(planning_states,states,as_of)
         from .specialty_coverage import apply_group_floor
@@ -427,6 +437,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         elif override.get('mode') in {'final_rest','external_day'}: extras=[]; swaps=[]
         completion=None
         frozen=None
+        optional_reservations=None
         from .exam_practice import practice_context,decorate_practice_plan
         allocation_sessions=practice_context(agenda,as_of,sessions)['ordinary_sessions'] if override.get('area_reserved') else sessions
         if mock_day:
@@ -446,10 +457,17 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                     by_reservation={r['topic_id']:r for r in reservations if r['date']<=as_of}
                     reservations=[{**by_reservation.get(i['topic_id'],{}),**i,'date':as_of,
                         'original_due':by_reservation.get(i['topic_id'],{}).get('original_due',as_of),
-                        'daily_proposal':True} for i in frozen['rows']]
+                        'daily_proposal':True} for i in frozen['rows'] if i['topic_id'] not in split_groups]
+                    frozen_ids={i['topic_id'] for i in reservations}
+                    reservations.extend(r for r in split_rows if r['date']<=as_of and r['topic_id'] not in frozen_ids)
                     sort_new_slots(reservations,by_id)
                     for index,row in enumerate(reservations):
                         row['frozen_order']=index
+                    today_split=next((r for r in reversed(splits) if r['created_day']==as_of),None)
+                    if today_split:
+                        from .group_split import retain_original_doses
+                        optional_reservations=reservations
+                        reservations=retain_original_doses(reservations,today_split,allocation_sessions)
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
         plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)
@@ -460,7 +478,8 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
             plan['daily_anchor_id']=frozen['id']
             if override.get('mode') not in {'final_review','final_rest','mock_day','mock_reserved','external_day'} and not plan.get('not_started'):
                 from .daily_optional import add_optional_balance
-                add_optional_balance(plan,reservations,disjoint,swaps,unavailable_returns)
+                add_optional_balance(plan,optional_reservations if optional_reservations is not None else reservations,
+                                     disjoint,swaps,unavailable_returns)
             if diagnose_new_floor:
                 plan['capacity']['new_floor'].update(options=[],reason='daily_frozen')
         warnings=list(incidence['warnings'])+sources.get('planner_warnings',[])

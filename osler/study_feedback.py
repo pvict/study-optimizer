@@ -12,6 +12,8 @@ def block_label(item, area_exam_keys):
         return 'Erro de treino' if sources and area_exam_keys.issuperset(sources) else 'Erro de simulado'
     if item.get('added_by_user'):
         return 'Lista extra'
+    if item.get('group_split'):
+        return 'Subtema de divisão'
     if item.get('review_kind')=='lot_only':
         return 'Retorno de questões'
     if item.get('review_kind')=='combined':

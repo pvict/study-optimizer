@@ -88,6 +88,13 @@ class DayTopicAction(DayTopic, Expected):
     pass
 
 
+class GroupSplit(Input):
+    topic_id: Text
+    start: Day | None = None
+    questions: Annotated[int, Field(strict=True, ge=4, le=30)]
+    per_day: Annotated[int, Field(strict=True, ge=1, le=4)]
+
+
 class DayDecision(Expected):
     day: Day
     id: Int
@@ -651,6 +658,18 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
             return {'reason': topic.get('dose_reason'), **topic_trajectory(topic, profile, day)}
         return run(read)
 
+    @router.post('/day/group-split/preview')
+    def split_preview(payload: GroupSplit):
+        from .group_split import preview_split
+        return preview('group-split', lambda s: preview_split(s, payload.topic_id, payload.start,
+                                                             payload.questions, payload.per_day),
+                       lambda p: {k:p[k] for k in ('rows','conflicts','unassigned','before','after','can_apply','changed_dates')})
+
+    @router.post('/day/group-split/apply', dependencies=write)
+    def split_apply(payload: Confirm):
+        from .group_split import apply_split
+        return apply('group-split', payload, apply_split)
+
     @router.post('/day/grouped-extra', dependencies=write)
     def grouped_extra(payload: GroupedExtra):
         values = {key: (row.questions, row.correct, row.confident_correct) for key, row in payload.results.items()}
@@ -1166,7 +1185,7 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
             return {'token': report['token'], 'day': report['view']['date'],
                     'backlog': [{k: r.get(k) for k in ('topic_id', 'path', 'original_due', 'questions', 'days_late')}
                                 for r in report['backlog']],
-                    'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day', 'overrides')}
+                    'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day', 'overrides', 'split_group')}
                                for r in report['active'] if r.get('scope') not in {'mock_schedule', 'area_practice'}]}
         return run(read)
 

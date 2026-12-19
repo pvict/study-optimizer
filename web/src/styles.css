@@ -339,6 +339,9 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .progress-status {font-size: .8rem; padding: 3px 7px; border-radius: 6px; background: var(--card); color: var(--muted)}
 .progress-status.overdue {color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--card))}
 .progress-status.done, .progress-status.rescheduled {color: var(--accent); background: var(--tint)}
+.split-day {display: grid; gap: 8px; padding: 12px; background: var(--base); border-radius: 10px}
+.split-day ul {display: grid; gap: 6px; padding: 0; list-style: none}
+.split-day li > span {min-width: 0}
 .chart-grid {stroke: var(--line)}
 .chart-series, .chart-legend li {--series: var(--accent)}
 .chart-series.secondary, .chart-legend .secondary {--series: var(--ink)}

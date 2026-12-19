@@ -138,6 +138,7 @@ def _ordinary_block(item):
 
 def _block(item, day, view, area_exam_keys):
     from .balanced_reviews import first_block_action, review_parts
+    from .group_split import can_split
     from .planner_completion import can_skip_complement, partial_block_context
     action = first_block_action(item, day, view['profile']['review_strategy'])
     if item.get('manual_pending') and action['kind'] == 'record':
@@ -153,6 +154,7 @@ def _block(item, day, view, area_exam_keys):
         },
         'register': _ordinary_block(item), 'group': item.get('group_member_paths', []),
         'group_screening': item.get('group_screening',[]) if item['questions']>=item.get('group_minimum_questions',0) and item.get('review_kind')!='lot_only' else [],
+        'can_split': can_split(view, item),
         'signals': study_signal_labels(item, day),
         'action': action,
         'parts': review_parts(item, day) if item.get('review_kind') in {'lot_only', 'combined'} else None,
