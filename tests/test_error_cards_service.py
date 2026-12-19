@@ -52,6 +52,47 @@ def test_day_capacity_respects_routine_and_explicit_override(tmp_path):
     assert v['budget']==120 and sum(i['planned'] for i in v['items'])==100
 
 
+def test_overdue_reschedule_respects_daily_capacity_preserves_history_and_detects_future_misses(tmp_path):
+    from datetime import date
+    from osler.study_models import StudyDay
+    from osler.study_storage import StudyStore
+
+    s, day, html = setup(tmp_path)
+    today = date.fromisoformat(day)
+    yesterday = (today-timedelta(days=1)).isoformat()
+    earlier = (today-timedelta(days=2)).isoformat()
+    tomorrow = (today+timedelta(days=1)).isoformat()
+    first = (today+timedelta(days=2)).isoformat()
+    snapshot_id = s.import_html(html,'cards.html',earlier,'pending',s.token())
+    settings_id = s.configure(100,{day:0,tomorrow:0},s.token())
+    rest = (today+timedelta(days=3)).isoformat()
+    StudyStore(s.repo).save_day(rest,StudyDay(kind='descanso'),0)
+    tid = stable_topic_id(['Área','A'])
+    for missed in (earlier,yesterday):
+        s._append({'kind':'error_cards.daily_plan','day':missed,'snapshot_id':snapshot_id,
+                   'settings_id':settings_id,'recovery_id':None,
+                   'items':[{'topic_id':tid,'planned':100,'covered':0}]},s.token())
+    s.record(tid,day,20,10,3,'partial',s.token())
+    history=s.history()
+    view=s.overview()
+    assert [(r['topic_id'],r['overdue_cards']) for r in view['overdue']]==[(tid,80)]
+    token=s.token()
+    preview=s.preview_reschedule()
+    assert s.token()==token and preview['moves'][0]['date']==first
+    assert all(sum(i['planned'] for i in row['items'])<=100 for row in preview['rows'])
+    assert [row['date'] for row in preview['rows']]==[first,(today+timedelta(days=4)).isoformat()]
+    plan_id=s.apply_reschedule(preview)
+    view=s.overview()
+    assert s.history()==history and view['remaining']==180
+    assert view['card_plan']['id']==plan_id and view['overdue']==[]
+    forecast=s.forecast(view,4)
+    assert [(r['date'],r['cards']) for r in forecast['days'] if r['cards']][0]==(first,80)
+    missed=s.overview((today+timedelta(days=3)).isoformat())
+    assert [(r['topic_id'],r['due'],r['overdue_cards']) for r in missed['overdue']]==[(tid,first,80)]
+    with pytest.raises(ValueError,match='mudou'):
+        s.apply_reschedule(preview)
+
+
 def test_screenshot_expansion_keeps_snapshot_total_progress_and_original_nodes(tmp_path):
     s,day,_=setup(tmp_path)
     html=('<div>'+node('Área',30,branch='down')+node('A',10,20)+node('Grupo',20,20,'right')+'</div>').encode()

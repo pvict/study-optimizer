@@ -15,6 +15,7 @@ export function Flashcards({onSaved}) {
   const [deck, setDeck] = useState(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [reschedule, setReschedule] = useState(false);
   function changed(message) {cards.refresh(); onSaved(message);}
   return <>
     <header><h1>Flashcards</h1></header>
@@ -34,6 +35,19 @@ export function Flashcards({onSaved}) {
           ['today', 'Hoje'], ['topics', 'Temas'], ['forecast', 'Próximos dias'], ['settings', 'Importar e ajustar'],
           ['reduction', 'Reduzir outras revisões'],
         ]}/>
+        {section === 'today' && data.active && data.remaining > 0 && <Section
+          title={data.overdue.length ? 'Flashcards em atraso' : 'Programação de flashcards'}
+          actions={<Button onClick={() => setReschedule(true)}>{data.overdue.length ? 'Reagendar' : 'Organizar próximos dias'}</Button>}>
+          {data.overdue.length ? <>
+            <p className="muted">{data.overdue.length === 1 ? '1 deck em atraso' : `${data.overdue.length} decks em atraso`}.</p>
+            <Details title="Ver decks em atraso"><PageTable rows={data.overdue} columns={[
+              ['Deck', r => labelPath(r.path)], ['Atrasado desde', r => dayLabel(r.due)],
+              ['Cards pendentes', r => r.overdue_cards],
+            ]}/></Details>
+          </> : <p className="muted">{data.scheduled_until && data.scheduled_until >= data.day
+            ? `Programação confirmada até ${dayLabel(data.scheduled_until)}.`
+            : 'Confirme uma programação para acompanhar as datas dos decks.'}</p>}
+        </Section>}
         {section === 'today' && <Section title="Fila de hoje">
           {!data.items.length && <p className="muted">{data.active ? 'Nenhum deck previsto para hoje.' : 'Importe a árvore de cards para montar sua fila.'}</p>}
           <DeckList items={data.items} onDeck={setDeck}/>
@@ -69,9 +83,34 @@ export function Flashcards({onSaved}) {
         </div>}
         {deck && <CardRecord deck={deck} data={data} onClose={() => setDeck(null)}
           onSaved={() => {setDeck(null); changed('Bloco de flashcards salvo.');}}/>}
+        {reschedule && <CardReschedule onClose={() => setReschedule(false)}
+          onSaved={() => {setReschedule(false); changed('Programação de flashcards salva.');}}/>}
       </div>;
     }}</Load>
   </>;
+}
+
+function CardReschedule({onClose, onSaved}) {
+  const [busy, setBusy] = useState(false);
+  return <Modal title="Organizar flashcards" onClose={onClose} busy={busy}>
+    <ReviewForm onBusy={setBusy} onCancel={onClose} onSaved={onSaved}
+      reviewLabel="Ver prévia" label="Confirmar programação"
+      prepare={() => study('cards/reschedule/preview', {})}
+      save={p => study('cards/reschedule/apply', {preview: p.preview})}
+      summary={p => <>
+        <p className="muted">Até {dayLabel(p.end)}{p.unassigned > 0 && ` · ${p.unassigned} sem vaga`}.</p>
+        {p.moves.length > 0 && <Details title="Novas datas dos atrasos" open><PageTable rows={p.moves} columns={[
+          ['Deck', r => r.path.at(-1)], ['Data anterior', r => dayLabel(r.due)],
+          ['Nova data', r => r.date ? dayLabel(r.date) : 'Sem vaga'],
+        ]}/></Details>}
+        <Details title="Carga por dia" open><PageTable rows={p.rows.filter(r => r.date > p.day)} columns={[
+          ['Dia', r => dayLabel(r.date)], ['Cards', r => r.items.reduce((sum, i) => sum + i.planned, 0)],
+          ['Decks', r => r.items.map(i => i.path.at(-1)).join(' · ')],
+        ]}/></Details>
+      </>}>
+      <p>A prévia distribui os decks inteiros pelos próximos 28 dias dentro da sua carga. A prioridade considera incidência, dificuldade e tempo de espera.</p>
+    </ReviewForm>
+  </Modal>;
 }
 
 function Reduction({onSaved}) {

@@ -388,6 +388,9 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
         </section>}
         {(data.flashcards.length > 0 || flashcardStatus?.active || flashcardStatus?.done_today > 0) && <section className="card">
           <h2>Flashcards de hoje</h2>
+          {!!data.flashcards_overdue && <p className="muted">
+            {integer.format(data.flashcards_overdue)} {data.flashcards_overdue === 1 ? 'deck em atraso' : 'decks em atraso'}.
+          </p>}
           {flashcardStatus?.done_today > 0 && <p className="muted">
             {integer.format(flashcardStatus.done_today)} respostas registradas hoje.
           </p>}

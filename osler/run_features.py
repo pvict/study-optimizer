@@ -682,7 +682,8 @@ def feature_routes(storage, authenticate, write_access):
             view = ErrorCardsService(s.repository).overview()
             data = {k: view[k] for k in ('day', 'token', 'settings', 'budget', 'budget_reason', 'done_today',
                                          'remaining', 'covered', 'unallocated', 'items', 'history', 'active',
-                                         'queue_start', 'recovery_deck_dates')}
+                                         'queue_start', 'recovery_deck_dates', 'overdue')}
+            data['scheduled_until'] = (view['card_plan'] or {}).get('end')
             ranked = {row['topic_id']: row for row in view['ranked']}
             snapshot = view['snapshot'] or {}
             data['topics'] = [
@@ -701,6 +702,16 @@ def feature_routes(storage, authenticate, write_access):
             cards_service = ErrorCardsService(s.repository)
             return cards_service.forecast(cards_service.overview(), days)
         return run(read)
+
+    @router.post('/cards/reschedule/preview')
+    def cards_reschedule_preview():
+        return preview('cards-reschedule', lambda s: ErrorCardsService(s.repository).preview_reschedule(),
+                       lambda p: {key: p[key] for key in ('rows', 'moves', 'unassigned', 'end', 'day')})
+
+    @router.post('/cards/reschedule/apply', dependencies=write)
+    def cards_reschedule_apply(payload: Confirm):
+        return apply('cards-reschedule', payload,
+                     lambda s, p: ErrorCardsService(s.repository).apply_reschedule(p))
 
     @router.post('/cards/record', dependencies=write)
     def cards_record(payload: CardsLog):

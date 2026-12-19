@@ -249,6 +249,29 @@ class ErrorCardsService:
         if mode in {'mock_day','mock_reserved','final_rest'}:return 0,'Simulado ou descanso reservado'
         return settings['daily'],'Carga habitual de cards de erros'
 
+    def reschedule_capacity(self,day,routine,settings,recovery,snapshot_id):
+        if (day>=routine['profile']['exam_date'] or day in routine['exam_days']
+                or routine['days'].get(day,{}).get('kind')=='descanso'
+                or routine['overrides'].get(day,{}).get('mode') in {'mock_day','mock_reserved','final_rest','final_review','external_day'}):
+            return 0
+        config=(recovery or {}).get('config',{})
+        if config.get('snapshot_id')==snapshot_id and config.get('id',0)>settings.get('id',0):
+            settings={**settings,'daily':config['card_target']}
+        return self.capacity(day,routine,settings)[0]
+
+    @staticmethod
+    def _planned_cards(plan, day, progress, ranked, capacity):
+        from .card_rescheduling import outstanding
+        items=next((row['items'] for row in plan['rows'] if row['date']==day),[])
+        counts={row['topic_id']:row['count'] for row in ranked}
+        result={}
+        for item in items:
+            remaining=outstanding(item,progress,counts)
+            if remaining and remaining<=capacity:
+                result[item['topic_id']]=remaining
+                capacity-=remaining
+        return result
+
     def overview(self,day=None,question_view=None,routine=None):
         day=day or today_local().isoformat();events,snapshot,queue,token=self._context(day)
         settings=next((r for r in reversed(events) if r['kind']=='error_cards.settings'),{'daily':200,'days':{}})
@@ -271,9 +294,20 @@ class ErrorCardsService:
         unreconciled=sum(max(0,p['covered']-counts.get(key,0)) for key,p in progress.items())
         active=queue['has_queue']
         recovery=question_view.get('agenda',{}).get('quantity_recovery')
+        from .card_rescheduling import current_plan,overdue_decks
+        card_plan=current_plan(events,queue['snapshot_id'],day)
+        scheduled=bool(card_plan and day<=card_plan['end'])
+        if active:
+            from .exam_goals import active_exams
+            routine={**routine,'exam_days':{event['target']['exam_date'] for event in active_exams(self.repo)}}
         reserved=None
         recovery_deck_dates=None
-        if recovery and recovery['config']['snapshot_id']==queue['snapshot_id']:
+        if scheduled:
+            budget=self.reschedule_capacity(day,routine,settings,recovery,queue['snapshot_id'])
+            if budget and day==card_plan['day'] and card_plan['settings_id']==settings.get('id',0):
+                budget=max(budget,card_plan['today_budget'])
+            reason='Programação de flashcards confirmada'
+        elif recovery and recovery['config']['snapshot_id']==queue['snapshot_id']:
             reserved=next((r for r in recovery['decks'] if r['date']==day),{'cards':0,'decks':[]})
             recovery_deck_dates={deck['topic_id']:row['date'] for row in recovery['decks'] for deck in row['decks']}
             budget=reserved['cards']+done;reason='Decks inteiros reservados na retomada'
@@ -284,21 +318,48 @@ class ErrorCardsService:
         from .daily_cards import daily_cards_plan
         recovery_id=recovery['config'].get('id') if reserved is not None else None
         pinned=daily_cards_plan(events,day,queue['snapshot_id'],settings.get('id',0),recovery_id,progress)
-        if reserved is not None or pinned is not None:
-            chosen={t['topic_id']:t['count'] for t in reserved['decks']} if reserved is not None else (pinned if budget else {})
+        if scheduled or reserved is not None or pinned is not None:
+            if scheduled:
+                chosen=self._planned_cards(card_plan,day,progress,ranked,budget)
+            else:
+                chosen={t['topic_id']:t['count'] for t in reserved['decks']} if reserved is not None else (pinned if budget else {})
             for item in ranked:
                 item['planned']=min(item['remaining'],chosen.get(item['topic_id'],0))
                 item['blocks']=[item['planned']] if item['planned'] else []
         remaining=sum(max(0,n-progress[key]['covered']) for key,n in counts.items())
         items=[t for t in ranked if t['planned']]
-        if pinned is not None:
-            original_order={topic_id:index for index,topic_id in enumerate(pinned)}
+        if scheduled or pinned is not None:
+            original_order={topic_id:index for index,topic_id in enumerate(chosen if scheduled else pinned)}
             items.sort(key=lambda t:original_order.get(t['topic_id'],len(original_order)))
+        overdue=overdue_decks(events,card_plan,queue['snapshot_id'],day,ranked,progress)
+        if overdue:
+            from .card_rescheduling import ordered_decks
+            overdue=ordered_decks(overdue,overdue,history,day)
         return {**queue,'snapshot':snapshot,'settings':settings,'budget':budget,'budget_reason':reason,'done_today':done,'covered':covered,
                 'remaining':remaining,'unreconciled_covered':unreconciled,
                 'items':items,'ranked':ranked,'progress':dict(progress),'history':history,
                 'active':active,'token':token,'routine':routine,'question_view':question_view,'recovery_deck_dates':recovery_deck_dates,
-                'day':day,'daily_pinned':pinned is not None,'daily_recovery_id':recovery_id}
+                'day':day,'daily_pinned':scheduled or pinned is not None,'daily_recovery_id':recovery_id,
+                'overdue':overdue,'card_plan':card_plan}
+
+    def preview_reschedule(self):
+        from .card_rescheduling import propose
+        view=self.overview()
+        if not view['active'] or not view['remaining']:
+            raise ValueError('Não há cards de erros pendentes para programar.')
+        question_view=view['question_view']
+        recovery=question_view['agenda'].get('quantity_recovery')
+        plan=propose(view,lambda day:self.reschedule_capacity(day,view['routine'],view['settings'],recovery,view['snapshot_id']))
+        if not any(row['date']>view['day'] for row in plan['rows']):
+            raise ValueError('Nenhum deck inteiro cabe nos próximos 28 dias. Confira a carga em Importar e ajustar.')
+        return {**plan,'token':view['token'],'planning_token':question_view['planning_token']}
+
+    def apply_reschedule(self,preview):
+        if self.preview_reschedule()!=preview:
+            raise ValueError('A rotina ou a fila mudou. Gere uma nova prévia.')
+        fields=('day','end','snapshot_id','settings_id','today_budget','rows','carry')
+        return self._append({'kind':'error_cards.reschedule',**{key:preview[key] for key in fields}},
+                            preview['token'],expected_planning_token=preview['planning_token'])
 
     def remember_question_day(self,question_view,expected_planning_token):
         """Fast path: don't rank all decks again on every question rerun."""
@@ -309,7 +370,11 @@ class ErrorCardsService:
         recovery=question_view.get('agenda',{}).get('quantity_recovery') or {}
         config=recovery.get('config',{})
         recovery_id=config.get('id') if config.get('snapshot_id')==snapshot.get('id',0) else None
+        from .card_rescheduling import current_plan
         from .daily_cards import daily_cards_plan
+        plan=current_plan(events,snapshot.get('id',0),day)
+        if plan and day<=plan['end']:
+            return None
         if daily_cards_plan(events,day,snapshot.get('id',0),settings.get('id',0),recovery_id,{}) is not None:
             return None
         return self.remember_day(self.overview(day,question_view=question_view),expected_planning_token=expected_planning_token)
@@ -331,7 +396,8 @@ class ErrorCardsService:
     def forecast(self,view,horizon=120):
         if not view['active']:return {'days':[],'completion':None,'remaining':view['remaining']}
         recovery=view.get('question_view',{}).get('agenda',{}).get('quantity_recovery')
-        if recovery and recovery['config']['snapshot_id']==view['snapshot_id']:
+        card_plan=view.get('card_plan')
+        if not card_plan and recovery and recovery['config']['snapshot_id']==view['snapshot_id']:
             end=min(today_local()+timedelta(days=horizon-1),date.fromisoformat(view['routine']['profile']['exam_date'])).isoformat()
             remaining=view['remaining'];rows=[]
             for reservation in recovery['decks']:
@@ -348,7 +414,16 @@ class ErrorCardsService:
             if current==today_local():capacity=max(0,capacity-view['done_today'])
             question_ids=[i['topic_id'] for i in view['question_view'].get('plan',{}).get('items',[])] if current==today_local() else []
             ranked=plan_error_cards(view['topics'],progress,view['question_view'].get('states',[]),day,capacity,question_ids=question_ids,snapshot_day=view['queue_start'],reference_budget=reference,completed_today=view['done_today'] if current==today_local() else 0,max_total=capacity if day in view['settings']['days'] else None)
-            items=view['items'] if current==today_local() and view.get('daily_pinned') else [t for t in ranked if t['planned']]
+            if day==view['day'] and (view.get('daily_pinned') or card_plan):
+                items=view['items']
+            elif card_plan and day<=card_plan['end']:
+                limit=self.reschedule_capacity(day,view['routine'],view['settings'],recovery,view['snapshot_id'])
+                chosen=self._planned_cards(card_plan,day,progress,ranked,limit)
+                by_id={t['topic_id']:t for t in ranked}
+                items=[{**by_id[tid],'planned':n,'blocks':[n]} for tid,n in chosen.items()]
+                reason='Programação de flashcards confirmada'
+            else:
+                items=[t for t in ranked if t['planned']]
             for t in items:
                 p=progress.setdefault(t['topic_id'],{'covered':0,'last_day':None});p['covered']+=t['planned'];p['last_day']=day
             remaining=sum(max(0,t['count']-progress.get(t['topic_id'],{}).get('covered',0)) for t in view['topics'])

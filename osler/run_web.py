@@ -205,6 +205,7 @@ def _today(service, view, writes):
                         'results': row['full_results'] + row['area_results']}
                        for row in priorities['highlights']],
         'flashcards': [{'path': item['path'], 'count': item['planned']} for item in cards['items']],
+        'flashcards_overdue': len(cards['overdue']),
         'flashcard_status': {key: cards[key] for key in ('active', 'done_today')},
         'area_tasks': [{key: t.get(key) for key in ('id','institution','area','questions','completed','missed_date')}
                        for t in plan.get('area_tasks', [])],
