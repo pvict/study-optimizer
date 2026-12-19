@@ -179,6 +179,7 @@ def history(service, today, start, end):
         cursor += timedelta(days=1)
 
     lists = defaultdict(list)
+    grouped_lists = defaultdict(list)
     later = {}
     for event in sessions:
         row = event['entry']
@@ -187,6 +188,8 @@ def history(service, today, start, end):
             later[key] = max(later.get(key, ''), row['day'])
         if row['day'] in days and row['kind'] != 'acumulado':
             lists[(row['day'], key)].append(row)
+            if row.get('group_block'):
+                grouped_lists[(row['day'], _key(row['group_block']))].append(row)
     for day, detail in days.items():
         saved = past.get(day)
         override = context['overrides'].get(day, {})
@@ -207,6 +210,12 @@ def history(service, today, start, end):
             tid = item['topic_id']
             key = _key(item['path'])
             groups = lists.pop((day, key), [])
+            children = grouped_lists.pop((day, key), [])
+            for child in children:
+                raw = lists[(day,_key(child['path']))]
+                if child in raw:
+                    raw.remove(child)
+                    groups.append(child)
             values = _measure(groups)
             supply = item.get('planner_supply') or {}
             target = min(item['questions'], supply.get('planner_total', item['questions']))
@@ -234,8 +243,10 @@ def history(service, today, start, end):
             detail['planned'].append({'path': item['path'], 'topic_id': tid if tid in practice_ids else None,
                                       'planned': target, 'remaining': remaining, **values,
                                       'status': status, 'new_date': recovery, 'reschedule': status == 'overdue' and reschedule,
+                                      'subtopics': [{'path':r['path'],**_measure([r])} for r in children],
                                       'manual': status in {'missed', 'overdue'} and not reschedule and tid in current_topics})
     for (day, _), rows in lists.items():
+        if not rows: continue
         tid = stable_topic_id(rows[0]['path'])
         days[day]['other'].append({'path': rows[0]['path'], 'topic_id': tid if tid in practice_ids else None,
                                    'kind': 'list' if any(r['kind'] == 'bloco' for r in rows) else 'contact', **_measure(rows)})

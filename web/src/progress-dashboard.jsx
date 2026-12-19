@@ -139,6 +139,11 @@ function ActivityRow({row, onStudy, onArea, onAdd, onExams}) {
         : row.kind !== 'contact' ? questions(row.volume) : null}
       {row.accuracy != null && ` · ${percentLabel(row.accuracy)} de acerto`}
       {row.new_date && ` · ${dayLabel(row.new_date)}`}</small>
+      {row.subtopics?.length > 0 && <Details title="Ver resultados por subtema">
+        {row.subtopics.map((sub, i) => <small key={`${sub.path.join('›')}:${i}`}>
+          {sub.path.at(-1)} · {sub.correct}/{sub.n} acertos
+        </small>)}
+      </Details>}
     </div>
     <div className="progress-row-actions">
       <span className={`progress-status ${row.status || ''}`}>{label}</span>

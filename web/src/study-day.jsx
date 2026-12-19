@@ -14,13 +14,33 @@ export function StudyRecord({selection, onClose, onSaved}) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const editing = Boolean(selection.event);
+  const grouped = !editing && !selection.reviewOf && !selection.parts && selection.group?.length > 1;
+  const [format, setFormat] = useState(grouped ? 'items' : 'total');
+  const groupContext = useResource(grouped && format === 'items' && !result ? 'day' : null);
+  function saved(data) {setResult(data); onSaved(editing ? 'Registro corrigido.' : 'Resultado salvo.');}
   return <Modal title={result ? (editing ? 'Registro corrigido' : 'Registro concluído') : (editing ? 'Corrigir registro' : 'Registrar resultado')} onClose={onClose} busy={busy}>
-    {result ? <RecordResult result={result} onClose={onClose} onSaved={onSaved}/> : <Load resource={catalog}>{data =>
-      <StudyForm selection={selection} data={data} onClose={onClose} onBusy={setBusy} onSaved={saved => {
-        setResult(saved);
-        onSaved(editing ? 'Registro corrigido.' : 'Resultado salvo.');
-      }}/>}</Load>}
+    {result ? (result.grouped ? <GroupedResult result={result} onClose={onClose}/>
+      : <RecordResult result={result} onClose={onClose} onSaved={onSaved}/>) : <>
+      {grouped && <Tabs label="Tipo de resultado" items={[[ 'items','Por subtema' ],['total','Total do bloco']]}
+        value={format} onChange={value => {if (!busy) setFormat(value);}}/>}
+      {format === 'items' ? <Load resource={groupContext}>{data => data.groups[selection.id]
+        ? <GroupForm data={data} initialGroup={selection.id} planned onCancel={onClose} onBusy={setBusy} onSaved={saved}/>
+        : <p>Atualize o plano para conferir os subtemas deste bloco.</p>}</Load>
+        : <Load resource={catalog}>{data =>
+          <StudyForm selection={selection} data={data} onClose={onClose} onBusy={setBusy} onSaved={saved}/>}</Load>}
+    </>}
   </Modal>;
+}
+
+function GroupedResult({result,onClose}) {
+  return <div className="stack">
+    <strong>{result.path.at(-1)}</strong>
+    {result.items.map(row => <div className="row list-row" key={labelPath(row.path)}>
+      <div className="study-subject"><strong>{row.path.at(-1)}</strong><small>{row.correct}/{row.questions} acertos</small></div>
+      <strong>{percentLabel(100*row.correct/row.questions)}</strong>
+    </div>)}
+    <div className="actions"><Button primary onClick={onClose}>Voltar ao plano</Button></div>
+  </div>;
 }
 
 function StudyForm({selection, data, onClose, onSaved, onBusy}) {
@@ -230,29 +250,38 @@ export function ErrorNote({session, onSaved}) {
   </Details>;
 }
 
-function GroupForm({data, onCancel, onBusy, onSaved}) {
+function GroupForm({data, initialGroup = '', planned = false, onCancel, onBusy, onSaved}) {
   const groups = Object.entries(data.groups);
-  const [groupId, setGroupId] = useState('');
+  const [groupId, setGroupId] = useState(initialGroup);
   const [search, setSearch] = useState('');
   const [members, setMembers] = useState([]);
   const [uuid] = useState(() => crypto.randomUUID());
   const group = data.groups[groupId];
   return <ReviewForm onCancel={onCancel} onBusy={onBusy} onSaved={onSaved} disabled={!members.length}
     label="Salvar resultados" reviewLabel="Revisar registro"
-    prepare={f => ({group_id: groupId, day: data.day, mode: f.get('mode'), request_id: uuid, token: data.token,
-      results: Object.fromEntries(members.map(id => [id, {
-        questions: num(f, `q_${id}`), correct: num(f, `a_${id}`), confident_correct: optionalNum(f, `c_${id}`),
-      }]))})}
-    save={payload => study('day/grouped-extra', payload)}
+    prepare={f => {
+      const results = Object.fromEntries(members.map(id => {
+        const questions = num(f, `q_${id}`), correct = num(f, `a_${id}`), confident = optionalNum(f, `c_${id}`);
+        if (correct > questions || confident > correct) {
+          throw new Error(`${group.members[id].at(-1)}. Confira o total, os acertos e a convicção.`);
+        }
+        return [id, {questions, correct, confident_correct:confident}];
+      }));
+      return {group_id:groupId, day:data.day, mode:f.get('mode'), request_id:uuid, token:data.token, results};
+    }}
+    save={payload => study(planned ? 'day/grouped-result' : 'day/grouped-extra', payload)}
     summary={p => <PageTable rows={Object.entries(p.results)} columns={[
       ['Subtema', ([id]) => group.members[id].at(-1)], ['Questões', ([, value]) => value.questions],
       ['Acertos', ([, value]) => value.correct],
     ]}/>}>
+    {planned ? <div className="study-subject"><strong>{group.path.at(-1)}</strong>
+      <small>Selecione os subtemas que você fez. As questões entram no total deste bloco.</small></div> : <>
     <Field label="Buscar agrupamento" type="search" value={search} onChange={event => setSearch(event.target.value)}/>
     <Choose label="Agrupamento" placeholder="Selecione" value={groupId} options={groups
       .filter(([id, row]) => id === groupId || fold(labelPath(row.path)).includes(fold(search.trim())))
       .map(([id, row]) => [id, labelPath(row.path)])}
       onChange={event => {setGroupId(event.target.value); setMembers([]);}} required/>
+    </>}
     {group && <fieldset className="inline-fieldset"><legend>Subtemas feitos</legend>
       {Object.entries(group.members).map(([id, path]) => <Toggle key={id} label={path.at(-1)} checked={members.includes(id)}
         onChange={event => setMembers(event.target.checked ? [...members, id] : members.filter(value => value !== id))}/>)}

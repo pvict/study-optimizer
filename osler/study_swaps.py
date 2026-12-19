@@ -3,6 +3,7 @@ from math import log
 from .models import normalize_path
 from .study_allocation import topic_is_new
 from .topic_catalog import is_practice_topic
+from .study_models import allocation_path
 
 PRIORITY={'urgente':0,'alta':1,'normal':2}
 
@@ -60,5 +61,5 @@ def quota_entries(sessions,swaps,day):
             if used:
                 entries.append({**e,'path':c['source_path'],'questions':used})
                 adjustments.append({'source_path':c['source_path'],'path':e['path'],'questions':used})
-        if left or not e['questions']: entries.append({**e,'questions':left})
+        if left or not e['questions']: entries.append({**e,'path':allocation_path(e),'questions':left})
     return entries,adjustments

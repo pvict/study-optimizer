@@ -1,7 +1,7 @@
 """Créditos de alocação por proposta; tentativas reais nunca são reescritas."""
 import json
 from .models import normalize_path
-from .study_models import AdaptiveProfile
+from .study_models import AdaptiveProfile, allocation_path
 
 
 def _key(path): return tuple(normalize_path(path))
@@ -42,7 +42,8 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
             totals={}
             for e in latest.values():
                 v=e['entry']
-                if e['action']=='save' and v['day']==day and v['kind']=='bloco': totals[_key(v['path'])]=totals.get(_key(v['path']),0)+v['questions']
+                if e['action']=='save' and v['day']==day and v['kind']=='bloco':
+                    key=_key(allocation_path(v)); totals[key]=totals.get(key,0)+v['questions']
             actual_cache[proposal['id']]=totals
         return actual_cache[proposal['id']]
     planned_cache={}
@@ -62,7 +63,7 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         return planned_cache[key]
     credits={}; credited_by_path={}
     for s in current:
-        s={**s,'first_event_id':s.get('first_event_id',s['id'])}; key=_key(s['entry']['path'])
+        s={**s,'first_event_id':s.get('first_event_id',s['id'])}; key=_key(allocation_path(s['entry']))
         match=None
         for proposal in reversed(proposals):
             if not before(proposal,s): continue
@@ -111,7 +112,7 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
             at=actual_at(anchor)
             now={}
             for s in current:
-                key=_key(s['entry']['path'])
+                key=_key(allocation_path(s['entry']))
                 extra=(extra_credits or {}).get(s['session_id'],0) if before(anchor,{**s,'first_event_id':s.get('first_event_id',s['id'])}) else 0
                 now[key]=now.get(key,0)+s['entry']['questions']-extra
             rows=[]

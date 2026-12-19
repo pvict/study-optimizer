@@ -11,6 +11,7 @@ from .models import normalize_path
 from .planning import _date, _number
 from .topic_spacing import spacing_state, learning_state
 from .review_queue import review_queue
+from .study_models import allocation_path
 from .topic_trajectory import question_dose, next_stage
 from .study_allocation import FIRST_CONTACT_QUESTIONS,category_allocation,first_contact_available,practice_minimum,practice_capacity
 from .review_policy import initial_interval,domain_evidence,review_order
@@ -662,7 +663,7 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
             item['external_bank_questions']=item['questions']-item['new_questions']
             item['repeat_questions']=0
         row=bookings.get(item['topic_id']) if item.get('rescheduled') or item.get('daily_proposal_preserved') else None
-        completed=sum(e['questions'] for e in today if e['kind']=='bloco' and normalize_path(e['path'])==normalize_path(item['path']))
+        completed=sum(e['questions'] for e in today if e['kind']=='bloco' and normalize_path(allocation_path(e))==normalize_path(item['path']))
         required=item['questions']+completed
         if row and 'questions' in row and not item.get('manual_pending'):
             required=row['questions'];completed=max(0,required-row['remaining'])

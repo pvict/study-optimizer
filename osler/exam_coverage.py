@@ -4,6 +4,7 @@ from datetime import timedelta
 from math import sqrt
 
 from .incidence import active_incidence_sources
+from .mentor_evidence import RECENT_DAYS, practice_status, recent_practice, reference
 from .models import normalize_path
 from .planning import _date
 
@@ -30,30 +31,33 @@ def _metrics(rows, weights):
     }
 
 
-def _topic_action(row, exam, weight, incidences, *, day, sample, target, scheduled):
+def _topic_action(row, exam, weight, incidences, *, day, sample, target, scheduled, transfer):
     exposure = row.get('question_exposure', 0)
     performance = row.get('performance') or {}
     exact = row.get('performance_source') in {'novas', 'mistas'}
-    rate = performance.get('observed') if exact else None
-    size = performance.get('exact_n', 0) if rate is not None else 0
-    correct = performance.get('exact_correct') if size else None
+    if transfer is None:
+        size = performance.get('exact_n', 0) if exact else 0
+        correct = performance.get('exact_correct', 0)
+    else:
+        size, correct = transfer['n'], transfer['correct']
+    rate = correct / size if size else None
     errors = exam.get('full_results', 0) + exam.get('area_results', 0)
     followup = exam.get('post_error_questions', 0)
-    recovered = followup >= sample and exam.get('post_error_correct', 0) >= target * followup
+    recovered = exam.get('recovered', followup >= sample and exam.get('post_error_correct', 0) >= target * followup)
+    actionable = exam.get('active_error', bool(errors and not recovered))
     due = row.get('theme_review_due')
     age = row.get('days_without_contact')
-    weak = row.get('weak_recent_transfer') or (size >= sample and rate < target)
-    if weak or (errors and not recovered):
+    weak = transfer['weak'] if transfer is not None else bool(row.get('weak_recent_transfer'))
+    marked = any(row.get(flag) for flag in ('manual_adverse','registered_error','reported_difficulty'))
+    if weak or marked or actionable:
         action = 'reinforce'
-        if row.get('weak_recent_transfer'):
-            evidence = f"Último bloco com {100 * row['weak_recent_rate']:.0f}% de acerto"
-        elif weak:
-            evidence = 'Acerto em questões novas ou mistas abaixo da meta'
-        else:
-            evidence = 'Erro em prova ou treino ainda sem confirmação de melhora'
-        urgency = 1.5 + min(1.5, sqrt(errors)) + (max(0, target - rate) if rate is not None else 0)
+        evidence = ('Dificuldade nas listas recentes' if weak else 'Dificuldade registrada por você' if marked
+                    else 'Erro recente em prova ou treino; falta checar a melhora')
+        urgency = 1.5 + min(1.5, sqrt(exam.get('recent_results', errors) if actionable else 0))
     elif exposure == 0 and weight > 0:
         action, evidence, urgency = 'start', 'Cai nas bancas-alvo e ainda está sem prática registrada', 1.6
+    elif recovered:
+        return None
     elif weight > 0 and exposure > 0 and size < sample:
         action, evidence, urgency = 'measure', 'Faltam questões novas ou mistas com acerto registrado', 1.1
     elif size and age is not None and due and due <= day:
@@ -66,7 +70,7 @@ def _topic_action(row, exam, weight, incidences, *, day, sample, target, schedul
         'exposure': exposure, 'correct': correct, 'sample': size, 'accuracy_pct': _percent(rate, 1) if rate is not None else None,
         'errors': errors, 'age': age, 'scheduled': scheduled, 'questions': dose,
         'incidences': incidences,
-        '_priority': (weight + .002) * urgency,
+        '_priority': (weight + .002) * urgency * (.6 if scheduled else 1),
     }
 
 
@@ -110,6 +114,7 @@ def exam_coverage(view, datasets, errors):
     weights, sources, evidence = _documented_incidence(units, datasets, profile.get('institution_weights', {}), day)
     sample = profile.get('parameter_values', {}).get('sufficient_sample', 20)
     target = profile.get('target_accuracy', 90) / 100
+    practice = recent_practice(view.get('sessions', []), day)
     errors_by_id = {row['topic_id']: row for row in errors}
     bookings = {}
     for booking in view['agenda'].get('rows', []):
@@ -122,8 +127,11 @@ def exam_coverage(view, datasets, errors):
     actions = defaultdict(list)
     for row in rows:
         topic_id = row['topic_id']
+        path = row['path']
         action = _topic_action(row, errors_by_id.get(topic_id, {}), weights[topic_id], evidence[topic_id],
-                               day=day, sample=sample, target=target, scheduled=bookings.get(topic_id))
+                               day=day, sample=sample, target=reference(profile,path[0]), scheduled=bookings.get(topic_id),
+                               transfer=practice_status(practice.get(tuple(normalize_path(path)),{}),profile,path)
+                               if 'sessions' in view else None)
         if action:
             actions[action['action']].append(action)
     for group in actions.values():
@@ -146,6 +154,7 @@ def exam_coverage(view, datasets, errors):
         **_metrics(rows, weights), 'known_incidence': sum(value > 0 for value in weights.values()),
         'areas': [{'area': area, **_metrics(group, weights)} for area, group in sorted(grouped.items())],
         'sources': sources, 'sample_reference': sample, 'target_accuracy': target * 100,
+        'triage_accuracy': reference(profile) * 100,
         'counts': {kind: len(group) for kind, group in actions.items()},
         'actions': {kind: [public(row) for row in group[:18]] for kind, group in actions.items()},
         'focus': public(shortlist[0]) if shortlist else None,
@@ -154,17 +163,16 @@ def exam_coverage(view, datasets, errors):
     }
 
 
-def _individual_reasons(row, error, incidences, *, reserved, cutoff, profile):
+def _individual_reasons(row, error, incidences, *, reserved, cutoff, profile, transfer):
     sample = profile.get('parameter_values', {}).get('sufficient_sample', 20)
-    target = profile.get('target_accuracy', 90) / 100
+    target = reference(profile, row['path'][0])
     minimum = profile.get('min_block', 10)
     followup = error.get('post_error_questions', 0)
-    recovered = followup >= sample and error.get('post_error_correct', 0) >= target * followup
+    recovered = error.get('recovered', followup >= sample and error.get('post_error_correct', 0) >= target * followup)
     reasons = []
-    if (error.get('last_error') or '') >= cutoff and not recovered:
+    if error.get('active_error', (error.get('last_error') or '') >= cutoff and not recovered):
         reasons.append('Erro recente em simulado ou treino')
-    if any(row.get(flag) for flag in ('weak_recent_transfer', 'low_objective_accuracy', 'manual_adverse',
-                                      'reported_difficulty', 'linked_adverse', 'alert_signal')):
+    if transfer['weak'] or any(row.get(flag) for flag in ('manual_adverse','registered_error','reported_difficulty')):
         reasons.append('Dificuldade individual registrada')
     if (any(item['unit'] == 'questoes' and item['value'] >= minimum for item in incidences)
             or (row.get('incidence_known') and row.get('incidence_strength', 0) >= .20)):
@@ -178,7 +186,8 @@ def coverage_categories(view, datasets, errors):
     """Visão de leitura. Agrupar para exibição não modifica o catálogo nem a agenda."""
     profile = view['profile']
     day = view['date']
-    cutoff = (_date(day) - timedelta(days=90)).isoformat()
+    cutoff = (_date(day) - timedelta(days=RECENT_DAYS-1)).isoformat()
+    practice = recent_practice(view.get('sessions',[]), day)
     units = coverage_units(view['states'])
     weights, _, incidences = _documented_incidence(units, datasets, profile.get('institution_weights', {}), day)
     errors_by_id = {row['topic_id']: row for row in errors}
@@ -207,8 +216,9 @@ def coverage_categories(view, datasets, errors):
             topic_id = row['topic_id']
             evidence = incidences.get(topic_id, [])
             reserved = reservations.get(topic_id)
+            transfer = practice_status(practice.get(tuple(normalize_path(row['path'])),{}), profile, row['path'])
             reasons = _individual_reasons(row, errors_by_id.get(topic_id, {}), evidence,
-                                          reserved=reserved, cutoff=cutoff, profile=profile)
+                                          reserved=reserved, cutoff=cutoff, profile=profile, transfer=transfer)
             performance = row.get('performance') or {}
             measured = row.get('performance_source') in {'novas', 'mistas'} and performance.get('exact_n', 0) > 0
             topics.append({

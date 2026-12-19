@@ -46,6 +46,7 @@ def reconcile_past_capacity(captures,sessions,settings,agenda,states,as_of):
     from .exam_practice import practice_context
     from .study_allocation import configured_extra_batches,extra_credits
     from .study_swaps import swap_rows
+    from .study_models import allocation_path
     latest={r['plan']['date']:r for r in captures}
     by_day=defaultdict(list)
     for s in sessions:
@@ -65,7 +66,7 @@ def reconcile_past_capacity(captures,sessions,settings,agenda,states,as_of):
         budget=max(0,goal-sum(s['entry']['questions'] for s in ordinary)+sum(manual.values()))
         done=defaultdict(int)
         for s in ordinary:
-            done[tuple(normalize_path(s['entry']['path']))]+=s['entry']['questions']
+            done[tuple(normalize_path(allocation_path(s['entry'])))]+=s['entry']['questions']
         kept=[]
         for item in capture['plan']['items']:
             actual=done[tuple(normalize_path(item['path']))]

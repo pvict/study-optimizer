@@ -1,5 +1,6 @@
 """Prioridades em Hoje: evidência por tema, sem recalcular o plano para exibi-las."""
 from collections import defaultdict
+from datetime import timedelta
 from math import sqrt
 
 from .models import normalize_path
@@ -7,6 +8,8 @@ from .study_attention import attention_overview
 from .study_allocation import topic_is_new
 from .study_agenda import unavailable_return_ids
 from .exam_error_evidence import exam_errors
+from .mentor_evidence import RECENT_DAYS, practice_status, recent_practice, reference
+from .planning import _date
 
 PROTECTED={'mock_day','mock_reserved','final_review','final_rest','external_day'}
 
@@ -30,7 +33,10 @@ def priority_analysis(view,datasets,results,records):
     day=view['date']
     attention=attention_overview(view,datasets,day)
     rows={_key(r['path']):r for r in attention['rows']}
+    practice=recent_practice(view.get('sessions',[]),day)
+    cutoff=(_date(day)-timedelta(days=RECENT_DAYS-1)).isoformat()
     evidence=defaultdict(lambda:dict(full_results=0,area_results=0,known_errors=0,unknown_error_results=0,last_error=None))
+    recent_errors=defaultdict(list)
     full=[]
     for exam,errors in exam_errors(results,records,day):
         if not exam.get('practice_id') and exam.get('areas'):full.append(exam)
@@ -41,31 +47,29 @@ def priority_analysis(view,datasets,results,records):
             e['area_results' if exam.get('practice_id') else 'full_results']+=1
             if n is None:e['unknown_error_results']+=1
             else:e['known_errors']+=n
+            if exam['day']>=cutoff:recent_errors[path].append((exam['day'],n))
     ranked=[]
     peak=max((r['importance'] for r in rows.values()),default=0) or 1
     for path,e in evidence.items():
-        row=rows[path]; n=correct=0
-        for session in view.get('sessions',[]):
-            entry=session['entry']
-            if (entry['day']>e['last_error'] and entry['kind']=='bloco' and
-                    entry.get('mode') in {'novas','mistas'} and entry.get('correct') is not None and _key(entry['path'])==path):
-                n+=entry['questions'];correct+=entry['correct']
+        row=rows[path]
+        followup=practice_status(practice.get(path,{}),view['profile'],row['path'],after=e['last_error'])
         rate=row['accuracy']['rate']
         if rate is not None and rate>1:rate/=100
-        target=view['profile'].get('target_accuracy',90)/100
+        target=reference(view['profile'],row['path'][0])
         deficit=max(0,target-rate) if rate is not None else .3
-        # Peso para ordenação, não um percentual previsto. Nova prática
-        # confiável reduz a urgência sem apagar a evidência histórica.
-        recovery=1
-        if n>=5: recovery=1-.5*(correct/n)*(n/(n+10))
-        weight=(.1+max(0,row['importance'])/peak)*(1+deficit)*sqrt(e['known_errors']+e['unknown_error_results'])*recovery
+        active=bool(recent_errors[path] and not followup['recovered'])
+        occurrence_weight=sum((n or 1)*2**(-(_date(day)-_date(when)).days/28) for when,n in recent_errors[path])
+        weight=(.1+max(0,row['importance'])/peak)*(1+deficit)*sqrt(occurrence_weight) if active else 0
         ranked.append({**row,**e,'incidence_low_practice':row['high_incidence_low_practice'],
-                       'post_error_questions':n,'post_error_correct':correct,'error_priority':weight})
+                       'post_error_questions':followup['n'],'post_error_correct':followup['correct'],
+                       'recent_results':len(recent_errors[path]),'recent_known_errors':sum(n or 0 for _,n in recent_errors[path]),
+                       'recent_unknown_results':sum(n is None for _,n in recent_errors[path]),
+                       'recovered':followup['recovered'],'active_error':active,'error_priority':weight})
     ranked.sort(key=lambda r:(-r['error_priority'],-r['full_results']-r['area_results'],-r['known_errors'],r['_order']))
-    recurring=[r for r in ranked if r['full_results']+r['area_results']>=2 or r['known_errors']>=2]
+    recurring=[r for r in ranked if r['active_error'] and (r['recent_results']>=2 or r['recent_known_errors']>=2)]
     chosen=recurring[:2]
     if len(chosen)<2:
-        chosen.extend(r for r in ranked if r not in chosen and r['high_incidence_low_practice'])
+        chosen.extend(r for r in ranked if r['active_error'] and r not in chosen and r['high_incidence_low_practice'])
         chosen=chosen[:2]
     selected={r['topic_id'] for r in chosen}
     incidence=sorted((r for r in attention['rows'] if r['high_incidence_low_practice'] or r['incident_unpracticed']),

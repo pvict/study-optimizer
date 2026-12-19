@@ -589,7 +589,7 @@ function App() {
         </section>
         <div className="agenda-tools"><Replanning onSaved={changed} onExams={() => go('exams', 'schedule')}/></div>
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
-        : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onSaved={changed} {...activityActions}/>
+        : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onSaved={changed} go={go} {...activityActions}/>
         : page === 'cards' ? <Flashcards onSaved={changed}/>
         : page === 'settings' ? <Settings section={sub || 'routine'}
           onSectionChange={tab => go('settings', tab === 'routine' ? '' : tab)} onSaved={changed}/>

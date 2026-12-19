@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {CoverageMentor} from './coverage.jsx';
+import {CoverageActions, CoverageMentor} from './coverage.jsx';
+import {MentorCards, MentorCharacter} from './mentor-cards.jsx';
 import {TrendChart} from './study-chart.jsx';
 import {ExtraList, ResultsList} from './study-day.jsx';
 import {ActivityHistory, PerformanceBreakdown, PerformanceOverview} from './progress-dashboard.jsx';
@@ -13,7 +14,7 @@ const attentionGroups = ['Atenção', 'Pouca prática e alta incidência', 'Fora
 const more = [['topics','Catálogo de temas'], ['results','Gerenciar registros'], ['detailed','Histórico e cenários'],
   ['errors','Erros abertos'], ['goal','Minha meta']];
 
-export function Progress({onStudy, onSaved, generation, initialTab = 'history', ...activityActions}) {
+export function Progress({onStudy, onSaved, go, generation, initialTab = 'history', ...activityActions}) {
   const [section, setSection] = useState(initialTab);
   const extraSection = more.some(([id]) => id === section);
   return <>
@@ -33,7 +34,8 @@ export function Progress({onStudy, onSaved, generation, initialTab = 'history', 
       {section === 'detailed' && <Evolution key={generation}/>}
       {section === 'attention' && <Attention onStudy={onStudy} key={generation}/>}
       {section === 'topics' && <TopicStats onStudy={onStudy} onSaved={onSaved} key={generation}/>}
-      {section === 'mentor' && <Mentor onSaved={onSaved} onStudy={onStudy} generation={generation}/>}
+      {section === 'mentor' && <Mentor onSaved={onSaved} onStudy={onStudy} generation={generation}
+        go={go} onAttention={() => setSection('attention')}/>}
       {section === 'results' && <ResultsList onStudy={onStudy} onSaved={onSaved} key={generation}/>}
       {section === 'errors' && <StudyErrors onSaved={onSaved} key={generation}/>}
       {section === 'goal' && <Goal/>}
@@ -148,31 +150,33 @@ function Attention({onStudy}) {
       ]} onChange={e => {setOrder(e.target.value); setPage(1);}}/>
     </div>}
     <Load resource={resource}>{data => layout === 'first' ? <>
-      {!data.highlights.length && <p className="muted">Nenhuma prioridade neste recorte. Consulte a lista completa.</p>}
-      <ol className="priority-list">
-        {data.highlights.map(row => <li key={row.topic_id}>
-          <div className="priority-summary"><strong>{row.path.at(-1)}</strong><small>{row.path[0]}</small></div>
-          <Details title="Ver motivo">
-            <p>{row.reason || (row.full_results + row.area_results > 0 ? 'Erros em provas ou treinos' : 'Pouca prática')}</p>
-            {row.known_errors != null && <small>{row.known_errors} erros com contagem informada.</small>}
-          </Details>
-          <Button onClick={() => onStudy({id: row.topic_id, path: row.path, questions: row.questions})}>Abrir tema</Button>
-        </li>)}
-      </ol>
+      <MentorCards items={data.highlights}>{row => <AttentionCard row={row} onStudy={onStudy}/>}</MentorCards>
     </> : <>
       <p className="muted">{integer.format(data.total)} temas no recorte</p>
-      <PageTable rows={data.rows} columns={[
-        ['Tema', r => <><strong>{r.path.at(-1)}</strong><small>{r.path[0]}</small>
-          <Details title="Motivo da prioridade"><p>{r.reason}</p></Details></>],
-        ['Incidência', r => <Incidence values={r.incidences}/>],
-        ['Acerto', r => r.accuracy.rate == null ? '—' : `${percentLabel(100*r.accuracy.rate)} · n=${r.accuracy.n}`],
-        ['Dias sem contato', r => r.days_without_contact],
-        ['Próxima revisão', r => dayLabel(r.next_review)],
-        ['Registro', r => <Button onClick={() => onStudy({id: r.topic_id, path: r.path, questions: r.questions})}>Registrar prática</Button>],
-      ]}/>
+      <div className="attention-grid">{data.rows.map(row => <article key={row.topic_id} className="attention-card">
+        <AttentionCard row={row} onStudy={onStudy}/>
+      </article>)}</div>
       <Pager page={page} pages={Math.ceil(data.total/25)} onChange={setPage}/>
     </>}</Load>
   </Section>;
+}
+
+function AttentionCard({row, onStudy}) {
+  const accuracy = row.transfer.n ? `${row.transfer.correct}/${row.transfer.n} acertos recentes` :
+    row.accuracy.rate == null ? 'Acerto ainda sem medição' : `${percentLabel(100*row.accuracy.rate)} · ${row.accuracy.n} questões`;
+  return <>
+    <div className="study-subject"><small>{row.path.slice(0,-1).join(' › ')}</small><h3>{row.path.at(-1)}</h3></div>
+    <p>{row.priority_reasons?.[0] || (row.followup ? 'Melhora recente registrada' : accuracy)}</p>
+    <div className="button-list"><Button className="text-button"
+      onClick={() => onStudy({id:row.topic_id,path:row.path,questions:row.questions})}>Abrir tema</Button></div>
+    <Details title="Ver evidência">
+      <small>{accuracy}</small>
+      {row.priority_reasons?.slice(1).map(reason => <small key={reason}>{reason}</small>)}
+      <small>{row.days_without_contact == null ? 'Contato sem data conhecida' : `${row.days_without_contact} dias sem contato`}</small>
+      {row.next_review && <small>Revisão indicada em {dayLabel(row.next_review)}</small>}
+      {row.incidences.length > 0 && <Incidence values={row.incidences}/>}
+    </Details>
+  </>;
 }
 
 function Evolution() {
@@ -273,11 +277,42 @@ function chartPoints(rows, field) {
   return rows.map(row => ({date:row.date, value:row[field]}));
 }
 
-function Mentor({onSaved, onStudy, generation}) {
+function Mentor({onSaved, onStudy, onAttention, go, generation}) {
+  const [tab,setTab] = useState('guidance');
   const resource = useResource(`mentor?refresh=${generation}`);
   return <Load resource={resource}>{data => <div className="stack">
-    <CoverageMentor data={data.exam_coverage} revision={data.token} onStudy={onStudy}/>
-    <Section title="Orientação do mentor">
+    <section className="mentor-intro card"><MentorCharacter/><div className="study-subject">
+      <h2>Mentor</h2><p>Seu próximo passo, a partir do que você estudou.</p>
+    </div></section>
+    <Tabs label="Seções do Mentor" items={[[ 'guidance','Orientações' ],['topics','Temas prioritários'],
+      ['coverage','Cobertura'],['routine','Rotina']]} value={tab} onChange={setTab}/>
+    {tab === 'guidance' && <Section title="Por onde começar">
+      <MentorCards items={data.recommendations}>{row => <>
+        <h3>{row.title}</h3><p>{row.detail}</p>
+        <div className="button-list">
+          {row.topic && <Button onClick={() => onStudy({id:row.topic.topic_id,path:row.topic.path,questions:row.topic.questions})}>Abrir tema</Button>}
+          {row.route === 'Simulados' && <Button onClick={() => go('exams',row.id === 'feedback_details' ? 'correction' : 'results')}>Abrir provas</Button>}
+          {row.route === 'Calendário' && <Button onClick={() => go('agenda')}>Abrir agenda</Button>}
+          {row.route === 'Temas em atenção' && <Button onClick={onAttention}>Ver temas em atenção</Button>}
+          {row.route === 'Mentor' && <Button onClick={() => setTab('routine')}>Ver rotina</Button>}
+          {row.route === 'Meu dia' && <Button onClick={() => go('today')}>Ver plano de hoje</Button>}
+          {['Configuração e dados','Minhas provas'].includes(row.route) &&
+            <Button onClick={() => go('settings',row.route === 'Minhas provas' ? 'targets' : '')}>Abrir ajustes</Button>}
+        </div>
+      </>}</MentorCards>
+      {!!data.recoveries?.length && <Details title="Temas com melhora após erros">
+        <div className="attention-grid">{data.recoveries.map(row => <div className="attention-card" key={labelPath(row.path)}>
+          <strong>{row.path.at(-1)}</strong><small>{row.correct}/{row.n} acertos após o último erro em prova ou treino</small>
+        </div>)}</div>
+      </Details>}
+    </Section>}
+    {tab === 'topics' && <Section title="Onde agir primeiro">
+      <CoverageActions data={data.exam_coverage} onStudy={onStudy}/>
+      <Button className="text-button" onClick={onAttention}>Ver todos os temas em atenção</Button>
+    </Section>}
+    {tab === 'coverage' && <CoverageMentor data={data.exam_coverage} revision={data.token}/>}
+    {tab === 'routine' && <>
+    <Section title="Ritmo da semana">
       {data.weekly_routine && <div className="stack">
         <Metrics items={[[ 'Questões nesta semana', `${data.weekly_routine.actual} / ${data.weekly_routine.goal}` ],
           ['Carga possível',data.weekly_routine.planned],['Provas completas',data.readiness.exams.length]]}/>
@@ -286,9 +321,6 @@ function Mentor({onSaved, onStudy, generation}) {
             ['Atividade',r=>r.estimated_mock?'Simulado · estimativa':({protegido:'Programação protegida',flexivel:'Estudo',realizado:'Realizado',descanso:'Descanso',externo:'Externo',simulado:'Simulado'}[r.kind]||r.kind)]]}/>
         </Details>
       </div>}
-      {data.recommendations.map(row => <article className="list-row study-subject" key={row.id}>
-        <strong>{row.title}</strong><small>{row.detail}</small>
-      </article>)}
       <Details title="Resumo da semana">
         <Metrics items={[[ 'Questões', data.week.total_questions ], ['Em simulados', data.week.mock_questions],
           ['Em treinos por área', data.week.area_questions], ['Respostas em cards', data.week.card_responses]]}/>
@@ -306,6 +338,7 @@ function Mentor({onSaved, onStudy, generation}) {
         </div>
       </ReviewForm>
     </Section>
+    </>}
   </div>}</Load>;
 }
 

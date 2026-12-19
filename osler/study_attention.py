@@ -5,6 +5,7 @@ from .incidence import prepare_incidence
 from .models import normalize_path
 from .planning import _date
 from .review_policy import review_order
+from .mentor_evidence import practice_status, recent_practice
 
 
 HIGH_INCIDENCE=.75
@@ -86,6 +87,7 @@ def attention_overview(view,datasets,day):
     targets=list(profile.get('institution_weights',{}))
     max_gap=profile.get('max_contact_gap')
     current_day=_date(day)
+    practice=recent_practice(view.get('sessions',[]),day)
     prepared=prepare_incidence(datasets,targets,day)
     contexts=view.get('incidence',{}).get('contexts')
     if contexts is not None:
@@ -120,15 +122,17 @@ def attention_overview(view,datasets,day):
         interval=state.get('review_interval_days')
         stale=age is not None and interval is not None and age>=interval
         due=None if state.get('small_bank') else state.get('next_review')
-        adverse=bool(state.get('low_accuracy') or state.get('manual_adverse') or
-                     state.get('registered_error') or state.get('reported_difficulty') or
-                     state.get('alert_signal') or state.get('linked_adverse') or
-                     state.get('evidence_priority') in {'alta','urgente'})
+        transfer=practice_status(practice.get(key,{}),profile,path)
+        marked=bool(state.get('manual_adverse') or state.get('registered_error') or state.get('reported_difficulty'))
+        adverse=marked or transfer['weak']
         needed=bool(adverse or stale or state.get('pending_due') or due and due<=day or
                     not practiced and exact_incident or
                     practiced and (last is None or accuracy['rate'] is None or limited))
         reasons=[]
-        if adverse: reasons.append(state.get('reason') or 'Há um sinal de dificuldade registrado')
+        if transfer['weak']:
+            reasons.append(f"{transfer['correct']}/{transfer['n']} acertos na prática recente em novas ou mistas")
+        elif marked:
+            reasons.append('Dificuldade registrada por você')
         if not practiced:
             reasons.append('Sem questões registradas; há incidência específica na tabela' if exact_incident
                            else 'Sem questões registradas; incidência específica não informada')
@@ -152,6 +156,7 @@ def attention_overview(view,datasets,day):
                      'incident_unpracticed':not practiced and exact_incident,
                      'high_incidence_low_practice':high_incidence_low_practice,'over_gap':over_gap,
                      'stale':stale,'attention':needed,'reason':' · '.join(dict.fromkeys(reasons)),
+                     'transfer':transfer,'marked_difficulty':marked,
                      'questions':state.get('recommended_questions') or state.get('minimum_block') or 10,
                      'importance':state.get('importance',0),
                      '_order':review_order(state,day)})

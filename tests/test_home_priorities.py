@@ -76,6 +76,20 @@ def test_high_incidence_low_practice_requires_specific_incidence_and_is_visible_
     assert rows[1]['incidence_low_practice'] and rows[1]['incidences'][0]['value']==10
 
 
+def test_recent_recovery_clears_an_error_even_with_a_95_percent_goal():
+    v=view([state('a',A)])
+    v['profile']['target_accuracy']=95
+    exams=[result('case',topics=[error(A,8,5)])]
+    assert home.priorities(v,[],exams,[])[0]['topic_id']=='a'
+    v['sessions']=[{'session_id':'followup','entry':{'day':'2026-10-14','path':A,'kind':'bloco',
+                                                      'mode':'novas','questions':25,'correct':22}}]
+    after=home.priority_analysis(v,[],exams,[])
+    assert after['highlights']==[]
+    saved_error,=after['errors']
+    assert saved_error['recovered'] and saved_error['known_errors']==3
+    assert saved_error['post_error_correct']==22 and saved_error['post_error_questions']==25
+
+
 def test_free_capacity_respects_quota_completed_grouped_and_pending_reservations():
     v=view([state('a',A,status='sem_registro',is_new_for_day=True),state('b',B)])
     target=v['states'][0]; assert home.block_offer(v,target)['questions']==0 # only 5 new questions remain, below block minimum
@@ -106,7 +120,7 @@ def test_reservation_keeps_actual_daily_target_and_study_history(tmp_path,sample
     from osler.mock_exams import MockExam,MockExams
     service,topic=configured(tmp_path,sample_pdf)
     path=topic.qbank.path
-    service.save_entry(StudyEntry(path,'2026-10-14',30,correct=30),'before')
+    service.save_entry(StudyEntry(path,'2026-10-09',30,correct=30),'before')
     mocks=MockExams(service.repository)
     mocks.save(MockExam('2026-10-10',40,30,topics=[error(path,8,6)]))
     mocks.save(MockExam('2026-10-13',40,30,topics=[error(path,5,3)]))
@@ -137,7 +151,7 @@ def test_home_shows_recurring_evidence_and_confirms_a_block_within_the_same_goal
     from ui_actions import confirm_action
     service,topic=configured(tmp_path,sample_pdf)
     path=topic.qbank.path
-    service.save_entry(StudyEntry(path,'2026-10-14',30,correct=30),'before')
+    service.save_entry(StudyEntry(path,'2026-10-09',30,correct=30),'before')
     mocks=MockExams(service.repository)
     mocks.save(MockExam('2026-10-10',40,30,topics=[error(path,8,6)]))
     mocks.save(MockExam('2026-10-13',40,30,topics=[error(path,5,3)]))

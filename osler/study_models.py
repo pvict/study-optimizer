@@ -6,6 +6,10 @@ from .models import normalize_path
 from .algorithm_parameters import V1
 
 
+def allocation_path(entry):
+    return entry.get('group_block') or entry['path']
+
+
 @dataclass(frozen=True)
 class StudyEntry:
     path: list[str]
@@ -22,6 +26,7 @@ class StudyEntry:
     review_of: str | None = None
     cards_created: int = 0
     fragment_members: list[list[str]] = field(default_factory=list)
+    group_block: list[str] | None = None
 
     def validate(self):
         if not isinstance(self.path, list) or not self.path or any(not isinstance(p,str) or not p.strip() for p in self.path):
@@ -63,10 +68,18 @@ class StudyEntry:
                     or any(not isinstance(part,str) or not part.strip() for part in p)
                     or tuple(normalize_path(p))[:len(parent)]!=parent for p in self.fragment_members):
                 raise ValueError('Os subtemas do agrupamento precisam pertencer ao mesmo tema.')
+        if self.group_block:
+            if (self.kind!='bloco' or self.review_of or not isinstance(self.group_block,list)
+                    or any(not isinstance(part,str) or not part.strip() for part in self.group_block)
+                    or normalize_path(self.group_block)==normalize_path(self.path)
+                    or normalize_path(self.group_block[:-1])!=normalize_path(self.path[:len(self.group_block)-1])):
+                raise ValueError('O resultado do subtema precisa pertencer ao bloco agrupado.')
         return self
 
     def to_dict(self):
         data=asdict(self)
+        if not self.group_block:
+            data.pop('group_block',None)
         if not self.fragment_members:
             data.pop('fragment_members')
         return data

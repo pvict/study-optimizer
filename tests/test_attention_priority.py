@@ -31,9 +31,9 @@ def test_priority_combines_incidence_and_recurrent_recent_errors():
     sessions = [practice(t, d, 10, 3) for t in (high, rare) for d in ('2026-10-12', '2026-10-26')]
     sessions.extend([practice(stable, DAY, 20, 20), practice(small, DAY, 1, 0)])
     rows = rank([(high, 30), (rare, 5), (stable, 29), (small, 30)], sessions)
-    assert [r['topic_id'] for r in rows[:3]] == ['Frequente', 'Raro', 'Amostra de uma']
-    assert '2 dias abaixo da meta' in rows[0]['priority_reasons']
-    assert rows[-1]['study_rank'] is None
+    assert [r['topic_id'] for r in rows[:2]] == ['Frequente', 'Raro']
+    assert 'Dificuldade em 2 dias recentes' in rows[0]['priority_reasons']
+    assert all(r['study_rank'] is None for r in rows[2:])
 
 
 def test_exam_annotation_replaces_details_and_converted_results_are_not_counted_twice():

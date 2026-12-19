@@ -6,6 +6,7 @@ from .models import normalize_path
 from .planning import _date
 from .planner_snapshot import planner_supply
 from .study_allocation import explicit_recovery,first_contact_available,fits_recovery_bank,has_small_bank,recovery_uses_total_capacity
+from .study_models import allocation_path
 
 MODES={'balanced':'Distribuir na carga atual','reviews':'Priorizar revisões por alguns dias',
        'extra':'Acrescentar questões temporariamente','custom':'Escolher datas por tema'}
@@ -23,7 +24,7 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
     for s in sessions:
         e=s['entry']
         key=tuple(normalize_path(e['path']))
-        if e['kind']=='bloco': done[(e['day'],key)]+=e['questions']
+        if e['kind']=='bloco': done[(e['day'],tuple(normalize_path(allocation_path(e))))]+=e['questions']
         if e['kind']!='acumulado':
             first_contacts[key]=min(first_contacts.get(key,e['day']),e['day'])
         if e.get('last_contact'):

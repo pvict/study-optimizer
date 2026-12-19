@@ -65,3 +65,27 @@ def test_split_reserves_individual_blocks_and_keeps_todays_other_blocks(split_se
     assert not service.store.events()
     service.cancel_replan(event_id)
     assert group in {r['topic_id'] for r in service.overview(day)['plan']['items']}
+
+
+def test_planned_group_records_individual_accuracy_and_credits_the_block_once(split_setup):
+    from osler.grouped_extra import record_grouped_extra
+    from osler.progress_report import history
+
+    service, day, _, group, _ = split_setup
+    before = service.overview(day)
+    slot = next(row for row in before['plan']['items'] if row['topic_id']==group)
+    a,b = slot['group_members'][:2]
+    n = slot['questions']
+    saved = record_grouped_extra(service,group,{a:(n-1,n-2,None),b:(1,1,None)},day,'mistas',
+                                 'planned',before['planning_token'],planned=True)
+    assert saved['grouped']
+    after = service.overview(day)
+    assert all(row['topic_id']!=group for row in after['plan']['items'])
+    assert after['plan']['done_questions']==n
+    children = {row['topic_id']:row for row in after['states'] if row['topic_id'] in {a,b}}
+    assert (children[a]['performance']['exact_n'],children[a]['performance']['exact_correct'])==(n-1,n-2)
+    assert children[b]['performance']['exact_n']==1
+    assert len(service.store.active(day))==2
+    details = history(service,day,day,day)['days'][0]
+    assert details['questions']==n
+    assert next(row for row in details['planned'] if row['topic_id']==group)['status']=='done'

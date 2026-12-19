@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {CoverageCategories} from './coverage-categories.jsx';
+import {MentorCards} from './mentor-cards.jsx';
 import {Button, Details, Load, Metrics, PageTable, Section, Tabs, dayLabel, percentLabel, useResource} from './study-ui.jsx';
 
 const number = new Intl.NumberFormat('pt-BR');
@@ -49,18 +50,16 @@ function CoverageForecast({revision}) {
   </Details>;
 }
 
-function CoverageActions({data, onStudy}) {
+export function CoverageActions({data, onStudy}) {
   const [selected, setSelected] = useState(null);
-  const [showAll, setShowAll] = useState(false);
   const available = Object.keys(actions).filter(id => data.counts[id]);
   const active = available.includes(selected) ? selected : data.focus?.action;
   if (!active) return <p>Nenhum tema com prioridade identificada nesta base.</p>;
   const rows = data.actions[active];
   return <div className="stack">
     <Tabs label="Tipo de prioridade" items={available.map(id => [id, `${actions[id]} (${data.counts[id]})`])}
-      value={active} onChange={id => {setSelected(id); setShowAll(false);}}/>
-    <ol className="coverage-actions">
-      {(showAll ? rows : rows.slice(0, 3)).map(row => <li key={row.topic_id}>
+      value={active} onChange={setSelected}/>
+    <MentorCards key={active} items={rows} label={actions[active]}>{row => <>
         <div className="row coverage-action">
           <div className="coverage-topic-name">
             <strong>{row.path.at(-1)}</strong>
@@ -82,14 +81,11 @@ function CoverageActions({data, onStudy}) {
             {row.questions > 0 && <small>Bloco sugerido de {row.questions} questões</small>}
           </div>
         </Details>
-      </li>)}
-    </ol>
-    {rows.length > 3 && <button className="text-button" onClick={() => setShowAll(!showAll)}
-      aria-expanded={showAll}>{showAll ? 'Mostrar menos' : `Ver ${rows.length} prioridades`}</button>}
+    </>}</MentorCards>
   </div>;
 }
 
-export function CoverageMentor({data, revision, onStudy}) {
+export function CoverageMentor({data, revision}) {
   if (!data?.total) return <Section title="Cobertura das provas"><p>Importe o Planner para medir a cobertura por tema.</p></Section>;
   return <Section title="Cobertura das provas">
     <Metrics items={[
@@ -120,10 +116,8 @@ export function CoverageMentor({data, revision, onStudy}) {
         ['Temas fortes com revisão em dia', data.maintenance],
         ['Histórico sem ciclo datado', data.history_without_cycle],
       ]}/>
-      <small>O histórico de questões conta como prática. As revisões medidas exigem registros espaçados. A ordem considera incidência, erros sem melhora confirmada e tempo sem contato. Para avaliar o acerto, a referência do seu plano é {data.sample_reference} questões novas ou mistas e {percentLabel(data.target_accuracy)} de acerto.</small>
+      <small>O histórico de questões conta como prática. Revisões medidas exigem registros espaçados. Sua meta é {percentLabel(data.target_accuracy)}. A referência geral para triagem do Mentor é {percentLabel(data.triage_accuracy)}.</small>
     </Details>
     <CoverageForecast revision={revision}/>
-    <h3>Onde agir primeiro</h3>
-    <CoverageActions data={data} onStudy={onStudy}/>
   </Section>;
 }

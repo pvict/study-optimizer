@@ -508,6 +508,8 @@ def _record_study(service, payload):
         kind=payload.kind, mode=payload.mode, minutes=payload.minutes, last_contact=payload.last_contact,
         confident_correct=payload.confident_correct, review_of=payload.review_of, cards_created=payload.cards_created,
         fragment_members=payload.fragment_members or [],
+        group_block=saved['entry'].get('group_block') if saved and saved['entry']['day']==payload.day
+        and saved['entry']['path']==topic['path'] and payload.kind=='bloco' and not payload.review_of else None,
         **({'source': saved['entry']['source']} if saved else {}),
     )
     entry.validate()
@@ -676,6 +678,12 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
         saved = run(lambda s: record_grouped_extra(s, payload.group_id, values, payload.day, payload.mode,
                                                    payload.request_id.hex, payload.token), save=True)
         return {'saved': saved}
+
+    @router.post('/day/grouped-result', dependencies=write)
+    def grouped_result(payload: GroupedExtra):
+        values = {key:(row.questions,row.correct,row.confident_correct) for key,row in payload.results.items()}
+        return run(lambda s: record_grouped_extra(s,payload.group_id,values,payload.day,payload.mode,
+                                                  payload.request_id.hex,payload.token,planned=True), save=True)
 
     @router.get('/results')
     def results(day: Day | None = None, page: int = Query(1, ge=1, le=10000)):
@@ -979,21 +987,23 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
                   page: int = Query(1, ge=1, le=10000),
                   order: Literal['priority', 'incidence_desc', 'incidence_asc'] = 'priority'):
         def by_incidence(row):
-            value = next((item['value'] for item in row['incidences'] if item['unit'] == 'questoes'), None)
+            value = next((item['value'] for item in row['incidences'] if item['unit'] == 'questoes' and item['exact']), None)
             return (value is None, 0 if value is None else -value if order == 'incidence_desc' else value)
 
         def read(s):
+            from .attention_priority import FOCUS_LIMIT, rank_attention
             day = today_local().isoformat()
             view = s.overview(day)
             datasets = s.guide.datasets()
             report = attention_overview(view, datasets, day)
-            priorities = priority_analysis(view, datasets, MockExams(s.repository).active(), view['agenda']['active'])
-            rows = attention_filter(report['rows'], mode, search)
+            ranked = rank_attention(report['rows'], view, day, MockExams(s.repository).active(), s.agenda.records())
+            rows = attention_filter(ranked, mode, search)
             if order != 'priority':
                 rows.sort(key=by_incidence)
             return {'total': len(rows), 'rows': [{k: v for k, v in row.items() if k != '_order'}
                                                 for row in rows[(page-1)*25:page*25]],
-                    'highlights': priorities['highlights'], 'counts': report['counts']}
+                    'highlights': [r for r in ranked if r['study_rank'] is not None][:FOCUS_LIMIT],
+                    'counts': report['counts']}
         return run(read)
 
     @router.get('/topics')

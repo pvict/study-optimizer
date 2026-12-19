@@ -4,6 +4,7 @@ import json
 from .study_storage import StudyStore,_encoded
 from .storage import utc_now
 from .models import normalize_path
+from .study_models import allocation_path
 from . import review_policy
 
 
@@ -74,7 +75,7 @@ def booking_completed(item,sessions):
         (not sources or not s['session_id'].startswith(sources)) and
         (not sources or s['entry']['day']>=item['date']) and
         s.get('first_event_id',s.get('id',0))>item['cutoff'] and s['entry']['day']>=item['created_day'] and
-        tuple(normalize_path(s['entry']['path']))==key)
+        key in (tuple(normalize_path(s['entry']['path'])),tuple(normalize_path(allocation_path(s['entry'])))))
 
 
 class StudyAgenda:
@@ -118,7 +119,7 @@ class StudyAgenda:
             done=defaultdict(int)
             for s in historical_sessions:
                 e=s['entry']
-                if e['kind']=='bloco':done[(e['day'],tuple(normalize_path(e['path'])))]+=e['questions']
+                if e['kind']=='bloco':done[(e['day'],tuple(normalize_path(allocation_path(e))))]+=e['questions']
             latest_ids={r['plan']['date']:r['id'] for r in captures}
             return [{'id':latest_ids[day],'plan':plan} for day,plan in
                     completed_daily_plans([{'data':r} for r in captures],done).items()]
@@ -140,7 +141,7 @@ class StudyAgenda:
         for s in practice_context(view.get('agenda',{}),view['date'],view['sessions'])['ordinary_sessions']:
             e=s['entry']
             if e['day']==view['date'] and e['kind']=='bloco':
-                key=tuple(normalize_path(e['path']))
+                key=tuple(normalize_path(allocation_path(e)))
                 actual[key]=actual.get(key,0)+e['questions']
                 credited[key]=credited.get(key,0)+view['plan'].get('allocation_credits',{}).get(s['session_id'],e['questions'])
         payload={'kind':'daily_schedule','plan':{'date':view['date'],'items':[

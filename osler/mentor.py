@@ -136,8 +136,9 @@ def study_recommendations(correction, areas, coverage, checkin, week, today, *, 
     gap = coverage.get('high_incidence_low_practice',0)
     never = coverage.get('incident_unpracticed',0)
     if gap or never:
-        add('coverage','Proteger tempo para lacunas do conteúdo',
-            f"{gap} temas com alta incidência e pouca prática; {never} temas de incidência específica sem questões registradas (os grupos podem se sobrepor).", 'Temas em atenção')
+        detail = (f"{gap} {'tema muito cobrado ainda tem' if gap==1 else 'temas muito cobrados ainda têm'} pouca prática."
+                  if gap else f"{never} {'tema que cai nas suas bancas ainda está' if never==1 else 'temas que caem nas suas bancas ainda estão'} sem prática.")
+        add('coverage','Abra espaço para temas pouco praticados',detail,'Temas em atenção')
     else:
         add('coverage','Manter espaço para temas novos',
             'Não confunda ausência de lacunas com domínio: temas sem incidência específica ou histórico completo continuam desconhecidos. Preserve a cota de novos e consulte o catálogo.', 'Temas em atenção')
@@ -187,6 +188,13 @@ def mentor_report(service, view, results, targets, records, cards):
                     offset=(_date(day)-_date(r['end'])).days-1)} for r in checkins[:8]]
     readiness = exam_readiness(day,results,targets,view['profile']['target_accuracy'])
     recommendations = study_recommendations(correction,priorities['areas'],priorities['coverage'],checkin,week,view['plan'],previous=previous)
+    focus = coverage.get('focus')
+    if focus:
+        titles = {'reinforce':'Reforce','start':'Comece por','measure':'Confira seu acerto em','review':'Revise'}
+        recommendations.insert(0, {'id':'topic_focus','title':titles[focus['action']]+' '+focus['path'][-1],
+                                   'detail':focus['reason']+'.','route':'Tema','topic':focus})
+    recoveries = sorted((r for r in priorities['errors'] if r['recovered']),
+                        key=lambda r:(-r['post_error_questions'],r['path']))
     weekly=view['agenda'].get('weekly_routine')
     cycles=None
     if view['profile']['review_strategy']=='coverage_v3':
@@ -206,6 +214,8 @@ def mentor_report(service, view, results, targets, records, cards):
     return {'week':week,'previous':previous,'readiness':readiness,'correction':correction,
             'priorities':priorities,'checkin':checkin,'recommendations':recommendations,'time_history':time_history,
             'weekly_routine':weekly,'coverage_cycles':cycles,'exam_coverage':coverage,
+            'recoveries':[{'path':r['path'],'n':r['post_error_questions'],'correct':r['post_error_correct']}
+                          for r in recoveries[:12]],
             'area_training':area_training_summary(day,results),
             'card_remaining':cards['remaining'] if cards['active'] else None,
             'today_target':view['plan']['target_questions']}
