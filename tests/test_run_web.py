@@ -258,6 +258,59 @@ def test_react_screens_share_storage_and_require_authenticated_writes(scenario):
         assert client.post('/api/study/library/preview', json={}).status_code == 401
 
 
+def test_progress_history_distinguishes_completion_partial_and_no_saved_plan(scenario):
+    from osler.study_models import StudyEntry
+
+    service = AdaptiveService(Repository(scenario))
+    now = today_local()
+    day = (now-timedelta(days=1)).isoformat()
+    empty_day = (now-timedelta(days=120)).isoformat()
+    topics = service.catalog(now.isoformat())[0][:3]
+    service.agenda.append({'kind':'daily_schedule', 'plan':{'date':day, 'items': [
+        {'topic_id': row['topic_id'], 'questions':10, 'path':row['path']} for row in topics[:2]
+    ]}},service.agenda.token())
+    service.store.save_batch([(f'progress-list-{i}', StudyEntry(topic['path'],day,n,correct=n-1), 0)
+                              for i, (topic, n) in enumerate(zip(topics, (12, 4, 3)))])
+    token = service.agenda.token()
+    with TestClient(run_web.create_app(run_web.Config(local=scenario))) as client:
+        response = client.get('/api/study/progress/history', params={'day':day})
+        assert response.status_code == 200, response.text
+        row, = response.json()['days']
+        assert row['saved_plan']
+        assert [(p['planned'],p['volume'],p['remaining']) for p in row['planned']] == [(10,12,0),(10,4,6)]
+        assert row['planned'][0]['status'] == 'done'
+        assert row['planned'][1]['status'] != 'done'
+        assert any(item['path'] == topics[2]['path'] for item in row['other'])
+        unrecorded, = client.get('/api/study/progress/history', params={'day':empty_day}).json()['days']
+        assert not unrecorded['saved_plan'] and not unrecorded['planned']
+        assert client.get('/api/study/progress/history?period=week&offset=7').status_code == 200
+    assert service.agenda.token() == token
+
+
+def test_progress_accuracy_uses_exact_questions_and_counts_mock_once(tmp_path):
+    from osler.mock_exams import MockExam, MockExams
+    from osler.study_models import StudyEntry
+
+    repo = Repository(tmp_path)
+    service = AdaptiveService(repo)
+    day = today_local().isoformat()
+    topic = ['Clínica Médica', 'Tema de teste']
+    service.store.save_batch([
+        ('small', StudyEntry(topic,day,1,correct=0), 0),
+        ('large', StudyEntry(topic,day,99,correct=90), 0),
+        ('approximate', StudyEntry(topic,day,20,percent=80), 0),
+        ('mock-converted', StudyEntry(topic,day,5,correct=2), 0),
+    ])
+    MockExams(repo).save(MockExam(day,40,30,topics=[{'path':topic,'questions':5,'correct':2}]))
+    with TestClient(run_web.create_app(run_web.Config(local=tmp_path))) as client:
+        summary = client.get('/api/study/progress/summary?source=all&days=365').json()['current']
+        assert summary == {'volume':160,'n':140,'correct':120,'errors':20,'accuracy':pytest.approx(12000/140)}
+        rows = client.get('/api/study/progress/breakdown?dimension=topic&order=errors').json()['rows']
+        row, = rows
+        assert row['n'] == 105 and row['correct'] == 92 and row['errors'] == 13
+        assert client.get('/api/study/progress/breakdown?order=contact').status_code == 200
+
+
 def test_area_institution_preview_changes_only_the_selected_training(scenario):
     service = AdaptiveService(Repository(scenario))
     today = today_local()

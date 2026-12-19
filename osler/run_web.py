@@ -222,6 +222,10 @@ def _month(service, view, today, reference):
     horizon = max(1, min(548, (dates[-1]-today).days+1))
     notes, rest, blocks, rplus = calendar_activity(service, view, today, horizon, mock_dates,
                                                    MockExams(service.repository).active())
+    for row in service.agenda.daily_plans():
+        day = row['plan']['date']
+        if dates[0].isoformat() <= day < today.isoformat() and row['plan']['items'] and not notes[day]:
+            notes[day].append('Plano salvo')
     return [{'day': d.isoformat(), 'label': date_label(d.isoformat()),
              'outside': d.month != reference.month, 'rest': d.isoformat() in rest,
              'activities': list(dict.fromkeys(notes[d.isoformat()])),
@@ -325,7 +329,7 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
 
     from .run_features import feature_routes
     api.include_router(feature_routes(lambda write=False: _service(config, write=write),
-                                      authenticated, write_access))
+                                      authenticated, write_access, allow_writes=config.allow_writes))
 
     bundle = ROOT/'web'/'dist'
     if (bundle/'assets').is_dir():

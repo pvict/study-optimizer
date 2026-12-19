@@ -11,12 +11,13 @@ CARD_LIMIT = 4
 MAX_REPLAN_DAYS = 90
 
 
-def overdue_activities(service, view, results=None):
+def overdue_activities(service, view, results=None, *, context=None):
     day = view['date']
     plan = view['plan']
     if plan.get('not_started'):
         return []
-    context = service.replanning(day, view=view)
+    if context is None:
+        context = service.replanning(day, view=view)
     bookings = {r['topic_id']: r for r in context['rows']}
     today_ids = {r['topic_id'] for r in plan['items'] + plan.get('optional_items', [])}
     entries = []

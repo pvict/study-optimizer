@@ -32,6 +32,7 @@ from .planner_service import today_local, valid_date
 from .practical_reduction import PracticalReductionService
 from .recovery import RecoveryService
 from .rplus import RPlusService, RPlusSettings
+from . import progress_report
 from .study_attention import attention_filter, attention_overview
 from .study_feedback import result_feedback
 from .study_models import AdaptiveProfile, StudyEntry
@@ -42,6 +43,8 @@ Int = Annotated[int, Field(strict=True, ge=0, le=1_000_000)]
 Text = Annotated[str, Field(min_length=1, max_length=200)]
 Day = Annotated[str, Field(pattern=r'^\d{4}-\d{2}-\d{2}$')]
 StudyMode = Literal['novas', 'repetidas', 'mistas']
+ProgressSource = Literal['all', 'lists', 'new', 'mixed', 'repeated', 'exam', 'area', 'rplus']
+ProgressPeriod = Literal['7', '30', '90', '365']
 
 
 class Input(BaseModel):
@@ -520,7 +523,7 @@ def _document_bytes(payload):
         raise HTTPException(422, 'Não foi possível ler este arquivo. Selecione o original novamente.') from None
 
 
-def feature_routes(storage, authenticate, write_access):
+def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
     router = APIRouter(prefix='/api/study', dependencies=[Depends(authenticate)])
     write = [Depends(write_access)]
     previews = Previews()
@@ -1007,6 +1010,35 @@ def feature_routes(storage, authenticate, write_access):
                 coverage = forecast.get('coverage')
             return {'rows': confidence, 'total': len(rows), 'day': today, 'areas': areas,
                     'coverage': coverage}
+        return run(read)
+
+    @router.get('/progress/summary')
+    def progress_summary(days: ProgressPeriod = '7', source: ProgressSource = 'all'):
+        today = today_local().isoformat()
+        return run(lambda s: progress_report.summary(s, today, int(days), source))
+
+    @router.get('/progress/breakdown')
+    def progress_breakdown(days: ProgressPeriod = '30', source: ProgressSource = 'all',
+                           dimension: Literal['area', 'topic'] = 'area',
+                           order: Literal['adjusted', 'errors', 'rate', 'practice', 'contact'] = 'adjusted',
+                           search: str = Query('', max_length=160), area: str = Query('', max_length=160),
+                           minimum: int = Query(0, ge=0, le=1000), page: int = Query(1, ge=1, le=10000)):
+        today = today_local().isoformat()
+        return run(lambda s: progress_report.breakdown(s, today, int(days), source, dimension, order, minimum, search, area, page))
+
+    @router.get('/progress/history')
+    def progress_history(period: Literal['day', 'week'] = 'day', day: Day | None = None,
+                         offset: int = Query(0, ge=0, le=7)):
+        from .planning import _date
+        today = today_local().isoformat()
+        end = day or (_date(today) - timedelta(days=offset)).isoformat()
+
+        def read(s):
+            valid_date(end, past=True)
+            reference = _date(end)
+            start = reference - timedelta(days=reference.weekday()) if period == 'week' else reference
+            last = min(_date(today), start + timedelta(days=6)) if period == 'week' else reference
+            return {**progress_report.history(s, today, start.isoformat(), last.isoformat()), 'writes': allow_writes}
         return run(read)
 
     @router.get('/performance')

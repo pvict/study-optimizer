@@ -314,6 +314,31 @@ input[aria-invalid="true"] {border-color: var(--danger)}
 .study-chart figcaption {font-size: .95rem; font-weight: 620; margin-block: 8px}
 .study-chart svg {display: block; width: min(100%, 820px); height: auto}
 .study-chart svg text {fill: var(--muted); font: 17px Manrope, sans-serif}
+.progress-section {gap: 18px}
+.progress-toolbar {display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: space-between; align-items: end}
+.progress-toolbar > label {min-width: min(100%, 180px)}
+.progress-metrics {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px}
+.progress-metrics > div {display: grid; gap: 3px; align-content: start; background: var(--base); border-radius: 12px; padding: 14px}
+.progress-metrics strong {font-size: clamp(1.6rem, 4vw, 2.3rem); font-variant-numeric: tabular-nums; line-height: 1.2}
+.progress-metrics > div:first-child strong {color: var(--accent)}
+.progress-ranking {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 12px}
+.progress-rank {display: grid; align-content: start; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0}
+.progress-rank-top, .progress-rank-bottom {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px}
+.progress-value {color: var(--accent); font-variant-numeric: tabular-nums}
+.progress-rank progress {height: 5px; width: 100%}
+.progress-days {display: grid; gap: 8px}
+.progress-day-summary {display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; width: 100%}
+.day-preview > .progress-day {margin-top: 10px}
+.progress-day h3 {margin-block-end: 6px}
+.progress-day .progress-activity-heading {flex-wrap: wrap; gap: 6px 12px; margin-bottom: 4px}
+.progress-day .progress-activity-heading h3 {margin: 0}
+.progress-day .progress-activity-list {list-style: none; display: grid; gap: 6px; padding: 0; margin: 0}
+.progress-activity-list:empty {display: none}
+.progress-activity-row {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 14px; background: var(--base); border-radius: 10px; padding: 8px 11px}
+.progress-row-actions {display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px}
+.progress-status {font-size: .8rem; padding: 3px 7px; border-radius: 6px; background: var(--card); color: var(--muted)}
+.progress-status.overdue {color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--card))}
+.progress-status.done, .progress-status.rescheduled {color: var(--accent); background: var(--tint)}
 .chart-grid {stroke: var(--line)}
 .chart-series, .chart-legend li {--series: var(--accent)}
 .chart-series.secondary, .chart-legend .secondary {--series: var(--ink)}

@@ -181,7 +181,7 @@ export function RoutineForm({compact = false, onSaved, onBusy}) {
   }}</Load>;
 }
 
-export function ExtraList({day, initialTopic, onClose, onSaved}) {
+export function ExtraList({day, initialTopic, initialQuestions, onClose, onSaved}) {
   const context = useResource(`day?day=${day}`);
   const catalog = useResource('catalog');
   const [section, setSection] = useState('extra');
@@ -192,13 +192,14 @@ export function ExtraList({day, initialTopic, onClose, onSaved}) {
       value={section} onChange={value => {if (!busy) setSection(value);}}/>
     <Load resource={context}>{data => section === 'extra'
       ? <Load resource={catalog}>{catalogData => <ExtraForm data={data} topics={catalogData.topics}
-        initialTopic={initialTopic} onCancel={onClose} onBusy={setBusy} onSaved={() => done('Tema adicionado ao plano.')}/>}</Load>
+        initialTopic={initialTopic} initialQuestions={initialQuestions} onCancel={onClose} onBusy={setBusy}
+        onSaved={() => done('Tema adicionado ao plano.')}/>}</Load>
       : <GroupForm data={data} onCancel={onClose} onBusy={setBusy} onSaved={() => done('Resultados dos subtemas salvos.')}/>}
     </Load>
   </Modal>;
 }
 
-function ExtraForm({data, topics, initialTopic = '', onCancel, onBusy, onSaved}) {
+function ExtraForm({data, topics, initialTopic = '', initialQuestions = 20, onCancel, onBusy, onSaved}) {
   const [topic, setTopic] = useState(initialTopic);
   return <ReviewForm onCancel={onCancel} onBusy={onBusy} onSaved={onSaved} label="Adicionar ao plano" reviewLabel="Ver prévia"
     prepare={f => ({day: data.day, topic_id: topic, questions: num(f, 'questions'),
@@ -207,7 +208,7 @@ function ExtraForm({data, topics, initialTopic = '', onCancel, onBusy, onSaved})
     summary={p => <p><strong>{topics.find(t => t.id === p.topic_id)?.path.at(-1)}</strong> · {p.questions} questões
       {p.over_limit && ' · além dos limites do plano'}</p>}>
     <TopicPicker topics={topics} value={topic} onChange={setTopic} all/>
-    <NumberField label="Questões extras" name="questions" min={1} defaultValue={20} required/>
+    <NumberField label="Questões extras" name="questions" min={1} defaultValue={initialQuestions} required/>
     <Toggle label="Permitir ultrapassar os limites do dia" name="over_limit"/>
   </ReviewForm>;
 }

@@ -7,6 +7,7 @@ import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
 import {OverdueCard, OverduePlanner} from './overdue.jsx';
 import {Progress} from './progress.jsx';
+import {AgendaDayActivity} from './progress-dashboard.jsx';
 import {Recovery, Replanning, Settings} from './settings.jsx';
 import {Button, ConfirmAction, Details, Field, Metrics, Tabs, integer, percentLabel, request, study} from './study-ui.jsx';
 import './styles.css';
@@ -63,7 +64,7 @@ function NavItem({id, path, label, current, onClick, collapsed}) {
 }
 
 function Month({month, large = false, moveMonth, onAdjust, onOpenToday, onOpenRPlus, referenceDay = '',
-  mode = 'month', onModeChange}) {
+  mode = 'month', onModeChange, activityActions}) {
   const [hover, setHover] = useState(null);
   const [selected, setSelected] = useState(null);
   if (!month) return <p className="muted" role="status">Carregando calendário…</p>;
@@ -100,7 +101,8 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, onOpenRP
         {mode === 'rplus' ? <time dateTime={cell.day}>{cell.label}</time>
           : <Button aria-pressed={choice === cell.day} onClick={() => setSelected(cell.day)}>{cell.label}</Button>}
         <div>{mode === 'rplus' ? cell.rplus.map(line => <small key={line}>{line}</small>)
-          : <small>{cell.rplus?.[0] || cell.activities[0] || (cell.rest ? 'Descanso' : 'Sem atividades previstas')}</small>}</div>
+          : <small>{cell.rplus?.[0] || cell.activities[0] || (cell.rest ? 'Descanso'
+            : cell.day < month.today ? 'Sem atividades registradas' : 'Sem atividades previstas')}</small>}</div>
       </li>)}</ul> : <p className="muted">Nenhum treino R+ previsto ou registrado neste mês.</p>}
       {mode === 'rplus' && <Button className="text-button" onClick={onOpenRPlus}>Abrir treinos R+</Button>}
     </> : <div className="calendar" onKeyDown={e => {
@@ -123,6 +125,7 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, onOpenRP
     </div>}
     {active && mode !== 'rplus' && <div className="day-preview" id="day-preview">
       <strong>{active.label}{active.day > month.today && active.activities.length > 0 && ' · Previsão'}</strong>
+      {large && active.day < month.today ? <AgendaDayActivity day={active.day} {...activityActions}/> : <>
       {active.activities.length
         ? <ul>{(large ? active.activities : active.activities.slice(0, 4)).map(line => <li key={line}>{line}</li>)}
           {!large && active.activities.length > 4 && <li>Mais {active.activities.length-4} na agenda</li>}</ul>
@@ -138,6 +141,7 @@ function Month({month, large = false, moveMonth, onAdjust, onOpenToday, onOpenRP
         {onAdjust && <Button onClick={() => onAdjust(active.day)}>Ajustar este dia</Button>}
         {active.day === month.today && <Button onClick={onOpenToday}>Abrir plano de hoje</Button>}
       </div>}
+      </>}
     </div>}
   </div>;
 }
@@ -452,6 +456,8 @@ function App() {
   const [monthError, setMonthError] = useState('');
   const [block, setBlock] = useState(null);
   const [studySelection, setStudySelection] = useState(null);
+  const [activityOverdue, setActivityOverdue] = useState(null);
+  const [activityExtra, setActivityExtra] = useState(null);
   const [generation, setGeneration] = useState(0);
   const [toast, setToast] = useState('');
   const menu = useRef(null);
@@ -477,7 +483,7 @@ function App() {
       if (current) setSelectedMonth(value);
     }).catch(e => {if (current) setMonthError(e.message);});
     return () => {current = false;};
-  }, [reference, page, month?.month]);
+  }, [reference, page, month?.month, generation]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('ritmo-theme', theme);
@@ -538,6 +544,9 @@ function App() {
   const themeLabel = theme === 'dark' ? 'Modo claro' : 'Modo escuro';
   const collapseLabel = sidebarCollapsed ? 'Expandir menu' : 'Recolher menu';
   const updatingData = page === 'settings' && sub === 'data';
+  const activityActions = {generation, onStudy:setStudySelection, onArea:() => go('exams', 'area'),
+    onOpenCards:() => go('cards'), onExams:() => go('exams', 'schedule'), onOverdue:(ids, writes) => setActivityOverdue({ids, writes}),
+    onAdd:(day, item) => setActivityExtra({day,item})};
   return <>
     <a className="skip" href="#main-content">Ir para o conteúdo</a>
     <div className="mobile">
@@ -576,11 +585,11 @@ function App() {
             : calendarError && !reference ? <p role="alert">{calendarError} <button className="button" onClick={loadMonth}>Tentar novamente</button></p>
             : <Month key={`${shownMonth?.month}:${agendaDay}`} month={shownMonth} large moveMonth={moveMonth}
               referenceDay={agendaDay} mode={agendaMode} onModeChange={setAgendaMode} onAdjust={shownMonth?.writes ? setAdjust : null}
-              onOpenToday={() => go('today')} onOpenRPlus={() => go('exams', 'rplus')}/>}
+              onOpenToday={() => go('today')} onOpenRPlus={() => go('exams', 'rplus')} activityActions={activityActions}/>}
         </section>
         <div className="agenda-tools"><Replanning onSaved={changed} onExams={() => go('exams', 'schedule')}/></div>
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
-        : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onStudy={setStudySelection} onSaved={changed} generation={generation}/>
+        : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onSaved={changed} {...activityActions}/>
         : page === 'cards' ? <Flashcards onSaved={changed}/>
         : page === 'settings' ? <Settings section={sub || 'routine'}
           onSectionChange={tab => go('settings', tab === 'routine' ? '' : tab)} onSaved={changed}/>
@@ -594,6 +603,11 @@ function App() {
       setData(next); setToast('Resultado salvo.'); loadMonth();
     }}/>}
     {studySelection && <StudyRecord selection={studySelection} onClose={() => setStudySelection(null)} onSaved={changed}/>}
+    {activityOverdue && <OverduePlanner initialIds={activityOverdue.ids} canWrite={activityOverdue.writes}
+      onClose={() => setActivityOverdue(null)} onArea={() => {setActivityOverdue(null); go('exams','area');}}
+      onSaved={() => {setActivityOverdue(null); changed('Atrasos reagendados.');}}/>}
+    {activityExtra && <ExtraList day={activityExtra.day} initialTopic={activityExtra.item.topic_id}
+      initialQuestions={activityExtra.item.remaining} onClose={() => setActivityExtra(null)} onSaved={changed}/>}
     {adjust && <DayAdjust day={adjust} onClose={() => setAdjust(null)} onSaved={changed}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;

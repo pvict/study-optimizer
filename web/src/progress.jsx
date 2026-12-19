@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {CoverageMentor} from './coverage.jsx';
 import {TrendChart} from './study-chart.jsx';
 import {ExtraList, ResultsList} from './study-day.jsx';
+import {ActivityHistory, PerformanceBreakdown, PerformanceOverview} from './progress-dashboard.jsx';
 import {
   Button, Choose, ConfirmAction, Details, Field, Load, Metrics, NumberField, PageTable, Pager, ReviewForm, Section,
   Tabs, Toggle, dayLabel, fold, integer, labelPath, num, percentLabel, study, useResource,
@@ -9,16 +10,27 @@ import {
 
 const attentionGroups = ['Atenção', 'Pouca prática e alta incidência', 'Fora do intervalo', 'Nunca praticados', 'Sem contato', 'Todos'];
 
-export function Progress({onStudy, onSaved, generation, initialTab = 'history'}) {
+const more = [['topics','Catálogo de temas'], ['results','Gerenciar registros'], ['detailed','Histórico e cenários'],
+  ['errors','Erros abertos'], ['goal','Minha meta']];
+
+export function Progress({onStudy, onSaved, generation, initialTab = 'history', ...activityActions}) {
   const [section, setSection] = useState(initialTab);
+  const extraSection = more.some(([id]) => id === section);
   return <>
     <header><h1>Progresso</h1></header>
     <div className="stack">
-      <Tabs label="Progresso" value={section} onChange={setSection} items={[
-        ['history', 'Evolução'], ['attention', 'Temas em atenção'], ['topics', 'Temas'], ['mentor', 'Mentor'],
-        ['results', 'Registros'], ['errors', 'Erros abertos'], ['goal', 'Minha meta'],
+      <Tabs label="Progresso" value={extraSection ? 'more' : section} onChange={setSection} items={[
+        ['history', 'Evolução'], ['performance', 'Desempenho'], ['activity', 'Por dia'], ['attention', 'Em atenção'],
+        ['mentor', 'Mentor'], ['more', 'Mais'],
       ]}/>
-      {section === 'history' && <Evolution/>}
+      {(section === 'more' || extraSection) && <Tabs label="Outras opções de progresso"
+        items={more} value={section} onChange={setSection}/>}
+      {section === 'more' && <p className="muted">Selecione uma opção para abrir.</p>}
+      {section === 'history' && <PerformanceOverview key={generation}/>}
+      {section === 'performance' && <PerformanceBreakdown onStudy={onStudy} onAttention={() => setSection('attention')} key={generation}/>}
+      {section === 'activity' && <ActivityHistory generation={generation} onStudy={onStudy}
+        onResults={() => setSection('results')} {...activityActions}/>}
+      {section === 'detailed' && <Evolution key={generation}/>}
       {section === 'attention' && <Attention onStudy={onStudy} key={generation}/>}
       {section === 'topics' && <TopicStats onStudy={onStudy} onSaved={onSaved} key={generation}/>}
       {section === 'mentor' && <Mentor onSaved={onSaved} onStudy={onStudy} generation={generation}/>}
