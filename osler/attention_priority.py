@@ -69,6 +69,9 @@ def rank_attention(rows, view, day, results=(), records=()):
         if recovered:
             exams = []
         exam_signal = min(.75, sum(recency(d) * (.09 if n is None else .12 + .025 * min(n, 5)) for d, n in exams))
+        improved=bool(followup and followup['improved'])
+        if improved and not recovered and (current-_date(followup['day'])).days<7:
+            exam_signal *= .4
         gap = .25 if row['incident_unpracticed'] else .12 if row['high_incidence_low_practice'] else 0
         difficulty = practice_signal + exam_signal + (.18 if row['marked_difficulty'] else 0)
         # Dados sem incidência individual recebem peso baixo e só aparecem
@@ -80,6 +83,8 @@ def rank_attention(rows, view, day, results=(), records=()):
             reasons.append('Dificuldade em questões recentes' if weak_days < 2 else f'Dificuldade em {weak_days} dias recentes')
         if exams:
             reasons.append('Erro em 1 treino ou simulado' if len(exams) == 1 else f'Erros em {len(exams)} treinos ou simulados')
+        if improved and not recovered:
+            reasons.append('Melhorou no reforço; falta revisão espaçada')
         if gap:
             reasons.append('Pouca prática registrada' if not row['never_practiced'] else 'Tema incidente ainda sem prática')
         if row['marked_difficulty']:

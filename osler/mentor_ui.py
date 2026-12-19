@@ -11,6 +11,13 @@ from .study_navigation_ui import go_view
 
 
 def _open_route(route, action):
+    if route=='Tema':
+        route='Temas em atenção'
+    if route=='Resultados':
+        route='Simulados'
+    if route in {'Configuração e dados','Minhas provas'}:
+        st.session_state['study_settings_section']='Minhas provas' if route=='Minhas provas' else 'Meta e rotina'
+        route='Ajustes'
     if route=='Simulados' and action in {'feedback','feedback_details'}:
         st.session_state['mock_tab_pending']='Correção'
     if route=='Temas em atenção' and action=='coverage':
@@ -89,7 +96,9 @@ def _recommendations(report):
             st.write(action['detail'])
             if action['route']!='Mentor':
                 label={'Meu dia':'Abrir plano de hoje','Simulados':'Abrir simulados','Calendário':'Ver reforços no calendário',
-                       'Temas em atenção':'Ver lacunas do conteúdo'}[action['route']]
+                       'Temas em atenção':'Ver lacunas do conteúdo','Tema':'Ver prioridades',
+                       'Resultados':'Abrir resultados',
+                       'Configuração e dados':'Ajustar rotina','Minhas provas':'Abrir provas-alvo'}.get(action['route'],'Abrir')
                 st.button(label,key='mentor_action_'+action['id'],on_click=_open_route,args=(action['route'],action['id']))
         if len(report['recommendations'])>3:
             with st.expander('Outras orientações'):

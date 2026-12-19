@@ -4,7 +4,8 @@ import {
   Tabs, Toggle, TopicPicker, dayLabel, fold, labelPath, num, opt, optionalNum, percentLabel, study, useResource,
 } from './study-ui.jsx';
 
-const examTypes = [['prova_anterior', 'Prova anterior'], ['simulado_cursinho', 'Simulado de cursinho'], ['outro', 'Outro']];
+const examTypes = [['prova_anterior', 'Prova anterior'], ['prova_oficial', 'Prova oficial realizada'],
+  ['simulado_cursinho', 'Simulado de cursinho'], ['outro', 'Outro']];
 const weekDays = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
 const areas = ['Clínica Médica', 'Clínica Cirúrgica', 'Pediatria', 'Ginecologia e Obstetrícia', 'Preventiva & Social'];
 
@@ -26,7 +27,8 @@ export function Exams({onSaved, initialTab = 'results', linkedArea}) {
           <Button primary onClick={() => setRecord({})}>Registrar simulado</Button>
         }>
           <PageTable rows={data.results} columns={[
-            ['Prova ou treino', r => <><strong>{r.exam.name}</strong><small>{r.exam.practice_id ? 'Treino por área' : 'Simulado completo'}</small></>],
+            ['Prova ou treino', r => <><strong>{r.exam.name}</strong><small>{r.exam.practice_id ? 'Treino por área'
+              : r.exam.kind === 'prova_oficial' ? 'Prova oficial' : 'Simulado completo'}</small></>],
             ['Data', r => dayLabel(r.exam.day)],
             ['Resultado', r => `${r.exam.correct}/${r.exam.questions} · ${percentLabel(100*r.exam.correct/r.exam.questions)}`],
             ['Ações', r => <div className="button-list">
@@ -209,9 +211,11 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
   const [busy, setBusy] = useState(false);
   const close = () => {setRecord(null); setMove(null); setSeries(false);};
   const banks = [...new Set([...(old.institutions || []), ...data.targets.map(row => row.target.institution)])];
-  const seriesLabel = data.area ? 'Configurar rodízio' : 'Programar rodízio';
+  const ending = old.end && old.end <= new Date(Date.parse(data.day) + 14 * 86400000).toISOString().slice(0, 10);
+  const seriesLabel = ending ? 'Estender rodízio' : data.area ? 'Configurar rodízio' : 'Programar rodízio';
   return <Section title="Rodízio por grande área" actions={<Button onClick={() => setSeries(true)}>{seriesLabel}</Button>}>
     {old.institutions?.length > 0 && <p className="muted">{old.institutions.join(' · ')}</p>}
+    {old.end && <small>Rodízio programado até {dayLabel(old.end)}.</small>}
     <PageTable rows={upcoming} columns={[
       ['Data', row => dayLabel(row.date)], ['Treino', row => `${row.institution} · ${row.area}`], ['Questões', row => row.questions],
       ['Ações', row => <div className="button-list">
@@ -232,7 +236,9 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
           defaultValue={old.institutions?.join('\n') || ''}/></Field>
         <div className="fields">
           <Field label="Início" name="first" type="date" defaultValue={old.first || data.day} required/>
-          <Field label="Até" name="end" type="date" defaultValue={old.end || data.end} max={data.end} required/>
+          <Field label="Até" name="end" type="date" defaultValue={ending
+            ? [data.end, new Date(Date.parse(old.end) + 28 * 86400000).toISOString().slice(0, 10)].sort()[0]
+            : old.end || data.end} max={data.end} required/>
           <NumberField label="Treinos na semana" name="frequency" min={1} max={2} defaultValue={old.frequency || 2} required/>
           <NumberField label="Questões por treino" name="questions" min={1} max={100} defaultValue={old.questions || 20} required/>
         </div>
@@ -314,8 +320,15 @@ function AreaPreview({preview, data, revise, busy}) {
 function Corrections({data, selection, setSelection, onSaved}) {
   const catalog = useResource(selection ? 'catalog' : null);
   const errors = useResource(selection ? `exams/errors?key=${encodeURIComponent(selection)}` : null);
+  const withoutPlan = data.corrections.filter(row => row.exam_key && row.needs_details && !row.stale);
   return <div className="stack">
     <Section title="Temas errados e reforço" className="exam-correction">
+      {withoutPlan.length > 0 && <Details title={`${withoutPlan.length} ${withoutPlan.length === 1 ? 'resultado precisa de reforço' : 'resultados precisam de reforço'}`}>
+        <PageTable rows={withoutPlan} columns={[
+          ['Resultado', row => row.name], ['Data', row => dayLabel(row.source_day)],
+          ['Ação', row => <Button onClick={() => setSelection(row.exam_key)}>Revisar temas</Button>],
+        ]}/>
+      </Details>}
       <Choose label="Escolher simulado ou treino" placeholder="Selecione um resultado" value={selection}
         options={data.results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
         onChange={event => setSelection(event.target.value)}/>
@@ -349,7 +362,8 @@ function ErrorList({context, topics, onSaved}) {
     searchRef.current?.focus();
   }
   return <ReviewForm prepare={() => ({key: context.exam.exam_key, version: context.exam.version, annotation_id: context.annotation_id,
-    token: context.token, errors: rows.map(r => ({path: r.path, errors: r.errors === '' || r.errors == null ? null : Number(r.errors)}))})}
+    token: context.token, errors: rows.map(r => ({path: r.path, errors: r.errors === '' || r.errors == null ? null : Number(r.errors),
+      cause: r.cause || null}))})}
     save={p => study('exams/errors', p)} label="Salvar temas errados" summary={p => <p>{p.errors.length} temas anotados.</p>}
     onSaved={onSaved}>
     {context.stale && <p className="notice">O resultado mudou. Revise os temas errados para atualizar a correção.</p>}
@@ -387,6 +401,9 @@ function ErrorList({context, topics, onSaved}) {
             <td><details className="exam-error-topic">
               <summary><span>{row.path.at(-1)}</span><span className="chevron" aria-hidden="true"/></summary>
               <small>{labelPath(row.path)}</small>
+              <Choose label="Motivo do erro (opcional)" value={row.cause || ''}
+                options={[[ '', 'Sem motivo informado' ], ...Object.entries(context.causes || {})]}
+                onChange={e => setRows(previous => previous.map(value => value.id === row.id ? {...value, cause: e.target.value} : value))}/>
             </details></td>
             <td><input type="number" inputMode="numeric" min={1} max={1000000} step={1}
               aria-label={`Quantidade de erros (opcional): ${labelPath(row.path)}`} value={row.errors ?? ''} placeholder="—"
@@ -403,13 +420,27 @@ function ErrorList({context, topics, onSaved}) {
 }
 
 function CorrectionSchedule({data, selection, onSaved}) {
+  const [hasUnassigned, setHasUnassigned] = useState(false);
   return <Details title="Distribuir a prática dos erros">
-    <ReviewForm prepare={f => study('exams/correction/preview', {
-      exam_keys: [...new Set([selection, ...f.getAll('other')])], start: f.get('start'), questions: num(f, 'questions'),
-    })} save={p => study('exams/correction/apply', {preview: p.preview})} label="Aplicar reforço" reviewLabel="Ver prévia"
+    <ReviewForm prepare={async f => {
+      const result = await study('exams/correction/preview', {
+        exam_keys: [...new Set([selection, ...f.getAll('other')])], start: f.get('start'), questions: num(f, 'questions'),
+        reorder: f.has('reorder'),
+      });
+      setHasUnassigned(result.unassigned.length > 0);
+      return result;
+    }} save={p => study('exams/correction/apply', {preview: p.preview})} label="Aplicar reforço" reviewLabel="Ver prévia"
+    disableConfirm={hasUnassigned}
     summary={p => <>
-      {p.unassigned.length > 0 && <p className="notice">Há temas sem vaga. Antecipe a data ou ajuste a carga.</p>}
-      <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data', r => dayLabel(r.date)], ['Questões', r => r.questions]]}/>
+      <Metrics items={[[ 'Até 7 dias', p.timing.within_7 ], ['Até 14 dias', p.timing.within_14 ],
+        ['Antecipados', p.timing.advanced], ['Adiados', p.timing.later]]}/>
+      <small>Temas no quarto mais prioritário com vaga em até 14 dias · {p.timing.priority_before_14} antes · {p.timing.priority_after_14} na prévia</small>
+      {p.unassigned.length > 0 && <Details title={`${p.unassigned.length} temas sem vaga`} open>
+        <p>Antecipe a data ou ajuste a carga para encaixar todos os temas.</p>
+        <PageTable rows={p.unassigned} columns={[[ 'Tema', r => r.path.at(-1) ], ['Motivo', r => r.reason]]}/>
+      </Details>}
+      <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data anterior', r => dayLabel(r.previous_date)],
+        ['Nova data', r => dayLabel(r.date)], ['Questões', r => r.questions], ['Dias desde o erro', r => r.days_since_error]]}/>
     </>} onSaved={() => onSaved('Reforço dos erros agendado.')}>
       <div className="fields">
         <Field label="Primeiro dia de prática" name="start" type="date" min={data.day} max={data.end} defaultValue={data.day} required/>
@@ -418,6 +449,9 @@ function CorrectionSchedule({data, selection, onSaved}) {
       <Details title="Incluir outros resultados">
         {data.results.filter(r => r.exam_key !== selection && r.exam.correct < r.exam.questions).map(r =>
           <Toggle key={r.exam_key} name="other" value={r.exam_key} label={r.exam.name}/>)}
+      </Details>
+      <Details title="Opções da distribuição">
+        <Toggle label="Redistribuir também as reservas futuras pela ordem de prioridade" name="reorder"/>
       </Details>
     </ReviewForm>
   </Details>;

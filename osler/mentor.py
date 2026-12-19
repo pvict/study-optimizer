@@ -189,6 +189,15 @@ def mentor_report(service, view, results, targets, records, cards):
     readiness = exam_readiness(day,results,targets,view['profile']['target_accuracy'])
     recommendations = study_recommendations(correction,priorities['areas'],priorities['coverage'],checkin,week,view['plan'],previous=previous)
     focus = coverage.get('focus')
+    pending_targets=[r['target'] for r in targets if 0<=(_date(day)-_date(r['target']['exam_date'])).days<=45
+                     and not any(e['day']==r['target']['exam_date'] and
+                                 _institution(e['institution'])==_institution(r['target']['institution'])
+                                 for e in readiness['exams'])]
+    if pending_targets:
+        pending=max(pending_targets,key=lambda target:target['exam_date'])
+        recommendations.insert(0,{'id':'official_result','title':'Conferir o resultado de '+pending['institution'],
+            'detail':f"Se você fez a prova de {pending['exam_date'][8:10]}/{pending['exam_date'][5:7]}, registre o resultado para começar a correção.",
+            'route':'Resultados'})
     if focus:
         titles = {'reinforce':'Reforce','start':'Comece por','measure':'Confira seu acerto em','review':'Revise'}
         recommendations.insert(0, {'id':'topic_focus','title':titles[focus['action']]+' '+focus['path'][-1],

@@ -286,6 +286,20 @@ def operational_contact_due(state,profile,entries,as_of):
     """Retorno suficiente evita dose duplicada; não é evidência de domínio/estabilidade."""
     due=state.get('theme_review_due')
     if not due or state.get('manual_adverse') or state.get('registered_error'): return due
+    if profile.review_strategy=='coverage_v3' and profile.return_mode=='theme' and not (
+            state.get('reported_difficulty') or state.get('cards_reduced_day')):
+        rows=daily_evidence(entries,as_of,profile.min_block,profile.parameters.raw_low_threshold)
+        latest_day=rows[-1]['day'] if rows else None
+        if latest_day and latest_day>due:
+            latest=[row for row in rows if row['day']==latest_day]
+            sufficient=any(row['mode']=='repetidas' and row['exact']
+                           and row['n']>=max(8,profile.min_block) and row['rate']>=.8 for row in latest)
+            recent_failure=any(row['n']>=profile.min_block and row['rate']<profile.parameters.failure_threshold
+                               and (_date(latest_day)-_date(row['day'])).days<7 for row in rows)
+            if sufficient and not recent_failure:
+                # Consumo de carga e evidência independente têm relógios distintos.
+                pause=7 if state.get('incidence_strength',0)>=.2 else 14
+                return max(due,min(profile.exam_date,(_date(latest_day)+timedelta(days=pause)).isoformat()))
     daily=defaultdict(list)
     for e in entries:
         if e['kind']=='bloco' and e['day']<=as_of and abs((_date(e['day'])-_date(due)).days)<=COORDINATION_DAYS:

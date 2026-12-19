@@ -47,7 +47,7 @@ class MockExam:
         if self.score is not None:
             _number(self.max_score, 'Nota máxima', positive=True)
             _number(self.score, 'Nota', maximum=self.max_score)
-        if self.kind not in {'prova_anterior', 'simulado_cursinho', 'outro'}:
+        if self.kind not in {'prova_oficial', 'prova_anterior', 'simulado_cursinho', 'outro'}:
             raise ValueError('Escolha o tipo de simulado.')
         if self.conditions not in {'realista', 'nao_realista'} or type(self.unseen_questions) is not bool:
             raise ValueError('Informe as condições e se as questões eram inéditas.')

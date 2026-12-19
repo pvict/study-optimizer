@@ -298,7 +298,11 @@ function DataUpdates({onSaved}) {
           summary={p => <>
             <Metrics items={[[ 'Temas recebidos', p.received_rows ], ['Reconhecidos', p.matched_rows],
               ['Temas anteriores preservados', p.preserved_topics]]}/>
+            <small>Data usada para calcular o último contato · {dayLabel(p.observed_date)}</small>
             {p.duplicate_id && <p>Esta captura já consta no histórico.</p>}
+            {p.warnings?.length > 0 && <Details title="Avisos da captura">
+              <ul>{p.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+            </Details>}
             {(p.comparison || []).length > 0 && <Details title="Comparar dados dos temas">
               <PageTable columns={Object.keys(p.comparison[0]).map(key => [key, row => row[key]])} rows={p.comparison}/>
             </Details>}

@@ -30,6 +30,28 @@ def scenario(tmp_path):
     return folder
 
 
+def test_publish_today_saves_visible_plan_once_without_recording_questions(scenario):
+    from osler.study_models import AdaptiveProfile
+
+    service=AdaptiveService(Repository(scenario))
+    profile=service.store.profile()
+    service.store.save_profile(AdaptiveProfile(**{**profile['profile'],'review_strategy':'coverage_v3'}),profile['id'])
+    day=today_local().isoformat()
+    with TestClient(run_web.create_app(run_web.Config(local=scenario, allow_writes=True))) as client:
+        shown=client.get('/api/today').json()
+        assert shown['can_publish_day']
+        before=len(service.store.active(day))
+        headers={'X-Ritmo-Request':'1'}
+        args={'day':day,'token':shown['planning_token']}
+        response=client.post('/api/today/publish',params=args,json={},headers=headers)
+        assert response.status_code==200,response.text
+        after=client.get('/api/today').json()
+        assert not after['can_publish_day'] and after['blocks']==shown['blocks']
+        again=client.post('/api/today/publish',params={**args,'token':after['planning_token']},json={},headers=headers)
+        assert again.status_code==200
+        assert len([r for r in service.agenda.daily_plans() if r['plan']['date']==day])==1
+        assert len(service.store.active(day))==before
+
 def test_cloud_api_rejects_unsigned_wrong_issuer_and_other_account(monkeypatch, tmp_path):
     with TestClient(run_web.create_app(run_web.Config(audience='service', owner='owner@example.com'))) as client:
         assert client.get('/api/today').status_code == 401

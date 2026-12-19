@@ -76,18 +76,22 @@ def test_high_incidence_low_practice_requires_specific_incidence_and_is_visible_
     assert rows[1]['incidence_low_practice'] and rows[1]['incidences'][0]['value']==10
 
 
-def test_recent_recovery_clears_an_error_even_with_a_95_percent_goal():
+def test_recovery_requires_spaced_evidence_even_with_a_95_percent_goal():
     v=view([state('a',A)])
     v['profile']['target_accuracy']=95
-    exams=[result('case',topics=[error(A,8,5)])]
+    exams=[result('case',day='2026-10-04',topics=[error(A,8,5)])]
     assert home.priorities(v,[],exams,[])[0]['topic_id']=='a'
     v['sessions']=[{'session_id':'followup','entry':{'day':'2026-10-14','path':A,'kind':'bloco',
                                                       'mode':'novas','questions':25,'correct':22}}]
     after=home.priority_analysis(v,[],exams,[])
+    assert after['highlights'] and after['errors'][0]['improved'] and not after['errors'][0]['recovered']
+    v['sessions'].append({'session_id':'first-followup','entry':{'day':'2026-10-06','path':A,'kind':'bloco',
+                                                               'mode':'novas','questions':10,'correct':9}})
+    after=home.priority_analysis(v,[],exams,[])
     assert after['highlights']==[]
     saved_error,=after['errors']
     assert saved_error['recovered'] and saved_error['known_errors']==3
-    assert saved_error['post_error_correct']==22 and saved_error['post_error_questions']==25
+    assert saved_error['post_error_correct']==31 and saved_error['post_error_questions']==35
 
 
 def test_free_capacity_respects_quota_completed_grouped_and_pending_reservations():

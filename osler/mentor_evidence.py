@@ -37,7 +37,7 @@ def practice_status(blocks, profile, path, *, after=None):
     sample = max(20, minimum, profile.get('parameter_values', {}).get('sufficient_sample', 20))
     ordered = sorted(((d, n, k) for d, (n, k) in blocks.items() if not after or d > after), reverse=True)
     if not ordered:
-        return {'n':0, 'correct':0, 'weak':False, 'recovered':False, 'weak_days':0}
+        return {'n':0, 'correct':0, 'weak':False, 'improved':False, 'recovered':False, 'weak_days':0}
     last, latest_n, latest_correct = ordered[0]
     recent = [r for r in ordered if (_date(last) - _date(r[0])).days <= 21][:3]
     n = sum(row[1] for row in recent)
@@ -47,8 +47,15 @@ def practice_status(blocks, profile, path, *, after=None):
     # Um resultado mais recente suficientemente medido limita o peso de
     # desempenho antigo. A margem evita transformar um erro isolado em alerta.
     recent_good = latest_n >= minimum and latest_correct / latest_n >= floor
+    short_deficits = sum(count >= 6 and got / count < min(.7, floor) for _, count, got in recent)
+    supported_short_deficit = short_deficits >= 2 and wilson_interval(100 * correct / n, n)[1] < 100 * floor
     weak = sharp_drop or (not recent_good and (weak_days >= 2 or
+                          supported_short_deficit or
                           (n >= sample and wilson_interval(100 * correct / n, n)[1] < 100 * floor)))
-    recovered = n >= sample and correct / n >= floor and not weak and (
+    improved = n >= sample and correct / n >= floor and not weak and (
         latest_n < minimum or latest_correct / latest_n >= floor)
-    return {'n':n, 'correct':correct, 'weak':weak, 'recovered':recovered, 'weak_days':weak_days, 'day':last}
+    spaced = latest_n >= minimum and latest_correct / latest_n >= floor and any(
+        count >= minimum and got / count >= floor and (_date(last) - _date(day)).days >= 7
+        for day, count, got in recent[1:])
+    return {'n':n, 'correct':correct, 'weak':weak, 'improved':improved,
+            'recovered':improved and spaced, 'weak_days':weak_days, 'day':last}

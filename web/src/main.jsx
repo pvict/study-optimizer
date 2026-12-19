@@ -461,7 +461,23 @@ function App() {
   const [generation, setGeneration] = useState(0);
   const [toast, setToast] = useState('');
   const menu = useRef(null);
-  function loadToday() {setError(''); return api('today').then(setData).catch(e => setError(e.message));}
+  async function loadToday() {
+    setError('');
+    try {
+      let next = await api('today');
+      if (route() === 'today' && next.can_publish_day) {
+        try {
+          const saved = await request(`today/publish?day=${encodeURIComponent(next.day)}&token=${encodeURIComponent(next.planning_token)}`, {});
+          next = {...next, planning_token: saved.planning_token, can_publish_day: false};
+        } catch {
+          next = await api('today');
+        }
+      }
+      setData(next);
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
   function loadMonth() {setCalendarError(''); return api('agenda').then(setMonth).catch(e => setCalendarError(e.message));}
   useEffect(() => {
     if (page === 'agenda' && !month && !reference) loadMonth();
@@ -525,8 +541,10 @@ function App() {
   function changed(message) {
     setGeneration(value => value + 1);
     setToast(message);
-    if (page === 'today' || data) loadToday();
-    if (page === 'agenda' || month) loadMonth();
+    if (page === 'today') loadToday();
+    else setData(null);
+    if (page === 'agenda' || page === 'today') loadMonth();
+    else setMonth(null);
     setSelectedMonth(null);
   }
   function moveMonth(next, day = '') {

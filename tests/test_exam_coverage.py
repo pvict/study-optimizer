@@ -33,10 +33,13 @@ def test_coverage_never_credits_a_group_or_inherits_parent_incidence():
     }
     assert forecast_coverage(view, future, [dataset]) == [{
         'days': 30, 'until': '2027-01-05', 'scope': 1, 'new_direct': 0, 'new_grouped': 1,
-        'incident_without_slot': 0, 'potential_pct': 66.7,
+        'incident_without_slot': 0, 'potential_pct': 66.7, 'projected_complete_pct': 33.3,
     }]
     assert exam_coverage(view, [dataset], [])['practiced'] == 1
     rows[1]['question_exposure'] = 8
+    assert exam_coverage(view, [dataset], [])['incident_remaining'] == 1
+    assert exam_coverage(view, [dataset], [])['partial'] == 1
+    rows[1]['question_exposure'] = 10
     assert exam_coverage(view, [dataset], [])['incident_remaining'] == 0
 
 

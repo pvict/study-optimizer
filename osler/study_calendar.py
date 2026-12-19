@@ -39,6 +39,10 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
     for offset in range(days):
         if progress and (offset%7==0 or offset==days-1):progress(offset,days)
         day=(_date(start)+timedelta(days=offset)).isoformat()
+        if offset==1:
+            for state in working:
+                if state.get('needs_first_contact') is False:
+                    state['is_new_for_day']=False
         if agenda.get('triage_policies'):
             for state in working:
                 state['pending_reviews']=[{**q,'questions':pending[q['session_id']]['remaining']}

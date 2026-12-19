@@ -43,6 +43,29 @@ def test_new_snapshot_replaces_counts_without_double_subtracting(tmp_path):
     assert len(s.history())==1
 
 
+def test_import_carries_matching_dates_and_rebases_overdue_on_new_balance(tmp_path):
+    s,day,html=setup(tmp_path)
+    yesterday=(today_local()-timedelta(days=1)).isoformat()
+    tomorrow=(today_local()+timedelta(days=1)).isoformat()
+    sid=s.import_html(html,'cards.html',yesterday,'pending',s.token())
+    a=stable_topic_id(['Área','A'])
+    b=stable_topic_id(['Área','B'])
+    s.record(a,yesterday,20,0,None,'done-before-import',s.token())
+    s._append({'kind':'error_cards.reschedule','snapshot_id':sid,'day':yesterday,'end':tomorrow,
+               'settings_id':0,'today_budget':0,'carry':[],
+               'rows':[{'date':yesterday,'items':[{'topic_id':a,'covered':0,'planned':100}]},
+                       {'date':tomorrow,'items':[{'topic_id':b,'covered':0,'planned':100}]}]},s.token())
+    fresh=('<div>'+node('Área',175,branch='down')+node('A',75,20)+node('B',100,20)+'</div>').encode()
+    preview=s.preview_html(fresh,'fresh.html',day,'pending',carry_schedule=True)
+    assert preview['schedule_summary']=={'future_decks':1,'overdue_decks':1,'unmatched_decks':0}
+    sid=s.import_html(fresh,'fresh.html',day,'pending',preview['token'],carry_schedule=True)
+    view=s.overview()
+    assert view['snapshot_id']==sid and view['remaining']==175 and view['covered']==0
+    assert [(r['topic_id'],r['overdue_cards']) for r in view['overdue']]==[(a,75)]
+    assert view['card_plan']['rows'][0]['date']==tomorrow
+    assert len(s.history())==1
+
+
 def test_day_capacity_respects_routine_and_explicit_override(tmp_path):
     s,day,html=setup(tmp_path); s.import_html(html,'cards.html',day,'pending',s.token())
     q={'states':[],'plan':{'items':[],'kind':'descanso','routine_override':{'mode':'mock_reserved'}}}

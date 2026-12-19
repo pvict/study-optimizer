@@ -131,6 +131,7 @@ def area_rotation(first,end,frequency,questions,institutions,exceptions=None):
 
 def validate_errors(rows,catalog,total_errors):
     if not isinstance(rows,list): raise ValueError('Informe uma lista de temas.')
+    from .study_errors import CAUSES
     by_path={tuple(normalize_path(t['path'])):t for t in catalog}
     found=[]; keys=[]
     for row in rows:
@@ -145,7 +146,11 @@ def validate_errors(rows,catalog,total_errors):
         if any(key[:len(k)]==k or k[:len(key)]==key for k in keys): raise ValueError('Não repita nem sobreponha temas.')
         n=row.get('errors')
         if n is not None: _number(n,'Erros no tema',positive=True,integer=True,maximum=total_errors)
-        keys.append(key); found.append({'topic_id':topic['topic_id'],'path':topic['path'],'errors':n})
+        cause=row.get('cause')
+        if cause is not None and (not isinstance(cause,str) or cause not in CAUSES):
+            raise ValueError(f'Escolha um motivo de erro válido em {topic["path"][-1]}.')
+        keys.append(key); found.append({'topic_id':topic['topic_id'],'path':topic['path'],'errors':n,
+                                       **({'cause':cause} if cause else {})})
     if sum(r['errors'] if r['errors'] is not None else 1 for r in found)>total_errors:
         raise ValueError('A quantidade de erros por tema excede os erros e brancos do simulado.')
     return found
@@ -180,6 +185,7 @@ def correction_doses(errors,states,minimum,*,compact=False):
     # A severidade recente governa a ordem, não multiplica a dose.
     for r in ordered:
         r['questions']=min(r['cap'],max(minimum,6,min(10,round(r['questions']*.70))))
+    ordered.sort(key=lambda r:(-r['weight']*r.get('timing_weight',1),r.get('first_error_day','9999'),r['path']))
     recent=[r for r in ordered if r.get('fresh_severe')]
     other=[r for r in ordered if not r.get('fresh_severe')]
     # Duas lacunas novas graves, depois uma da fila anterior. Isso evita
@@ -191,7 +197,7 @@ def correction_doses(errors,states,minimum,*,compact=False):
     return combined
 
 
-def schedule_corrections(doses,profile,start,limit,settings,agenda,usage):
+def schedule_corrections(doses,profile,start,limit,settings,agenda,usage,*,retained=()):
     """Carga de correção e capacidade total são limites distintos, ambos reais."""
     from .study_replanning import effective_routine
     from .study_agenda import flexible_reservation
@@ -220,23 +226,42 @@ def schedule_corrections(doses,profile,start,limit,settings,agenda,usage):
         if row['topic_id'] in selected or flexible_reservation(row): continue
         left=row['remaining']
         for day,cap in capacity.items():
-            if day<row['date'] or not cap['slots'] or not cap['total']: continue
+            if day<row['date'] or cap['slots']<=0 or cap['total']<=0: continue
             available=min(cap['total'],cap['batch']) if row.get('correction') else cap['total']
             q=min(left,available)
             if not q:continue
             cap['total']-=q;cap['slots']-=1;left-=q
             if row.get('correction'):cap['batch']-=q
             if not left: break
+    def change_slot(day, questions, direction):
+        if day in capacity:
+            cap=capacity[day]
+            cap['total']+=direction*questions; cap['slots']+=direction; cap['batch']+=direction*questions
+
+    def available_slot(row, before=None):
+        return next((day for day,cap in capacity.items() if day>=row.get('not_before',start)
+                     and (not before or day<before) and cap['slots']>0 and row['questions']<=min(cap['total'],cap['batch'])),None)
+
+    for row in retained:
+        change_slot(row['date'],row['questions'],-1)
     rows=[]; unassigned=[]
     for row in doses:
         q=row['questions']
-        chosen=next((day for day,cap in capacity.items() if day>=row.get('not_before',start) and cap['slots'] and q<=min(cap['total'],cap['batch'])),None)
+        chosen=available_slot(row)
         if chosen is None:
             unassigned.append({**row,'reason':'Dose não cabe na carga, nas vagas ou no horizonte de 90 dias. Ajuste o início ou o limite de correção.'})
             continue
-        cap=capacity[chosen];cap['total']-=q;cap['batch']-=q;cap['slots']-=1
+        change_slot(chosen,q,-1)
         due=row.get('original_due',start)
         rows.append({**row,'date':chosen,'original_due':due,'days_late':max(0,(_date(chosen)-_date(due)).days),'new_topic':False})
+    for row in retained:
+        chosen=available_slot(row,before=row['date'])
+        if chosen:
+            change_slot(row['date'],row['questions'],1)
+            change_slot(chosen,row['questions'],-1)
+            rows.append({**row,'date':chosen,'days_late':max(0,(_date(chosen)-_date(row['original_due'])).days)})
+        else:
+            rows.append(row)
     return rows,unassigned
 
 

@@ -290,7 +290,9 @@ function Mentor({onSaved, onStudy, onAttention, go, generation}) {
       <MentorCards items={data.recommendations}>{row => <>
         <h3>{row.title}</h3><p>{row.detail}</p>
         <div className="button-list">
-          {row.topic && <Button onClick={() => onStudy({id:row.topic.topic_id,path:row.topic.path,questions:row.topic.questions})}>Abrir tema</Button>}
+          {row.topic?.questions > 0 && <Button onClick={() => onStudy({id:row.topic.topic_id,path:row.topic.path,questions:row.topic.questions})}>Abrir tema</Button>}
+          {row.topic?.retest_on && !row.topic.questions && <small>Reavalie a partir de {dayLabel(row.topic.retest_on)}.</small>}
+          {row.route === 'Resultados' && <Button onClick={() => go('exams', 'results')}>Abrir resultados</Button>}
           {row.route === 'Simulados' && <Button onClick={() => go('exams',row.id === 'feedback_details' ? 'correction' : 'results')}>Abrir provas</Button>}
           {row.route === 'Calendário' && <Button onClick={() => go('agenda')}>Abrir agenda</Button>}
           {row.route === 'Temas em atenção' && <Button onClick={onAttention}>Ver temas em atenção</Button>}
@@ -300,7 +302,7 @@ function Mentor({onSaved, onStudy, onAttention, go, generation}) {
             <Button onClick={() => go('settings',row.route === 'Minhas provas' ? 'targets' : '')}>Abrir ajustes</Button>}
         </div>
       </>}</MentorCards>
-      {!!data.recoveries?.length && <Details title="Temas com melhora após erros">
+      {!!data.recoveries?.length && <Details title="Melhora confirmada em revisão espaçada">
         <div className="attention-grid">{data.recoveries.map(row => <div className="attention-card" key={labelPath(row.path)}>
           <strong>{row.path.at(-1)}</strong><small>{row.correct}/{row.n} acertos após o último erro em prova ou treino</small>
         </div>)}</div>

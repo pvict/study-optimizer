@@ -22,7 +22,7 @@ def setup_plan(tmp_path,monkeypatch,available=10,done=10,new_share=1):
 
 
 def test_optional_completion_persists_without_fake_answers_or_changed_review(tmp_path,monkeypatch):
-    s,topics=setup_plan(tmp_path,monkeypatch);before=s.overview(DAY);events=s.store.events()
+    s,topics=setup_plan(tmp_path,monkeypatch,new_share=.5);before=s.overview(DAY);events=s.store.events()
     state=next(t for t in before['states'] if t['topic_id']=='A')
     peers={i['topic_id']:i['questions'] for i in before['plan']['items'] if i['topic_id']!='A'}
     decision=s.skip_planner_complement(DAY,'A',before['planning_token'])

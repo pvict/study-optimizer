@@ -166,6 +166,7 @@ class CardsImport(Input):
     day: Day
     scope: Literal['pending', 'inventory', 'pass']
     new_pass: bool = False
+    carry_schedule: bool = False
 
 
 class PlannerImport(Input):
@@ -206,7 +207,7 @@ class ExamResult(Input):
     questions: Int
     correct: Int
     name: Text
-    kind: Literal['prova_anterior', 'simulado_cursinho', 'outro'] = 'prova_anterior'
+    kind: Literal['prova_oficial', 'prova_anterior', 'simulado_cursinho', 'outro'] = 'prova_anterior'
     institution: Text | None = None
     target_id: Text | None = None
     blank: Int | None = None
@@ -259,6 +260,7 @@ class ExamMove(Input):
 class ExamError(Input):
     path: list[Text] = Field(min_length=1, max_length=12)
     errors: Int | None = None
+    cause: Text | None = None
 
 
 class ExamErrors(Expected):
@@ -272,6 +274,7 @@ class CorrectionPlan(Input):
     exam_keys: list[Text] = Field(min_length=1, max_length=50)
     start: Day
     questions: Int = 30
+    reorder: bool = False
 
 
 class CorrectionDay(Input):
@@ -463,8 +466,11 @@ class Previews:
     def put(self, kind, data, visible):
         key = uuid4()
         with self._lock:
-            self._items[key] = (monotonic() + 900, kind, data)
-            while len(self._items) > 8:
+            now=monotonic()
+            for expired in [key for key,item in self._items.items() if item[0]<=now]:
+                self._items.pop(expired)
+            self._items[key] = (now + 900, kind, data)
+            while len(self._items) > 16:
                 self._items.popitem(last=False)
         return {'preview': key, **visible}
 
@@ -775,16 +781,17 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
 
         def read(s):
             service = ErrorCardsService(s.repository)
-            report = service.preview_html(raw, payload.filename, payload.day, payload.scope)
-            return {'request': payload, 'raw': raw, 'token': service.token(), 'report': report}
-        return preview('cards-import', read, lambda p: {'summary': p['report']})
+            report = service.preview_html(raw, payload.filename, payload.day, payload.scope, carry_schedule=payload.carry_schedule)
+            return {'request': payload, 'raw': raw, 'token': report['token'], 'report': report}
+        return preview('cards-import', read, lambda p: {'summary': {
+            k:v for k,v in p['report'].items() if k not in {'token','carried_schedule'}}})
 
     @router.post('/cards/import/apply', dependencies=write)
     def cards_import_apply(payload: Confirm):
         def save(s, p):
             request = p['request']
             return ErrorCardsService(s.repository).import_html(p['raw'], request.filename, request.day, request.scope,
-                                                               p['token'], new_pass=request.new_pass)
+                                                               p['token'], new_pass=request.new_pass, carry_schedule=request.carry_schedule)
         return apply('cards-import', payload, save)
 
     @router.get('/reduction')
@@ -927,7 +934,7 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
 
     @router.get('/exams/errors')
     def exam_errors(key: Text):
-        return run(lambda s: {**s.mock_errors(key), 'token': s.agenda.token()})
+        return run(lambda s: {**s.mock_errors(key), 'token': s.agenda.token(),'causes':CAUSES})
 
     @router.post('/exams/errors', dependencies=write)
     def save_exam_errors(payload: ExamErrors):
@@ -1456,8 +1463,8 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
         raw = payload.html.encode('utf-8')
         return preview('planner-import', lambda s: (PlannerImportService(s.repository).preview(
             raw, **payload.model_dump(exclude={'html'})), raw),
-            lambda p: {k: p[0].get(k) for k in ('received_rows', 'matched_rows', 'preserved_topics',
-                                                'preserved_incidence_count', 'duplicate_id', 'comparison')})
+            lambda p: {k: p[0].get(k) for k in ('observed_date', 'received_rows', 'matched_rows', 'preserved_topics',
+                                                'preserved_incidence_count', 'duplicate_id', 'comparison', 'warnings')})
 
     @router.post('/planner/import/apply', dependencies=write)
     def planner_apply(payload: Confirm):

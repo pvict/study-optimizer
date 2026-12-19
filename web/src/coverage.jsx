@@ -12,9 +12,9 @@ export function CoverageWidget({data, openMentor}) {
   if (!data?.total) return null;
   return <section className="card coverage-widget" aria-label="Cobertura das provas">
     <div className="row coverage-heading"><h2>Cobertura das provas</h2><strong>{percentLabel(data.practiced_pct)}</strong></div>
-    <small>{number.format(data.practiced)} de {number.format(data.total)} temas praticados</small>
-    <progress value={data.practiced} max={data.total} aria-label="Temas com prática registrada"/>
-    {data.incident_remaining > 0 && <p>{number.format(data.incident_remaining)} temas que caem nas bancas ainda sem questões.</p>}
+    <small>{number.format(data.practiced)} de {number.format(data.total)} temas com pelo menos {data.first_contact_questions ?? 10} questões</small>
+    <progress value={data.practiced} max={data.total} aria-label="Temas com primeiro contato completo"/>
+    {data.incident_remaining > 0 && <p>{number.format(data.incident_remaining)} temas das bancas ainda abaixo desse limiar.</p>}
     {data.focus && <small className="coverage-focus">{actions[data.focus.action]} · {data.focus.path.at(-1)}</small>}
     <button className="text-button coverage-link" onClick={openMentor}>Ver cobertura e prioridades <span className="chevron" aria-hidden="true"/></button>
   </section>;
@@ -30,10 +30,11 @@ function CoverageForecast({revision}) {
         ['Temas na agenda', row => row.scope],
         ['Novos individuais', row => row.new_direct],
         ['Novos em grupo', row => row.new_grouped],
-        ['Incidentes sem prática e sem vaga', row => row.incident_without_slot],
-        ['Cobertura potencial', row => percentLabel(row.potential_pct)],
+        ['Incidentes abaixo de 10 e sem vaga', row => row.incident_without_slot],
+        ['Com vaga prevista', row => percentLabel(row.potential_pct)],
+        ['Podem atingir 10 questões', row => percentLabel(row.projected_complete_pct)],
       ]}/>
-      <small>A cobertura potencial inclui subtemas dos blocos agrupados. A cobertura medida só muda após o registro de cada subtema.</small>
+      <small>A previsão usa a quantidade disponível em cada vaga. Subtemas de blocos agrupados contam como vaga e só entram na estimativa de 10 questões quando a distribuição individual está disponível.</small>
       <Details title="Por especialidade">
         {data.rotation_start && <small>Rodízio de cobertura a partir de {dayLabel(data.rotation_start)}. A previsão é recalculada com novos resultados.</small>}
         <PageTable rows={data.specialties || []} columns={[
@@ -78,6 +79,7 @@ export function CoverageActions({data, onStudy}) {
             </small>)}
             <small>{row.age === null ? 'Último contato sem data' : `${row.age} dias sem contato`}</small>
             {row.scheduled && <small>Na agenda em {dayLabel(row.scheduled)}</small>}
+            {row.retest_on && <small>Confirme em revisão espaçada a partir de {dayLabel(row.retest_on)}</small>}
             {row.questions > 0 && <small>Bloco sugerido de {row.questions} questões</small>}
           </div>
         </Details>
@@ -89,34 +91,36 @@ export function CoverageMentor({data, revision}) {
   if (!data?.total) return <Section title="Cobertura das provas"><p>Importe o Planner para medir a cobertura por tema.</p></Section>;
   return <Section title="Cobertura das provas">
     <Metrics items={[
-      ['Temas com prática', `${number.format(data.practiced)} de ${number.format(data.total)}`],
-      ['Incidência conhecida coberta', data.incidence_pct === null ? 'Sem dados' : percentLabel(data.incidence_pct)],
-      ['Temas incidentes sem prática', number.format(data.incident_remaining)],
+      ['Primeiro contato completo', `${number.format(data.practiced)} de ${number.format(data.total)}`],
+      ['Incidência coberta com 10+ questões', data.incidence_pct === null ? 'Sem dados' : percentLabel(data.incidence_pct)],
+      ['Temas incidentes abaixo de 10', number.format(data.incident_remaining)],
     ]}/>
     <CoverageCategories revision={revision}/>
     <Details title="Cobertura por área e por banca">
       <PageTable rows={data.areas} columns={[
         ['Grande área', row => row.area],
-        ['Praticados', row => `${row.practiced}/${row.total} (${percentLabel(row.practiced_pct)})`],
+        ['Com 10+ questões', row => `${row.practiced}/${row.total} (${percentLabel(row.practiced_pct)})`],
         ['Incidência coberta', row => percentLabel(row.incidence_pct)],
-        ['Incidentes sem prática', row => row.incident_remaining],
+        ['Incidentes abaixo de 10', row => row.incident_remaining],
       ]}/>
       {data.sources.length > 0 && <PageTable rows={data.sources} columns={[
         ['Banca ou conjunto', row => row.institutions.join(', ')],
         ['Temas na fonte', row => row.matched],
         ['Incidência coberta', row => percentLabel(row.incidence_pct)],
-        ['Incidentes sem prática', row => row.incident_remaining],
+        ['Incidentes abaixo de 10', row => row.incident_remaining],
         ['Fonte de', row => dayLabel(row.observed_date)],
       ]}/>}
       <small>O percentual usa a incidência específica das tabelas importadas. Uma tabela conjunta só permite avaliar as bancas em conjunto.</small>
     </Details>
     <Details title="O que já foi confirmado">
       <Metrics items={[
+        ['Sem questões registradas', data.unseen], ['Prática de 1 a 9 questões', data.partial],
+        ['Prática em acervos abaixo de 10', data.small_bank],
         ['1ª revisão medida', data.first_review], ['2ª revisão medida', data.second_review],
         ['Temas fortes com revisão em dia', data.maintenance],
         ['Histórico sem ciclo datado', data.history_without_cycle],
       ]}/>
-      <small>O histórico de questões conta como prática. Revisões medidas exigem registros espaçados. Sua meta é {percentLabel(data.target_accuracy)}. A referência geral para triagem do Mentor é {percentLabel(data.triage_accuracy)}.</small>
+      <small>O primeiro contato exige {data.first_contact_questions ?? 10} questões registradas. Revisões medidas exigem registros espaçados. A referência geral para triagem do Mentor é {percentLabel(data.triage_accuracy)}.</small>
     </Details>
     <CoverageForecast revision={revision}/>
   </Section>;

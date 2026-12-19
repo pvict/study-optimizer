@@ -42,6 +42,7 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
     theme_weights=dict.fromkeys(theme_keys,0.)
     new_topic_weights=dict.fromkeys(theme_keys,0.)
     covered=set()
+    exact_incidence=defaultdict(list)
     for dataset,context_weight in contexts:
         index=dataset['_index']
         chosen={key:next((path[:i] for i in range(len(path),0,-1) if path[:i] in index),None) for key,path in keys.items()}
@@ -86,8 +87,12 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
                 theme_weights[key]+=context_weight*value/documented_total
                 # Pontue o conteúdo do bloco. Uma folha sem dado próprio
                 # não deve herdar a contagem inteira da especialidade.
-                specific=sum(index[keys[mid]]['value'] if keys[mid] in index else raw[mid] if mid in rolled else 0
-                             for mid in (t['topic_id'] for t in members[key]))
+                documented=[index[keys[mid]]['value'] if keys[mid] in index else raw[mid] if mid in rolled else None
+                            for mid in (t['topic_id'] for t in members[key])]
+                specific=sum(v for v in documented if v is not None)
+                if any(v is not None for v in documented):
+                    exact_incidence[key].append({'value':specific,'unit':dataset['unit'],'institutions':dataset['institutions'],
+                                                 'observed_date':dataset['observed_date']})
                 new_topic_weights[key]+=context_weight*specific/documented_total
         if missing:
             exploration=sum(raw.values())*parameters.exploration_reserve/len(missing)
@@ -99,7 +104,8 @@ def incidence_weights(topics,datasets,institution_weights,as_of,parameters=None)
             weights[key]+=context_weight*(raw[key]/total if total else 1/len(keys))
     combined_weights={key:sum(weights[t['topic_id']] for t in group) for key,group in members.items()}
     known={key for key,group in members.items() if any(t['topic_id'] in covered for t in group)}
-    return {'weights':combined_weights,'theme_weights':theme_weights,'new_topic_weights':new_topic_weights,'warnings':list(dict.fromkeys(warnings)),
+    return {'weights':combined_weights,'theme_weights':theme_weights,'new_topic_weights':new_topic_weights,'exact_incidence':exact_incidence,
+            'warnings':list(dict.fromkeys(warnings)),
             'coverage':len(known)/len(topics),'known_topic_ids':sorted(known),
             'fully_covered_topic_ids':sorted(key for key,group in members.items() if all(t['topic_id'] in covered for t in group)),
             'contexts':[{'dataset_id':d['id'],'institutions':d['institutions'],'observed_date':d['observed_date'],'weight':w,'unit':d['unit']} for d,w in contexts]}
@@ -349,6 +355,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
                        'importance':importance,'incidence_strength':incidence_strength,'incidence_known':topic['topic_id'] in incidence.get('known_topic_ids',[]),'score':score,'reason':reason,'available_new':available,'bank_balance_uncertain':balance_uncertain,
                        'theme_incidence':incidence.get('theme_weights',{}).get(topic['topic_id'],0),
                        'new_topic_incidence':incidence.get('new_topic_weights',incidence.get('theme_weights',{})).get(topic['topic_id'],0),
+                       'new_topic_sources':incidence.get('exact_incidence',{}).get(topic['topic_id'],[]),
                        'is_new_for_day':starts_leaf,'needs_first_contact':exposure<FIRST_CONTACT_QUESTIONS,
                        'question_exposure':exposure,'limited_practice':0<exposure<profile.parameters.sufficient_sample,
                        'planner_safety':snapshot,'planner_snapshot_current':snapshot_current,'manual_adverse':manual_adverse,'registered_error':registered_error,
@@ -385,6 +392,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
         if balanced:
             operational_due=operational_contact_due(states[-1],profile,entries,as_of)
             if operational_due!=states[-1]['theme_review_due']:
+                states[-1]['operational_delay']={'evidence_due':states[-1]['theme_review_due'],'date':operational_due}
                 states[-1]['theme_review_due']=operational_due
                 states[-1]['next_review']=min([q['due_date'] for q in pending]+([operational_due] if operational_due else []),default=None)
         from .study_capacity import practice_state

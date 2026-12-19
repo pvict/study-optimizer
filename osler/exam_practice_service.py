@@ -45,6 +45,8 @@ class ExamPracticeServiceMixin:
                 [r['topic_id'] for r in (plan or {}).get('rows',[]) if source['exam_key'] in correction_sources(r)])
             source['needs_details']=not plan or not coverage
             source['scheduled_topics']=len(coverage)
+            pending=[r for r in (plan or {}).get('rows',[]) if source['exam_key'] in correction_sources(r)]
+            source['first_reserved']=min((r['date'] for r in pending),default=None)
             source['needs_move']=source['date']<source['source_day']
             source['stale']=self.mock_errors(source['exam_key'])['stale'] if source['exam_key'] else False
         return sorted(sources,key=lambda r:(r['date'],r['source_id']))
@@ -268,7 +270,7 @@ class ExamPracticeServiceMixin:
     def preview_mock_correction(self,exam_key,start,questions=30):
         return self.preview_mock_corrections([exam_key],start,questions)
 
-    def preview_mock_corrections(self,exam_keys,start,questions=30):
+    def preview_mock_corrections(self,exam_keys,start,questions=30,*,reorder=False):
         """Uma fila de transferência para provas completas e treinos por área.
 
         Somente erros informados e pendências reais entram nela. Reservas
@@ -294,6 +296,7 @@ class ExamPracticeServiceMixin:
         contexts={}
         checked={}
         refs={}
+        annotations={r['id']:r for r in self.agenda.records() if r.get('kind')=='mock.errors'}
         def get_context(key,required):
             if key in contexts:return contexts[key]
             if key not in active_keys:
@@ -323,7 +326,16 @@ class ExamPracticeServiceMixin:
             old_ref=(old or {}).get('exam_refs',{}).get(key)
             if old_ref is None and old and old.get('exam_key')==key:
                 old_ref={'version':old.get('exam_version'),'annotation_id':old.get('annotation_id')}
-            if old_ref!=refs[key]: return set()
+            if old_ref!=refs[key]:
+                if not old_ref or old_ref.get('version')!=refs[key]['version']: return set()
+                previous_id=old_ref.get('annotation_id')
+                previous=annotations.get(previous_id,{}).get('errors')
+                if previous_id==0:
+                    previous=[{'path':row['path'],'errors':row['questions']-row['correct']}
+                              for row in contexts[key]['exam']['exam']['topics'] if row['questions']>row['correct']]
+                before={tuple(normalize_path(row['path'])):row['errors'] for row in (previous or [])}
+                now={tuple(normalize_path(row['path'])):row['errors'] for row in checked[key].values()}
+                if before!=now:return set()
             return set((old or {}).get('covered_by_exam',{}).get(key,
                 [r['topic_id'] for r in (old or {}).get('rows',[]) if key in correction_sources(r)]))
         for key in requested:
@@ -365,8 +377,12 @@ class ExamPracticeServiceMixin:
             fresh_severe=any(0<=(_date(current)-_date(contexts[k]['exam']['exam']['day'])).days<=14
                              and contexts[k]['exam']['exam']['correct']/contexts[k]['exam']['exam']['questions']<=.60
                              for k in counts)
+            error_days=[contexts[k]['exam']['exam']['day'] for k in counts]
+            age=max(0,(_date(current)-_date(max(error_days))).days)
+            timing_weight=1+min(.4, .15*max(0,len(counts)-1))+.5*max(0,1-age/28)
             errors.append({**item,'errors':None if unknown else known,'known_errors':known,'unknown_error_results':unknown,
                            'weight_errors':known+unknown,
+                           'first_error_day':min(error_days),'last_error_day':max(error_days),'timing_weight':timing_weight,
                            **({'fresh_severe':fresh_severe} if compact else {}),
                            'source_exam_keys':list(counts),'source_exam_key':next(iter(counts))})
         doses=correction_doses(errors,states,p.min_block,compact=compact)
@@ -376,20 +392,34 @@ class ExamPracticeServiceMixin:
         for tid,row in pending.items():
             if set(correction_sources(row))<=set(requested):selected.add(tid)
         replaced=[r for r in base['rows'] if r['topic_id'] in selected]
-        adjusted=[]; shared=[]
+        adjusted=[]; shared=[]; retained=[]
+        has_anchor=bool(view['plan'].get('daily_anchor_id'))
+        pinned_today={i['topic_id'] for i in view['plan']['items']} if has_anchor else set()
+        first_open=max(start,(_date(current)+timedelta(days=1)).isoformat()) if has_anchor else start
         for row in doses:
             prior=next((r for r in replaced if r['topic_id']==row['topic_id']),None)
-            if prior and not prior.get('correction') and not flexible_reservation(prior):
+            if prior and ((not prior.get('correction') and not flexible_reservation(prior))
+                          or (prior['date']==current and row['topic_id'] in pinned_today)):
                 # Uma data explicitamente escolhida pelo usuário continua
                 # protegida. O mesmo bloco serve como contato de reforço.
                 shared.append({**row,'questions':prior['remaining'],'date':prior['date'],
                                'original_due':prior['original_due'],'new_topic':prior.get('new_topic',False),
                                'manual_date':prior.get('manual_date',False),'shared_reservation':True})
                 continue
+            if (compact and not reorder and prior and prior.get('correction') and prior['date']>=current
+                    and set(row['source_exam_keys'])==set(correction_sources(prior))
+                    and all(row['topic_id'] in prior_coverage(k) for k in row['source_exam_keys'])):
+                # Só antecipar quando a nova vaga existe. As reservas de
+                # segurança conservam a data e a quantidade de prática.
+                retained.append({**row,'questions':prior['remaining'],'date':prior['date'],
+                                 'original_due':prior['original_due'],'not_before':first_open,
+                                 'days_late':prior.get('days_late',0),'new_topic':False})
+                continue
             if prior and prior.get('correction') and set(row['source_exam_keys'])<=set(correction_sources(prior)):
                 row={**row,'questions':max(0,row['questions']-(prior['questions']-prior['remaining']))}
             earlier=(prior and prior.get('correction') and bool(set(correction_sources(prior))-set(requested)))
-            row={**row,'not_before':max(current,min(start,prior['date'])) if earlier else start,
+            not_before=first_open if has_anchor else max(current,min(start,prior['date'])) if earlier else start
+            row={**row,'not_before':not_before,
                        'original_due':min(start,prior.get('original_due',start)) if prior and prior.get('correction') else start}
             if row['questions']:adjusted.append(row)
         usage={}
@@ -410,24 +440,44 @@ class ExamPracticeServiceMixin:
                        'rows':[r for r in base['rows'] if r['topic_id'] not in selected]+
                        [{**r,'remaining':r['questions']} for r in shared]}
         first=min([start]+[r['not_before'] for r in adjusted])
-        planned,unassigned=schedule_corrections(adjusted,p,first,questions,self.store.days(),schedule_base,usage)
+        planned,unassigned=schedule_corrections(adjusted,p,first,questions,self.store.days(),schedule_base,usage,retained=retained)
         rows=[{**r,'correction':True,'reinforcement_policy':policy,
                'correction_daily_limit':min(questions,MAX_DAILY_CORRECTION)} for r in planned+shared]
         rows.sort(key=lambda r:(r['date'],-r['weight'],r['path']))
         if token!=self.agenda.token(): raise ValueError('Seu plano mudou. Recalcule a prévia.')
         primary=requested[0]; all_keys=list(dict.fromkeys(requested+[k for r in errors for k in correction_sources(r)]))
         coverage={k:sorted(prior_coverage(k)|{r['topic_id'] for r in errors if k in correction_sources(r)}) for k in all_keys}
+        review_before={r['topic_id']:r['date'] for r in replaced}
+        timing={'within_7':0,'within_14':0,'advanced':0,'later':0,'priority_before_14':0,'priority_after_14':0}
+        top={r['topic_id'] for r in sorted(doses,key=lambda r:-r['weight']*r['timing_weight'])[:(len(doses)+3)//4]}
+        two_weeks=(_date(current)+timedelta(days=14)).isoformat()
+        for row in rows:
+            row['previous_date']=review_before.get(row['topic_id'])
+            row['days_since_error']=max(0,(_date(row['date'])-_date(row['last_error_day'])).days)
+            wait=(_date(row['date'])-_date(current)).days
+            timing['within_7']+=wait<=7
+            timing['within_14']+=wait<=14
+            if row['topic_id'] in top:
+                timing['priority_after_14']+=wait<=14
+                timing['priority_before_14']+=bool(row['previous_date'] and row['previous_date']<=two_weeks)
+            if row['previous_date']:
+                timing['advanced']+=row['date']<row['previous_date']
+                timing['later']+=row['date']>row['previous_date']
+        before_today={(r['topic_id'],r['date'],r['remaining']) for r in replaced if r['date']<=current}
+        after_today={(r['topic_id'],r['date'],r['questions']) for r in rows if r['date']<=current}
         return {'exam_key':primary,'exam_version':refs[primary]['version'],'annotation_id':refs[primary]['annotation_id'],
                 'exam_keys':all_keys,'requested_exam_keys':requested,'exam_refs':{k:refs[k] for k in all_keys},
                 'covered_by_exam':coverage,
                 'start':start,'questions':questions,'daily_limit':min(questions,MAX_DAILY_CORRECTION),
-                'rows':rows,'selected':sorted(selected),'replaced':replaced,'unassigned':unassigned,'token':token,
-                'created_day':current,'overrides':{},'replaces_plan_id':None,'basis':basis,
+                'rows':rows,'selected':sorted(selected),'replaced':replaced,'unassigned':unassigned,'token':token,'timing':timing,
+                'created_day':current,'overrides':{},'replaces_plan_id':None,'basis':basis,'reorder':reorder,
+                'preserve_today':before_today==after_today,
                 'policy':policy}
 
     def apply_mock_correction(self,preview):
         self._practice_preview_current(preview)
-        fresh=self.preview_mock_corrections(preview.get('requested_exam_keys',[preview['exam_key']]),preview['start'],preview['questions'])
+        fresh=self.preview_mock_corrections(preview.get('requested_exam_keys',[preview['exam_key']]),preview['start'],
+                                            preview['questions'],reorder=preview.get('reorder',False))
         if fresh!=preview: raise ValueError('A correção mudou. Recalcule a prévia.')
         if fresh['unassigned']: raise ValueError('Há temas sem vaga. Amplie a carga ou antecipe a data antes de aplicar.')
         return self.agenda.append({**fresh,'kind':'reschedule.apply','scope':'mock_correction',

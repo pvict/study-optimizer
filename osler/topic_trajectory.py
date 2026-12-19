@@ -114,7 +114,8 @@ def next_stage(state,as_of=None):
 def topic_trajectory(state,profile,start):
     """Só o próximo encontro tem dose; os demais dependem de resultados reais."""
     first=max(start,state.get('theme_review_due') or state.get('next_review') or start,profile.start_date or start)
-    number,label=next_stage(state,first)
+    future_state={**state,'is_new_for_day':state.get('needs_first_contact',topic_is_new(state))}
+    number,label=next_stage(future_state,first)
     horizon_end=min(_date(profile.exam_date),_date(start)+timedelta(days=547))
     q=state.get('theme_recommended_questions',state['recommended_questions'])
     limited=state['total']<2*profile.min_block

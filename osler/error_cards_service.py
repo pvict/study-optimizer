@@ -142,7 +142,7 @@ class ErrorCardsService:
         except UnicodeDecodeError as exc:raise ValueError('Salve o HTML em UTF-8 antes de importar.') from exc
         return tree
 
-    def preview_html(self,data,filename,day,scope):
+    def preview_html(self,data,filename,day,scope,*,carry_schedule=False):
         tree=self._read_html(data,day,scope)
         reference=today_local().isoformat()
         events,study,token=self._read_context()
@@ -172,15 +172,29 @@ class ErrorCardsService:
                                'Diferença':current-previous if scope!='inventory' else None})
         roots={n['path'][0] for n in tree['nodes'] if len(n['path'])==1}
         previous_roots={n['path'][0] for n in snapshot['tree']['nodes'] if len(n['path'])==1} if snapshot else set()
+        carried_schedule=None; schedule_summary=None
+        if carry_schedule and scope=='pending' and snapshot and snapshot['scope']=='pending':
+            from .card_rescheduling import carry_import_schedule
+            from .recovery import RecoveryService
+            settings_id=next((r['id'] for r in reversed(events) if r['kind']=='error_cards.settings'),0)
+            progress={tid:{'covered':quantity} for tid,quantity in covered.items()}
+            legacy=[]
+            settings=RecoveryService(self.repo).settings()
+            if settings and settings.get('snapshot_id')==queue['snapshot_id']:
+                from .adaptive_service import AdaptiveService
+                recovery=AdaptiveService(self.repo).overview(reference)['agenda'].get('quantity_recovery') or {}
+                legacy=recovery.get('decks',[])
+            carried_schedule,schedule_summary=carry_import_schedule(events,queue,after,progress,reference,settings_id,legacy=legacy)
         return {'token':token,'tree':tree,'comparison':comparison,'duplicate_id':duplicate,
                 'current_remaining':sum(t['remaining'] for t in old.values())+queue['unallocated'],
                 'pending_after':after['total_cards']+after['unallocated'] if scope!='inventory' else None,
                 'retained_creations':after['created_cards'],
                 'missing_roots':sorted(previous_roots-roots),'filename':str(filename)[:200],
-                'observed_day':day,'scope':scope}
+                'observed_day':day,'scope':scope,'schedule_summary':schedule_summary,'carried_schedule':carried_schedule}
 
-    def import_html(self,data,filename,day,scope,token,*,new_pass=False):
-        tree=self._read_html(data,day,scope)
+    def import_html(self,data,filename,day,scope,token,*,new_pass=False,carry_schedule=False):
+        report=self.preview_html(data,filename,day,scope,carry_schedule=carry_schedule and not new_pass)
+        tree=report['tree']
         digest=hashlib.sha256(data).hexdigest()
         for previous in self._events():
             if not new_pass and previous['kind']=='error_cards.snapshot' and previous['sha256']==digest and previous['scope']==scope:return previous['id']
@@ -190,7 +204,8 @@ class ErrorCardsService:
             cutoff=db.execute('SELECT COALESCE(MAX(id),0) FROM study_events').fetchone()[0]
         return self._append({'kind':'error_cards.snapshot','sha256':digest,'filename':str(filename)[:200],
                              'observed_day':day,'scope':scope,'tree':tree,'source':'exports/error-cards/'+digest+'.html',
-                             'study_event_cutoff':cutoff,**({'pass_token':token} if new_pass and scope=='pass' else {})},token)
+                             'study_event_cutoff':cutoff,**({'pass_token':token} if new_pass and scope=='pass' else {}),
+                             **({'carried_schedule':report['carried_schedule']} if report['carried_schedule'] else {})},token)
 
     def settings(self):
         return next((r for r in reversed(self._events()) if r['kind']=='error_cards.settings'),{'daily':200,'days':{}})

@@ -7,6 +7,7 @@ from .incidence import active_incidence_sources
 from .mentor_evidence import RECENT_DAYS, practice_status, recent_practice, reference
 from .models import normalize_path
 from .planning import _date
+from .study_allocation import FIRST_CONTACT_QUESTIONS
 
 
 def coverage_units(states):
@@ -18,14 +19,29 @@ def _percent(part, whole):
     return round(100 * part / whole, 1) if whole else None
 
 
+def _contact_status(row):
+    exposure = row.get('question_exposure', 0)
+    if exposure >= FIRST_CONTACT_QUESTIONS:
+        return 'complete'
+    bank = row.get('total', 0)
+    if exposure and 0 < bank < FIRST_CONTACT_QUESTIONS and exposure >= bank:
+        return 'small_bank'
+    return 'partial' if exposure else 'unseen'
+
+
 def _metrics(rows, weights):
-    practiced = sum(row.get('question_exposure', 0) > 0 for row in rows)
+    completed = [row for row in rows if _contact_status(row) == 'complete']
+    statuses = [_contact_status(row) for row in rows]
     mass = sum(weights.get(row['topic_id'], 0) for row in rows)
-    practiced_mass = sum(weights.get(row['topic_id'], 0) for row in rows if row.get('question_exposure', 0) > 0)
+    practiced = len(completed)
+    practiced_mass = sum(weights.get(row['topic_id'], 0) for row in completed)
     return {
         'total': len(rows), 'practiced': practiced, 'remaining': len(rows) - practiced,
         'practiced_pct': _percent(practiced, len(rows)), 'incidence_pct': _percent(practiced_mass, mass),
-        'incident_remaining': sum(row.get('question_exposure', 0) == 0 and weights.get(row['topic_id'], 0) > 0 for row in rows),
+        'unseen': statuses.count('unseen'), 'partial': statuses.count('partial'),
+        'small_bank': statuses.count('small_bank'),
+        'incident_remaining': sum(status != 'complete' and weights.get(row['topic_id'], 0) > 0
+                                  for row, status in zip(rows, statuses)),
         'first_review': sum(row.get('spacing', {}).get('coverage_reviews', 0) >= 1 for row in rows),
         'second_review': sum(row.get('spacing', {}).get('coverage_reviews', 0) >= 2 for row in rows),
     }
@@ -49,13 +65,18 @@ def _topic_action(row, exam, weight, incidences, *, day, sample, target, schedul
     age = row.get('days_without_contact')
     weak = transfer['weak'] if transfer is not None else bool(row.get('weak_recent_transfer'))
     marked = any(row.get(flag) for flag in ('manual_adverse','registered_error','reported_difficulty'))
+    retest_on = exam.get('retest_on')
+    waiting_for_retest = bool(retest_on and retest_on > day and not weak and not marked)
     if weak or marked or actionable:
         action = 'reinforce'
         evidence = ('Dificuldade nas listas recentes' if weak else 'Dificuldade registrada por você' if marked
+                    else 'Melhorou no reforço. Falta confirmar em uma revisão espaçada' if exam.get('improved')
                     else 'Erro recente em prova ou treino; falta checar a melhora')
         urgency = 1.5 + min(1.5, sqrt(exam.get('recent_results', errors) if actionable else 0))
-    elif exposure == 0 and weight > 0:
-        action, evidence, urgency = 'start', 'Cai nas bancas-alvo e ainda está sem prática registrada', 1.6
+        if waiting_for_retest: urgency *= .4
+    elif exposure < FIRST_CONTACT_QUESTIONS and weight > 0 and _contact_status(row) != 'small_bank':
+        action, evidence, urgency = 'start', ('Cai nas bancas-alvo e ainda está sem prática registrada' if not exposure
+                                              else 'Cai nas bancas-alvo e ainda não atingiu 10 questões'), 1.6
     elif recovered:
         return None
     elif weight > 0 and exposure > 0 and size < sample:
@@ -64,12 +85,12 @@ def _topic_action(row, exam, weight, incidences, *, day, sample, target, schedul
         action, evidence, urgency = 'review', 'O prazo do próximo contato venceu', 1 + min(1, age / 90)
     else:
         return None
-    dose = min(row.get('total', 0), row.get('recommended_questions') or sample)
+    dose = 0 if waiting_for_retest else min(row.get('total', 0), row.get('recommended_questions') or sample)
     return {
         'topic_id': row['topic_id'], 'path': row['path'], 'action': action, 'reason': evidence,
         'exposure': exposure, 'correct': correct, 'sample': size, 'accuracy_pct': _percent(rate, 1) if rate is not None else None,
         'errors': errors, 'age': age, 'scheduled': scheduled, 'questions': dose,
-        'incidences': incidences,
+        'incidences': incidences, 'retest_on': retest_on,
         '_priority': (weight + .002) * urgency * (.6 if scheduled else 1),
     }
 
@@ -158,7 +179,7 @@ def exam_coverage(view, datasets, errors):
         'counts': {kind: len(group) for kind, group in actions.items()},
         'actions': {kind: [public(row) for row in group[:18]] for kind, group in actions.items()},
         'focus': public(shortlist[0]) if shortlist else None,
-        'maintenance': maintenance,
+        'maintenance': maintenance, 'first_contact_questions': FIRST_CONTACT_QUESTIONS,
         'history_without_cycle': sum(row.get('question_exposure', 0) > 0 and not row.get('spacing', {}).get('coverage_days') for row in rows),
     }
 
@@ -223,13 +244,15 @@ def coverage_categories(view, datasets, errors):
             measured = row.get('performance_source') in {'novas', 'mistas'} and performance.get('exact_n', 0) > 0
             topics.append({
                 'topic_id': topic_id, 'path': row['path'], 'exposure': row.get('question_exposure', 0),
-                'bank': row.get('total', 0), 'reasons': reasons, 'group': current_groups.get(topic_id),
+                'bank': row.get('total', 0), 'contact_status': _contact_status(row),
+                'reasons': reasons, 'group': current_groups.get(topic_id),
                 'reserved': reserved, 'last_contact': row.get('last_contact'), 'incidences': evidence,
                 'sample': [performance['exact_correct'], performance['exact_n']] if measured else None,
             })
-        topics.sort(key=lambda row: (not row['reasons'], row['exposure'] > 0,
+        topics.sort(key=lambda row: (not row['reasons'], row['contact_status'] == 'complete',
                                      -weights.get(row['topic_id'], 0), row['path']))
-        focus_weight = sum(weights.get(row['topic_id'], 0) * (int(not row['exposure']) + .2 * bool(row['reasons']))
+        focus_weight = sum(weights.get(row['topic_id'], 0) *
+                           (int(row['contact_status'] in {'unseen', 'partial'}) + .2 * bool(row['reasons']))
                            for row in topics)
         categories.append({
             'path': list(path), **_metrics(members, weights),
@@ -248,7 +271,6 @@ def coverage_categories(view, datasets, errors):
 
 def specialty_forecast(view, forecast):
     """Exposição individual registrada e vagas previstas são evidências distintas."""
-    from .study_allocation import FIRST_CONTACT_QUESTIONS
     buckets=defaultdict(list)
     for row in coverage_units(view['states']).values():
         buckets[tuple(row['path'][:2])].append(row)
@@ -271,7 +293,7 @@ def specialty_forecast(view, forecast):
 
 def forecast_coverage(view, forecast, datasets):
     units = coverage_units(view['states'])
-    missing = {topic_id for topic_id, row in units.items() if not row.get('question_exposure', 0)}
+    missing = {topic_id for topic_id, row in units.items() if _contact_status(row) != 'complete'}
     contacts = forecast['contacts']
     start, end = _date(view['date']), _date(forecast['end'])
     days = (end - start).days + 1
@@ -285,10 +307,14 @@ def forecast_coverage(view, forecast, datasets):
         planned = {topic_id for topic_id in units.keys() & contacts.keys() if contacts[topic_id]['date'] <= until}
         new = planned & missing
         together = sum(bool(contacts[topic_id].get('group_topic_id')) for topic_id in new)
+        projected_complete = sum(
+            (contacts[tid].get('questions') or 0) + units[tid].get('question_exposure', 0) >= FIRST_CONTACT_QUESTIONS
+            for tid in new)
         rows.append({
             'days': duration, 'until': until, 'scope': len(planned), 'new_direct': len(new) - together,
             'new_grouped': together,
             'incident_without_slot': len(incident_gaps - new),
             'potential_pct': _percent(len(units) - len(missing - new), len(units)),
+            'projected_complete_pct': _percent(len(units) - len(missing) + projected_complete, len(units)),
         })
     return rows

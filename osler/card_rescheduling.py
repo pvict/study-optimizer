@@ -7,14 +7,64 @@ HORIZON = 28
 
 
 def current_plan(events, snapshot_id, day):
-    return next((row for row in reversed(events) if row['kind'] == 'error_cards.reschedule'
-                 and row['snapshot_id'] == snapshot_id and row['day'] <= day), None)
+    for row in reversed(events):
+        if row['kind'] == 'error_cards.reschedule' and row['snapshot_id'] == snapshot_id and row['day'] <= day:
+            return row
+        if row['kind'] == 'error_cards.snapshot' and row['id'] == snapshot_id and row.get('carried_schedule'):
+            return {**row['carried_schedule'],'id':row['id'],'snapshot_id':snapshot_id}
+    return None
 
 
 def outstanding(row, progress, counts):
     topic_id = row['topic_id']
     covered = max(row['covered'], progress.get(topic_id, {}).get('covered', 0))
     return max(0, min(counts.get(topic_id, 0), row['covered'] + row['planned']) - covered)
+
+
+def carry_import_schedule(events, old, new, progress, day, settings_id, *, legacy=()):
+    """Rebase matching commitments onto an imported balance, without duplicating answers."""
+    before={t['topic_id']:t for t in old['topics']}
+    counts={t['topic_id']:t['count'] for t in before.values()}
+    compatible={t['topic_id']:t['count'] for t in new['topics']
+                if t['topic_id'] in before and t['source_paths']==before[t['topic_id']]['source_paths']}
+    plan=current_plan(events,old['snapshot_id'],day)
+    appointments={r['date']:list(r['items']) for r in (plan or {}).get('rows',[])}
+    if not plan:
+        appointments.update({row['date']:[{'topic_id':deck['topic_id'],'planned':deck['count'],
+                                           'covered':progress.get(deck['topic_id'],{}).get('covered',0)}
+                                          for deck in row['decks']] for row in legacy})
+    for event in events:
+        if event['kind']=='error_cards.daily_plan' and event['snapshot_id']==old['snapshot_id'] and event['id']>(plan or {}).get('id',0):
+            appointments[event['day']]=event['items']
+    carry={}; rows=[]; unmatched=set(); assigned=set()
+    past=[(item['due'],item) for item in (plan or {}).get('carry',[])]
+    for when, items in sorted(appointments.items()):
+        if when>=day:
+            slots=[]
+            for item in items:
+                tid=item['topic_id']
+                quantity=outstanding(item,progress,counts)
+                if quantity and tid not in compatible: unmatched.add(tid)
+                if quantity:=min(quantity,compatible.get(tid,0)):
+                    slots.append({**item,'path':before[tid]['path'],'covered':0,'planned':quantity})
+                    assigned.add(tid)
+            if slots: rows.append({'date':when,'items':slots})
+        else:
+            past.extend((when,item) for item in items)
+    for when,item in past:
+        tid=item['topic_id']
+        quantity=outstanding(item,progress,counts)
+        if quantity and tid not in compatible: unmatched.add(tid)
+        if quantity:=min(quantity,compatible.get(tid,0)):
+            previous=carry.get(tid)
+            carry[tid]={**item,'path':before[tid]['path'],'covered':0,'planned':max(quantity,(previous or {}).get('planned',0)),
+                        'due':min(when,(previous or {}).get('due',when))}
+    if not rows and not carry:
+        return None,{'future_decks':0,'overdue_decks':0,'unmatched_decks':len(unmatched)}
+    return {'day':day,'end':(rows[-1]['date'] if rows else (date.fromisoformat(day)-timedelta(days=1)).isoformat()),
+            'today_budget':0,'settings_id':settings_id,
+            'rows':rows,'carry':list(carry.values())}, {
+                'future_decks':len(assigned),'overdue_decks':len(carry),'unmatched_decks':len(unmatched)}
 
 
 def overdue_decks(events, plan, snapshot_id, day, ranked, progress):

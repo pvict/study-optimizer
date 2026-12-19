@@ -27,8 +27,15 @@ export function PerformanceOverview() {
       const {current, previous} = data;
       const delta = current.n && previous.n ? current.accuracy - previous.accuracy : null;
       return <>
+        {source === 'all' && data.comparisons && <div className="progress-metrics" aria-label="Acertos por tipo de prática">
+          {[[ 'exam', 'Provas completas' ], ['area', 'Treinos por área'], ['new', 'Questões novas']].map(([key, label]) => {
+            const item = data.comparisons[key];
+            return item && <div key={key}><small>{label}</small><strong>{percentLabel(item.accuracy)}</strong>
+              <small>{item.n ? `${item.correct}/${item.n} acertos` : 'Sem amostra nesse período'}</small></div>;
+          })}
+        </div>}
         <div className="progress-metrics">
-          <div><small>Acerto</small><strong>{percentLabel(current.accuracy)}</strong>
+          <div><small>{source === 'all' ? 'Acerto geral' : 'Acerto'}</small><strong>{percentLabel(current.accuracy)}</strong>
             <small>{current.n ? `Em ${questions(current.n)} com acerto informado` : 'Sem acertos informados'}</small>
           </div>
           <div><small>Questões feitas</small><strong>{integer.format(current.volume)}</strong>

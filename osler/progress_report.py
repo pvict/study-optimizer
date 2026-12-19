@@ -76,8 +76,15 @@ def summary(service, today, days, source):
             cursor += timedelta(days=7 - cursor.weekday())
         else:
             cursor = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+    comparisons = {}
+    if source == 'all':
+        comparisons = {
+            'exam': _measure([r for r in current if r['kind'] != 'bloco' and not r.get('practice_id')]),
+            'area': _measure([r for r in current if r.get('practice_id')]),
+            'new': _measure([r for r in current if r['kind'] == 'bloco' and r.get('mode') == 'novas' and not r.get('review_of')]),
+        }
     return {'start': start.isoformat(), 'end': today, 'current': _measure(current), 'previous': _measure(earlier),
-            'study_days': len({row['day'] for row in current}), 'points': points}
+            'study_days': len({row['day'] for row in current}), 'points': points, 'comparisons': comparisons}
 
 
 def breakdown(service, today, days, source, dimension, order, minimum, search, area, page):

@@ -62,7 +62,8 @@ def planning_token(db):
 def daily_agenda_revision(agenda, day):
     return sorted(r['id'] for r in agenda.get('active', [])
                   if (r.get('scope') != 'home_overdue' or r['start'] <= day)
-                  and (r.get('scope') != 'group_split' or r['created_day'] != day))
+                  and (r.get('scope') != 'group_split' or r['created_day'] != day)
+                  and not (r.get('scope')=='mock_correction' and r.get('preserve_today') and r['created_day']==day))
 
 
 def booking_completed(item,sessions):

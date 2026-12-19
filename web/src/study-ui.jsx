@@ -25,7 +25,7 @@ export async function request(path, body, signal) {
     const detail = typeof result?.detail === 'string' ? result.detail
       : validation ? `Confira o campo ${validation.loc.at(-1)} e tente de novo.`
       : 'Não foi possível concluir. Confira sua conexão e tente novamente.';
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), {status: response.status});
   }
   return result;
 }
@@ -170,6 +170,7 @@ export function ReviewForm({children, prepare, save, summary, onSaved, label = '
         setPending(await prepare(fields));
       }
     } catch (failure) {
+      if (pending && failure.status === 409 && failure.message.includes('prévia expirou')) setPending(null);
       setError(failure.message);
     } finally {
       lock.current = false;

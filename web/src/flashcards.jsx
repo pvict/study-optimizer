@@ -279,7 +279,8 @@ export function HtmlFields({label, day}) {
 export function CardsImportForm({day, onSaved}) {
   const [allow, setAllow] = useState(true);
   return <ReviewForm prepare={async f => {
-    const preview = await study('cards/import/preview', {...await htmlSource(f), day: f.get('day'), scope: f.get('scope')});
+    const preview = await study('cards/import/preview', {...await htmlSource(f), day: f.get('day'), scope: f.get('scope'),
+      carry_schedule: f.has('carry_schedule')});
     setAllow(!(preview.summary.missing_roots.length || preview.summary.duplicate_id));
     return preview;
   }} save={p => study('cards/import/apply', {preview: p.preview})}
@@ -287,11 +288,24 @@ export function CardsImportForm({day, onSaved}) {
     summary={p => <>
       <Metrics items={[[ 'Cards no arquivo', p.summary.tree.total ], ['Saldo depois da importação', p.summary.pending_after],
         ['Cards sem subtema visível', p.summary.tree.unallocated]]}/>
+      {p.summary.schedule_summary && <Metrics items={[
+        ['Decks com data preservada', p.summary.schedule_summary.future_decks],
+        ['Decks com atraso preservado', p.summary.schedule_summary.overdue_decks],
+        ['Decks da agenda sem correspondência', p.summary.schedule_summary.unmatched_decks],
+      ]}/>}
+      <Details title="Mudanças por deck">
+        <PageTable rows={p.summary.comparison} columns={[
+          ['Deck', r => r.Tema], ['Saldo atual', r => r['Saldo atual']],
+          ['No arquivo', r => r['No arquivo'] ? r['Cards no arquivo'] : 'Ausente'],
+          ['Saldo após importar', r => r['Saldo após atualização'] ?? '—'],
+        ]}/>
+      </Details>
       {p.summary.duplicate_id ? <p>Este arquivo já foi importado com essa finalidade.</p> : p.summary.missing_roots.length > 0 &&
         <Toggle label={`O arquivo contém a fila que quero acompanhar. Grupos ausentes: ${p.summary.missing_roots.join(', ')}`}
           checked={allow} onChange={event => setAllow(event.target.checked)}/>}
     </>}>
     <HtmlFields label="Árvore de cards de erros" day={day}/>
     <Choose label="O que esse arquivo representa?" name="scope" options={scopes} placeholder="Selecione" required/>
+    <Toggle label="Manter datas e atrasos de decks correspondentes ao atualizar a fila pendente" name="carry_schedule"/>
   </ReviewForm>;
 }

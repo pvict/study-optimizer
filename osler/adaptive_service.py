@@ -333,7 +333,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         blocked={r['topic_id'] for r in agenda['rows']}
         split_rows=[r for r in agenda['rows'] if r.get('group_split')]
         pending_splits={r['plan_id'] for r in split_rows}
-        splits=[r for r in agenda['active'] if r.get('scope')=='group_split' and
+        splits=[r for r in agenda.get('active',[]) if r.get('scope')=='group_split' and
                 (r['id'] in pending_splits or r['created_day']==as_of)]
         split_members={tid for r in splits for tid in r['selected']}
         split_groups={r['split_group']['topic_id'] for r in splits}

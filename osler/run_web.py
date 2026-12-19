@@ -144,9 +144,18 @@ def _block(item, day, view, area_exam_keys):
     if item.get('manual_pending') and action['kind'] == 'record':
         action['mode'] = 'mistas'
     accuracy = topic_accuracy(item)
+    label = block_label(item, area_exam_keys)
+    selection=None
+    if label=='Novo':
+        protected = view['plan'].get('capacity',{}).get('protected_intake_topic')==item['topic_id']
+        selection={'reason':('Vaga de cobertura de um tema que aguardava primeiro contato' if protected else
+                             'Agrupamento de primeiro contato' if item.get('group_members') else
+                             'Primeiro contato na ordem de incidência e dentro das vagas do dia'),
+                   'general':item.get('general_incidence_count',(item.get('planner_snapshot') or {}).get('available_questions',item.get('total',0))),
+                   'sources':item.get('new_topic_sources',[])}
     return {
         'id': item['topic_id'], 'path': item['path'], 'questions': item['questions'], 'stage': item['stage'],
-        'label': block_label(item, area_exam_keys),
+        'label': label, 'selection':selection,
         'practice': {
             'done': item.get('question_exposure', 0),
             'accuracy_pct': round(100 * accuracy['rate'], 1) if accuracy['rate'] is not None else None,
@@ -187,6 +196,8 @@ def _today(service, view, writes):
         'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
         'target': plan['target_questions'], 'done': plan['done_questions'], 'pending': plan['questions'],
         'planning_token': view['planning_token'],
+        'can_publish_day': bool(writes and view['profile']['review_strategy']=='coverage_v3'
+                                and not plan.get('not_started') and not plan.get('daily_anchor_id')),
         'completions': plan.get('planner_completions', []),
         'deferred_returns': [row for row in view['agenda'].get('return_deferrals', []) if row['created_day'] == day],
         'new_floor': plan.get('capacity', {}).get('new_floor', {}),
@@ -196,6 +207,7 @@ def _today(service, view, writes):
         'theme_capacity': plan['base_questions'],
         'coverage': {key: coverage[key] for key in (
             'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',
+            'first_contact_questions', 'unseen', 'partial', 'small_bank',
         )},
         'blocks': [_block(i, day, view, area_exam_keys) for i in plan['items']],
         'optional': [_block(i, day, view, area_exam_keys) for i in plan.get('optional_items', [])],
@@ -300,6 +312,22 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
         with _service(config) as service:
             day = today_local().isoformat()
             return _today(service, service.overview(day), config.allow_writes)
+
+    @api.post('/api/today/publish', dependencies=[Depends(authenticated), Depends(write_access)])
+    def publish_today(day: date, token: str):
+        with _service(config, write=True) as service:
+            current = today_local().isoformat()
+            if day.isoformat()!=current:
+                raise HTTPException(409, 'O dia mudou. Atualize o plano.')
+            view=service.overview(current)
+            if token!=view['planning_token']:
+                raise HTTPException(409, 'O plano mudou. Atualize a página.')
+            if view['profile']['review_strategy']=='coverage_v3' and not view['plan'].get('daily_anchor_id'):
+                try:
+                    service.remember_day(view)
+                except ValueError as exc:
+                    raise HTTPException(409,str(exc)) from None
+            return {'planning_token':service.agenda.token()}
 
     @api.get('/api/agenda', dependencies=[Depends(authenticated)])
     def agenda(month: str | None = Query(default=None, pattern=r'^\d{4}-\d{2}$')):

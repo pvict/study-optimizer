@@ -301,6 +301,15 @@ export function BlockTools({item, day, onSaved, onStudy, optional}) {
   const screening = new Map((item.group_screening || []).map(row => [labelPath(row.path), row.questions]));
   return <Details title="Opções do bloco" data-block-tools>
     {item.signals.length > 0 && <p>{item.signals.join(' · ')}</p>}
+    {item.selection && <Details title="Por que este tema entrou?">
+      <p>{item.selection.reason}.</p>
+      <small>{item.selection.general} questões no banco geral</small>
+      {(item.selection.sources || []).map(source => <small key={source.institutions.join('|')}>
+        {source.unit === 'questoes' ? `${source.value} questões` : percentLabel(source.value)}
+        {' · '}{source.institutions.join(', ')} · {dayLabel(source.observed_date)}
+      </small>)}
+      {!item.selection.sources?.length && <small>Sem contagem específica disponível para as bancas-alvo.</small>}
+    </Details>}
     {item.group.length > 0 && <Details title="Ver temas agrupados"><ul>{item.group.map(path =>
       <li key={labelPath(path)}>{path.at(-1)}{screening.has(labelPath(path)) && <small> · {screening.get(labelPath(path))} de referência</small>}</li>)}</ul></Details>}
     {item.parts && <div className="button-list">

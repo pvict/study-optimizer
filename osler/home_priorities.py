@@ -58,13 +58,16 @@ def priority_analysis(view,datasets,results,records):
         target=reference(view['profile'],row['path'][0])
         deficit=max(0,target-rate) if rate is not None else .3
         active=bool(recent_errors[path] and not followup['recovered'])
+        retest_on=(_date(followup['day'])+timedelta(days=7)).isoformat() if followup['improved'] and not followup['recovered'] else None
         occurrence_weight=sum((n or 1)*2**(-(_date(day)-_date(when)).days/28) for when,n in recent_errors[path])
         weight=(.1+max(0,row['importance'])/peak)*(1+deficit)*sqrt(occurrence_weight) if active else 0
+        if retest_on and retest_on>day: weight*=.4
         ranked.append({**row,**e,'incidence_low_practice':row['high_incidence_low_practice'],
                        'post_error_questions':followup['n'],'post_error_correct':followup['correct'],
                        'recent_results':len(recent_errors[path]),'recent_known_errors':sum(n or 0 for _,n in recent_errors[path]),
                        'recent_unknown_results':sum(n is None for _,n in recent_errors[path]),
-                       'recovered':followup['recovered'],'active_error':active,'error_priority':weight})
+                       'improved':followup['improved'],'recovered':followup['recovered'],'retest_on':retest_on,
+                       'active_error':active,'error_priority':weight})
     ranked.sort(key=lambda r:(-r['error_priority'],-r['full_results']-r['area_results'],-r['known_errors'],r['_order']))
     recurring=[r for r in ranked if r['active_error'] and (r['recent_results']>=2 or r['recent_known_errors']>=2)]
     chosen=recurring[:2]

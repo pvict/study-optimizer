@@ -5,6 +5,7 @@ from .planning import _date
 from .study_models import AdaptiveProfile
 from .study_calendar import iter_forecast_calendar
 from .study_allocation import fits_recovery_bank, has_small_bank
+from .models import normalize_path
 
 
 def forecast_topic_contacts(service,view,*,max_days=548):
@@ -31,9 +32,15 @@ def forecast_topic_contacts(service,view,*,max_days=548):
     for plan in calendar:
         for item in plan['items']:
             contacts.setdefault(item['topic_id'],{'date':plan['date'],'stage':item['stage'],'questions':item['questions']})
+            screening={tuple(normalize_path(r['path'])):r['questions'] for r in item.get('group_screening',[])}
+            if sum(screening.values())>item['questions'] or item.get('review_kind')=='lot_only':
+                screening={}
+            member_paths=dict(zip(item.get('group_members',[]),item.get('group_member_paths',[])))
             for member in item.get('group_members',[]):
+                path=member_paths.get(member)
                 contacts.setdefault(member,{'date':plan['date'],'stage':'Bloco conjunto: '+item['path'][-1],
-                                             'questions':None,'group_topic_id':item['topic_id']})
+                                             'questions':screening.get(tuple(normalize_path(path))) if path else None,
+                                             'group_topic_id':item['topic_id']})
         if sought.issubset(contacts): break
     if token!=service.agenda.token(): raise ValueError('O plano mudou. Atualize a tabela para calcular as próximas revisões.')
     return {'contacts':contacts,'end':end,'finished':False,

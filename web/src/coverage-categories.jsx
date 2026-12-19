@@ -15,6 +15,8 @@ function CategoryTopic({topic}) {
       <small>{topic.path.slice(0, -1).join(' › ')}</small>
       {topic.reasons.length > 0 && <p>{topic.reasons.join(' · ')}</p>}
       <small>{topic.exposure ? quantity(topic.exposure, 'questão no histórico', 'questões no histórico') : 'Sem prática registrada'}</small>
+      {topic.contact_status === 'partial' && <small>Primeiro contato em andamento</small>}
+      {topic.contact_status === 'small_bank' && <small>Prática registrada em acervo menor que 10 questões</small>}
       {topic.sample && <small>{topic.sample.join('/')} acertos em questões novas ou mistas</small>}
       {topic.bank > 0 && <small>{quantity(topic.bank, 'questão no acervo', 'questões no acervo')}</small>}
       {topic.incidences.map(item => <small key={item.institutions.join('|')}>
@@ -32,13 +34,13 @@ function Category({data, topics, initiallyOpen}) {
   return <Details open={open} onToggle={event => setOpen(event.currentTarget.open)}
     title={<span className="category-item-label">
       <span>{data.path.slice(1).join(' › ') || data.path[0]}</span>
-      <small>{number.format(data.practiced)}/{number.format(data.total)} praticados
+      <small>{number.format(data.practiced)}/{number.format(data.total)} com 10+ questões
         {data.individual > 0 && ` · ${quantity(data.individual, 'bloco próprio', 'blocos próprios')}`}
       </small>
     </span>}>
     {open && <>
       <div className="category-overview">
-        <small>{data.path[0]} · {quantity(data.incident_remaining, 'incidente sem prática', 'incidentes sem prática')}</small>
+        <small>{data.path[0]} · {quantity(data.incident_remaining, 'tema incidente abaixo de 10', 'temas incidentes abaixo de 10')}</small>
         {data.incidence_pct !== null && <>
           <small>{percentLabel(data.incidence_pct)} da incidência conhecida coberta</small>
           <progress value={data.incidence_pct} max={100} aria-label="Incidência conhecida coberta"/>
@@ -67,7 +69,7 @@ function CategoryBrowser({data}) {
   return <div className="stack">
     <Metrics items={[
       ['Categorias', number.format(data.categories.length)],
-      ['Subtemas praticados', `${number.format(data.practiced)} de ${number.format(data.total)}`],
+      ['Subtemas com 10+ questões', `${number.format(data.practiced)} de ${number.format(data.total)}`],
       ['Para bloco próprio', number.format(data.individual)],
     ]}/>
     <div className="fields category-filters">
