@@ -87,7 +87,7 @@ def verify(output, channel):
                     page.get_by_role('button', name='Em atenção', exact=True).click()
                     expect(page.get_by_role('button', name='Lista completa', exact=True)).to_be_visible()
                     page.get_by_role('button', name='Lista completa', exact=True).click()
-                    expect(page.get_by_role('table')).to_be_visible()
+                    expect(page.get_by_role('article').first).to_be_visible()
                     capture('atencao')
                     page.get_by_role('button', name='Mais', exact=True).click()
                     page.get_by_role('button', name='Catálogo de temas', exact=True).click()
