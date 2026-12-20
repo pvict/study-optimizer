@@ -8,7 +8,9 @@ from .study_allocation import first_contact_available
 def block_label(item, area_exam_keys):
     """Public label for the scheduled activity, independent of question novelty."""
     if item.get('correction'):
-        sources=correction_sources(item)
+        sources=tuple(item.get('source_counts') or correction_sources(item))
+        if item.get('doubt_only'): return 'Dúvida de prova ou treino'
+        if sources and all(key.startswith('rplus:') for key in sources): return 'Erro de R+'
         return 'Erro de treino' if sources and area_exam_keys.issuperset(sources) else 'Erro de simulado'
     if item.get('added_by_user'):
         return 'Lista extra'

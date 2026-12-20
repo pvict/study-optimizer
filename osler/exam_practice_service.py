@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from .exam_practice import area_institutions,area_rotation,validate_errors,correction_doses,practice_context,next_correction_day,EXCLUSIVE
 from .mock_exams import MockExam,MockExams
-from .models import normalize_path
+from .models import normalize_path,stable_topic_id
 from .planning import _date,_number
 from .planner_service import today_local
 from .study_agenda import effective_applies
@@ -12,6 +12,19 @@ from .study_models import AdaptiveProfile
 
 
 class ExamPracticeServiceMixin:
+    def correction_results(self,records=None):
+        from .rplus import RPlusService
+        exams=MockExams(self.repository).active()
+        for row in RPlusService(self).results(records):
+            exam={**row,'name':'R+ · '+row['path'][-1],'training_kind':'rplus','topics':[]}
+            exams.append({'exam_key':'rplus:'+row['result_id'],'version':row['version'],'exam':exam})
+        return sorted(exams,key=lambda row:row['exam']['day'])
+
+    def check_session_review(self,review,total_errors):
+        from .exam_practice import validate_session_review
+        catalog,_=self.catalog(today_local().isoformat())
+        return validate_session_review(review,catalog,total_errors)
+
     def exam_learning_agenda(self):
         """Marcos de correção não são questões feitas nem dívida automática."""
         current=today_local().isoformat(); results=MockExams(self.repository).active()
@@ -27,28 +40,37 @@ class ExamPracticeServiceMixin:
                 if linked: continue
                 sources.append({'source_id':('train:' if is_area else 'full:')+(r['id'] if is_area else r['occurrence_id']),
                     'source_day':r['date'],'name':r['institution']+' · '+r['area'] if is_area else 'Simulado completo','exam_key':None})
-        for r in results:
-            if r['exam']['correct']==r['exam']['questions']: continue
+        correction_results=self.correction_results(records)
+        reviews={r['exam_key']:self.mock_errors(r['exam_key'],results=[r],records=records) for r in correction_results}
+        for r in correction_results:
+            review=reviews[r['exam_key']]
+            if not (review['errors'] or review['doubts']) and (
+                    r['exam'].get('training_kind')=='rplus' or r['exam']['correct']==r['exam']['questions']):
+                continue
             sources.append({'source_id':r['exam_key'],'source_day':r['exam']['day'],'name':r['exam']['name'],'exam_key':r['exam_key']})
         for source in sources:
             # A preferência de uma ocorrência acompanha o resultado registrado no mesmo dia.
             aliases={source['source_id']}
             if source['exam_key']:
-                result=next(r for r in results if r['exam_key']==source['exam_key'])
+                result=next(r for r in correction_results if r['exam_key']==source['exam_key'])
                 pid=result['exam'].get('practice_id')
-                aliases.add('train:'+pid if pid else 'full:'+source['source_day'])
+                if result['exam'].get('training_kind')!='rplus':
+                    aliases.add('train:'+pid if pid else 'full:'+source['source_day'])
             choice=next((r for r in reversed(active) if r.get('scope')=='correction_day' and r['source_id'] in aliases),None)
             plan=self.correction_schedule(source['exam_key']) if source['exam_key'] else None
             source['date']=plan['start'] if plan else choice['date'] if choice else next_correction_day(source['source_day'])
             from .exam_practice import correction_sources
             coverage=(plan or {}).get('covered_by_exam',{}).get(source['exam_key'],
                 [r['topic_id'] for r in (plan or {}).get('rows',[]) if source['exam_key'] in correction_sources(r)])
-            source['needs_details']=not plan or not coverage
+            context=reviews.get(source['exam_key'])
+            topics={stable_topic_id(row['path']) for row in context['errors']} | {
+                stable_topic_id(path) for path in context['doubts']} if context else set()
+            source['needs_details']=not plan or not coverage or not topics.issubset(coverage)
             source['scheduled_topics']=len(coverage)
             pending=[r for r in (plan or {}).get('rows',[]) if source['exam_key'] in correction_sources(r)]
             source['first_reserved']=min((r['date'] for r in pending),default=None)
             source['needs_move']=source['date']<source['source_day']
-            source['stale']=self.mock_errors(source['exam_key'])['stale'] if source['exam_key'] else False
+            source['stale']=bool(context and context['stale'])
         return sorted(sources,key=lambda r:(r['date'],r['source_id']))
 
     def preview_correction_day(self,source_id,day):
@@ -238,30 +260,37 @@ class ExamPracticeServiceMixin:
         if fresh!=preview:raise ValueError('O treino mudou. Confira a nova prévia.')
         return self.agenda.append({**fresh,'kind':'area.institution'},fresh['token'])
 
-    def register_area_result(self,occurrence_id,day,questions,correct,*,unseen=False,token=None):
+    def register_area_result(self,occurrence_id,day,questions,correct,*,unseen=False,token=None,review=None):
         old=self.area_schedule()
         row=next((r for r in (old or {}).get('occurrences',[]) if r['id']==occurrence_id),None)
         if not row or not row['date'] or row.get('status')=='blocked': raise ValueError('Escolha um treino programado e disponível.')
+        checked=self.check_session_review(review,questions-correct) if review is not None else None
         exam=MockExam(day,questions,correct,kind='outro',institution=row['institution'],
             name=row['institution']+' · '+row['area'],unseen_questions=unseen,practice_id=occurrence_id,
-            areas=[{'area':row['area'],'questions':questions,'correct':correct}])
+            areas=[{'area':row['area'],'questions':questions,'correct':correct}],review=checked)
         return MockExams(self.repository).save(exam,expected_token=token)
 
-    def mock_errors(self,exam_key):
-        exam=next((r for r in MockExams(self.repository).active() if r['exam_key']==exam_key),None)
+    def mock_errors(self,exam_key,*,results=None,records=None):
+        exam=next((r for r in (self.correction_results() if results is None else results) if r['exam_key']==exam_key),None)
         if not exam: raise ValueError('Escolha um resultado ativo.')
-        last=next((r for r in reversed(self.agenda.records()) if r.get('kind')=='mock.errors' and r['exam_key']==exam_key),None)
-        rows=last['errors'] if last else [{'path':t['path'],'errors':t['questions']-t['correct']} for t in exam['exam']['topics'] if t['questions']>t['correct']]
-        return {'exam':exam,'errors':rows,'annotation_id':last['id'] if last else 0,
-                'stale':bool(last and last['exam_version']!=exam['version'])}
+        last=next((r for r in reversed(self.agenda.records() if records is None else records)
+                   if r.get('kind')=='mock.errors' and r['exam_key']==exam_key),None)
+        initial=exam['exam'].get('review') or {}
+        rows=last['errors'] if last else initial.get('errors') or None
+        if rows is None:
+            rows=[{'path':t['path'],'errors':t['questions']-t['correct']} for t in exam['exam']['topics'] if t['questions']>t['correct']]
+        return {'exam':exam,'errors':rows,'doubts':(last or {}).get('doubts',initial.get('doubts',[])),
+                'annotation_id':last['id'] if last else 0,
+                'stale':last['exam_version']!=exam['version'] if last else bool(initial.get('needs_check'))}
 
-    def save_mock_errors(self,exam_key,version,errors,expected_annotation_id,token):
+    def save_mock_errors(self,exam_key,version,errors,expected_annotation_id,token,*,doubts=None):
         context=self.mock_errors(exam_key)
         if context['exam']['version']!=version or context['annotation_id']!=expected_annotation_id: raise ValueError('Os erros ou o resultado mudaram. Atualize a tela.')
-        catalog,_=self.catalog(today_local().isoformat())
-        exam=context['exam']['exam']; checked=validate_errors(errors,catalog,exam['questions']-exam['correct'])
+        exam=context['exam']['exam']
+        checked=self.check_session_review({'errors':errors,'doubts':context['doubts'] if doubts is None else doubts},
+                                          exam['questions']-exam['correct'])
         return self.agenda.append({'kind':'mock.errors','created_day':today_local().isoformat(),'exam_key':exam_key,
-            'exam_version':version,'errors':checked,'previous_id':expected_annotation_id},token)
+            'exam_version':version,**checked,'previous_id':expected_annotation_id},token)
 
     def correction_schedule(self,exam_key):
         return next((r for r in reversed(effective_applies(self.agenda.records(),today_local().isoformat()))
@@ -291,35 +320,41 @@ class ExamPracticeServiceMixin:
         base=view['agenda']; pending={r['topic_id']:r for r in base['rows'] if r.get('correction') and correction_sources(r)}
         latest_plans={k:r for r in base['active'] if r.get('scope')=='mock_correction'
                       for k in r.get('exam_keys',[r.get('exam_key')])}
-        active_results=MockExams(self.repository).active()
+        records=self.agenda.records()
+        active_results=self.correction_results(records)
         active_keys={e['exam_key'] for e in active_results}
         contexts={}
         checked={}
         refs={}
-        annotations={r['id']:r for r in self.agenda.records() if r.get('kind')=='mock.errors'}
+        annotations={r['id']:r for r in records if r.get('kind')=='mock.errors'}
         def get_context(key,required):
             if key in contexts:return contexts[key]
             if key not in active_keys:
                 if required: raise ValueError('Escolha um resultado ativo.')
                 return None
-            context=self.mock_errors(key); exam=context['exam']
+            context=self.mock_errors(key,results=active_results,records=records); exam=context['exam']
             if context['stale']:
                 if required: raise ValueError('O resultado foi corrigido. Confira e salve novamente os temas errados.')
                 return None
             if required and start<exam['exam']['day']: raise ValueError('Escolha uma data após o simulado.')
             try:
-                valid=validate_errors(context['errors'],catalog,exam['exam']['questions']-exam['exam']['correct'])
+                from .exam_practice import validate_session_review
+                review=validate_session_review(context,catalog,exam['exam']['questions']-exam['exam']['correct'])
             except ValueError:
                 if required:raise
                 return None
-            contexts[key]=context; checked[key]={r['topic_id']:r for r in valid}
+            topics={stable_topic_id(path):{'path':path,'doubt':True} for path in review['doubts']}
+            for row in review['errors']:
+                topics.setdefault(row['topic_id'],{}).update(row)
+            contexts[key]=context; checked[key]=topics
             refs[key]={'version':exam['version'],'annotation_id':context['annotation_id']}
             return context
         for key in requested:get_context(key,True)
         grouped={}
-        def include(key,row):
-            item=grouped.setdefault(row['topic_id'],{'topic_id':row['topic_id'],'path':row['path'],'source_counts':{}})
-            item['source_counts'][key]=row['errors']
+        def include(key,tid,row):
+            item=grouped.setdefault(tid,{'topic_id':tid,'path':row['path'],'source_counts':{},'source_doubt_keys':[]})
+            if 'errors' in row:item['source_counts'][key]=row['errors']
+            if row.get('doubt') and key not in item['source_doubt_keys']:item['source_doubt_keys'].append(key)
         covered={}
         def prior_coverage(key):
             old=latest_plans.get(key)
@@ -329,33 +364,39 @@ class ExamPracticeServiceMixin:
             if old_ref!=refs[key]:
                 if not old_ref or old_ref.get('version')!=refs[key]['version']: return set()
                 previous_id=old_ref.get('annotation_id')
-                previous=annotations.get(previous_id,{}).get('errors')
+                previous=annotations.get(previous_id,{})
                 if previous_id==0:
-                    previous=[{'path':row['path'],'errors':row['questions']-row['correct']}
-                              for row in contexts[key]['exam']['exam']['topics'] if row['questions']>row['correct']]
-                before={tuple(normalize_path(row['path'])):row['errors'] for row in (previous or [])}
-                now={tuple(normalize_path(row['path'])):row['errors'] for row in checked[key].values()}
-                if before!=now:return set()
-            return set((old or {}).get('covered_by_exam',{}).get(key,
+                    exam=contexts[key]['exam']['exam']
+                    previous=dict(exam.get('review') or {})
+                    if not previous.get('errors'):
+                        previous['errors']=[{'path':row['path'],'errors':row['questions']-row['correct']}
+                                            for row in exam['topics'] if row['questions']>row['correct']]
+                before={stable_topic_id(path):('doubt',None) for path in previous.get('doubts',[])}
+                before.update({stable_topic_id(row['path']):('error',row['errors']) for row in previous.get('errors',[])})
+                unchanged={tid for tid,row in checked[key].items()
+                           if before.get(tid)==(('error',row['errors']) if 'errors' in row else ('doubt',None))}
+            else:
+                unchanged=set(checked[key])
+            return unchanged & set((old or {}).get('covered_by_exam',{}).get(key,
                 [r['topic_id'] for r in (old or {}).get('rows',[]) if key in correction_sources(r)]))
         for key in requested:
             covered[key]=prior_coverage(key)
             for tid,row in checked[key].items():
                 # Uma prévia repetida não cria outro reforço já concluído.
                 if tid in covered[key] and (tid not in pending or key not in correction_sources(pending[tid])):continue
-                include(key,row)
+                include(key,tid,row)
         # Compactar apenas reservas ainda pendentes de outros exames; nunca
         # ressuscitar os blocos concluídos nem inventar erros não informados.
         for tid,row in pending.items():
             sources=correction_sources(row)
             if not all(get_context(k,k in requested) is not None for k in sources):continue
             for key in sources:
-                if tid in checked[key]:include(key,checked[key][tid])
+                if tid in checked[key]:include(key,tid,checked[key][tid])
         valid_states={t['topic_id'] for t in catalog}
         states=[t for t in view['states'] if t['topic_id'] in valid_states and not t.get('group_members')]
         # Incidência individual só quando todos os resultados são da mesma
         # banca e há uma fonte específica importada. De outra forma, conjunta.
-        institutions={contexts[k]['exam']['exam'].get('institution') for item in grouped.values() for k in item['source_counts']}
+        institutions={context['exam']['exam'].get('institution') for context in contexts.values()}
         institution=next(iter(institutions)) if len(institutions)==1 else None
         datasets=[d for d in self.guide.datasets() if institution and
             {tuple(normalize_path([i])) for i in d['institutions']}=={tuple(normalize_path([institution]))}]
@@ -372,19 +413,21 @@ class ExamPracticeServiceMixin:
         errors=[]
         for item in grouped.values():
             counts=item['source_counts']
+            source_keys=list(dict.fromkeys([*counts,*item['source_doubt_keys']]))
             known=sum(n for n in counts.values() if n is not None)
             unknown=sum(n is None for n in counts.values())
             fresh_severe=any(0<=(_date(current)-_date(contexts[k]['exam']['exam']['day'])).days<=14
                              and contexts[k]['exam']['exam']['correct']/contexts[k]['exam']['exam']['questions']<=.60
                              for k in counts)
-            error_days=[contexts[k]['exam']['exam']['day'] for k in counts]
+            error_days=[contexts[k]['exam']['exam']['day'] for k in source_keys]
             age=max(0,(_date(current)-_date(max(error_days))).days)
             timing_weight=1+min(.4, .15*max(0,len(counts)-1))+.5*max(0,1-age/28)
             errors.append({**item,'errors':None if unknown else known,'known_errors':known,'unknown_error_results':unknown,
                            'weight_errors':known+unknown,
+                           'doubt_only':not counts,
                            'first_error_day':min(error_days),'last_error_day':max(error_days),'timing_weight':timing_weight,
                            **({'fresh_severe':fresh_severe} if compact else {}),
-                           'source_exam_keys':list(counts),'source_exam_key':next(iter(counts))})
+                           'source_exam_keys':source_keys,'source_exam_key':source_keys[0]})
         doses=correction_doses(errors,states,p.min_block,compact=compact)
         selected=set(grouped)
         # Remover reservas antigas de erros retirados da anotação, desde que

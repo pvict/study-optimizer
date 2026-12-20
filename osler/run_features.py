@@ -199,6 +199,17 @@ class TopicCounts(Input):
     correct: Int
 
 
+class ExamError(Input):
+    path: list[Text] = Field(min_length=1, max_length=12)
+    errors: Int | None = None
+    cause: Text | None = None
+
+
+class SessionReview(Input):
+    errors: list[ExamError] = Field(default_factory=list, max_length=500)
+    doubts: list[list[Text]] = Field(default_factory=list, max_length=500)
+
+
 class ExamResult(Input):
     request_id: UUID
     key: Text | None = None
@@ -220,6 +231,7 @@ class ExamResult(Input):
     note: str = Field(default='', max_length=1000)
     areas: list[AreaCounts] = Field(default_factory=list, max_length=10)
     topics: list[TopicCounts] = Field(default_factory=list, max_length=500)
+    review: SessionReview | None = None
 
 
 class AreaLog(Expected):
@@ -228,6 +240,7 @@ class AreaLog(Expected):
     questions: Int
     correct: Int
     unseen: bool = False
+    review: SessionReview | None = None
 
 
 class AreaPlan(Input):
@@ -257,17 +270,12 @@ class ExamMove(Input):
     name: Text | None = None
 
 
-class ExamError(Input):
-    path: list[Text] = Field(min_length=1, max_length=12)
-    errors: Int | None = None
-    cause: Text | None = None
-
-
 class ExamErrors(Expected):
     key: Text
     version: Int
     annotation_id: Int
     errors: list[ExamError] = Field(max_length=500)
+    doubts: list[list[Text]] | None = Field(default=None,max_length=500)
 
 
 class CorrectionPlan(Input):
@@ -298,6 +306,7 @@ class RPlusLog(Expected):
     source: str = Field(default='', max_length=300)
     result_id: Text | None = None
     expected_version: Int = 0
+    review: SessionReview | None = None
 
 
 class RPlusSource(Expected):
@@ -858,7 +867,9 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
             return {'day': today, 'token': s.agenda.token(), 'end': s.store.profile()['profile']['exam_date'],
                     'results': [{k: r[k] for k in ('exam_key', 'version', 'exam')} for r in reversed(results)],
                     'targets': ExamGoals(s.repository).active(), 'area': s.area_schedule(), 'full': s.mock_schedule(),
-                    'corrections': s.exam_learning_agenda()}
+                    'corrections': s.exam_learning_agenda(),
+                    'review_results': [{'exam_key':r['exam_key'],'exam':{k:r['exam'].get(k) for k in
+                        ('name','day','correct','questions','training_kind','review')}} for r in reversed(s.correction_results())]}
         return run(read)
 
     @router.post('/exams/result', dependencies=write)
@@ -868,6 +879,13 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
             key = payload.key or f'ritmo-web-{payload.request_id.hex}'
             old = next((r for r in exams.active() if r['exam_key'] == key), None)
             values = payload.model_dump(exclude={'key', 'version', 'request_id'})
+            if values['review'] is not None:
+                values['review']=s.check_session_review(values['review'],payload.questions-payload.correct)
+            elif old and payload.key:
+                values['review']=old['exam'].get('review')
+                if values['review'] and values['review']['errors'] and (
+                        payload.questions-payload.correct!=old['exam']['questions']-old['exam']['correct']):
+                    values['review']={**values['review'],'needs_check':True}
             if old and not payload.key:
                 if old['exam'] == MockExam(**values).to_dict():
                     return {'exam_key': key, 'version': old['version']}
@@ -940,7 +958,7 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
     def save_exam_errors(payload: ExamErrors):
         rows = [row.model_dump() for row in payload.errors]
         return {'saved': run(lambda s: s.save_mock_errors(payload.key, payload.version, rows, payload.annotation_id,
-                                                          payload.token), save=True)}
+                                                          payload.token,doubts=payload.doubts), save=True)}
 
     @router.post('/exams/correction/preview')
     def correction(payload: CorrectionPlan):

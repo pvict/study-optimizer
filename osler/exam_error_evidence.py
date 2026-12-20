@@ -18,6 +18,11 @@ def exam_errors(results, records, day):
                 tuple(normalize_path(topic['path'])): topic['questions'] - topic['correct']
                 for topic in exam.get('topics', []) if topic['questions'] > topic['correct']
             }
+            if exam.get('review') is not None:
+                recorded=exam['review']
+                if recorded.get('errors'):
+                    errors={} if recorded.get('needs_check') else {
+                        tuple(normalize_path(row['path'])):row['errors'] for row in recorded['errors']}
             note = notes.get(key)
             if note and note.get('exam_version') == row['version']:
                 errors = {tuple(normalize_path(topic['path'])): topic['errors'] for topic in note['errors']}

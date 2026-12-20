@@ -156,6 +156,15 @@ def validate_errors(rows,catalog,total_errors):
     return found
 
 
+def validate_session_review(review,catalog,total_errors):
+    errors=validate_errors(review.get('errors',[]),catalog,total_errors)
+    doubts=review.get('doubts',[])
+    if not isinstance(doubts,list) or len(doubts)>500:
+        raise ValueError('Informe até 500 temas em dúvida.')
+    matched=validate_errors([{'path':path} for path in doubts],catalog,len(doubts))
+    return {'errors':errors,'doubts':[row['path'] for row in matched]}
+
+
 def correction_doses(errors,states,minimum,*,compact=False):
     by_id={t['topic_id']:t for t in states}; result=[]
     incidence_scale=max((t.get('importance',0) for t in states),default=0) or 1
@@ -180,21 +189,26 @@ def correction_doses(errors,states,minimum,*,compact=False):
     ordered=sorted([{**r,'questions':min(r['cap'],round(CORRECTION_MIN+
                        (CORRECTION_MAX-CORRECTION_MIN)*(r['weight']/peak)**.65))}
                    for r in result],key=lambda r:(-r['weight'],r['path']))
+    for row in ordered:
+        if row.get('doubt_only'):
+            row['questions']=min(row['cap'],max(minimum,4))
+    ordered.sort(key=lambda r:bool(r.get('doubt_only')))
     if not compact:return ordered
     # Primeiro contato de transferência, não demonstração de domínio.
     # A severidade recente governa a ordem, não multiplica a dose.
     for r in ordered:
-        r['questions']=min(r['cap'],max(minimum,6,min(10,round(r['questions']*.70))))
-    ordered.sort(key=lambda r:(-r['weight']*r.get('timing_weight',1),r.get('first_error_day','9999'),r['path']))
+        if not r.get('doubt_only'):
+            r['questions']=min(r['cap'],max(minimum,6,min(10,round(r['questions']*.70))))
+    ordered.sort(key=lambda r:(bool(r.get('doubt_only')),-r['weight']*r.get('timing_weight',1),r.get('first_error_day','9999'),r['path']))
     recent=[r for r in ordered if r.get('fresh_severe')]
-    other=[r for r in ordered if not r.get('fresh_severe')]
+    other=[r for r in ordered if not r.get('fresh_severe') and not r.get('doubt_only')]
     # Duas lacunas novas graves, depois uma da fila anterior. Isso evita
     # que uma prova recente espere semanas e impede que a fila antiga pare.
     combined=[]
     while recent or other:
         combined.extend(recent[:2]);recent=recent[2:]
         if other:combined.append(other.pop(0))
-    return combined
+    return combined+[r for r in ordered if r.get('doubt_only')]
 
 
 def schedule_corrections(doses,profile,start,limit,settings,agenda,usage,*,retained=()):

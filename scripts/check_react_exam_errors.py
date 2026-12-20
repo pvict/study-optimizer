@@ -45,7 +45,7 @@ def verify(output, channel):
                     page.goto(url+'/provas')
                     page.get_by_role('button', name='Correção', exact=True).click()
                     page.get_by_label('Escolher simulado ou treino').select_option(key)
-                    section = page.locator('section').filter(has=page.get_by_role('heading', name='Temas errados e reforço'))
+                    section = page.locator('section').filter(has=page.get_by_role('heading', name='Temas para reforçar'))
                     inputs = section.locator('form').first.locator('input[type=number]')
                     expect(inputs).to_have_count(12)
                     # Dense desktop type without shrinking touch keyboards on mobile.
@@ -97,7 +97,7 @@ def verify(output, channel):
                         page.get_by_role('button', name='Conferir', exact=True).click()
                         with page.expect_response(lambda response: response.url.endswith('/api/study/exams/errors')
                                                   and response.request.method == 'POST') as posted:
-                            page.get_by_role('button', name='Salvar temas errados').click()
+                            page.get_by_role('button', name='Salvar temas', exact=True).click()
                         assert posted.value.ok, posted.value.text()
                         expect(inputs.first).to_be_visible()
                         expect(inputs.first).to_have_value('2')

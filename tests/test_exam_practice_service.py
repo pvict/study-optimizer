@@ -6,6 +6,49 @@ from test_mock_schedule import configured
 from osler.mock_exams import MockExam,MockExams,convert_to_entries
 
 
+def test_doubts_from_three_session_types_share_one_reinforcement_without_changing_scores(tmp_path,sample_pdf):
+    from osler.rplus import RPlusService
+    from osler.study_feedback import block_label
+
+    service,topic=configured(tmp_path,sample_pdf)
+    path=topic.qbank.path
+    day='2026-10-15'
+    doubt={'errors':[],'doubts':[path]}
+    checked=service.check_session_review(doubt,0)
+    full=MockExams(service.repository).save(MockExam(day,20,20,review=checked))
+    service.apply_area_schedule(service.preview_area_schedule(day,'2026-11-26',1,20,['UNESP']))
+    area=service.register_area_result('area-'+day,day,20,20,token=service.agenda.token(),review=doubt)
+    rplus=RPlusService(service)
+    train=rplus.save_result(path,day,15,15,'Banco complementar',service.agenda.token(),review=doubt)
+    keys=[full['exam_key'],area['exam_key'],'rplus:'+train['result_id']]
+    assert all(service.mock_errors(key)['doubts']==[path] for key in keys)
+    assert all(not service.mock_errors(key)['errors'] for key in keys)
+    assert {row['exam_key'] for row in service.exam_learning_agenda() if row['exam_key']}==set(keys)
+    preview=service.preview_mock_corrections(keys,'2026-10-16',30)
+    row,=preview['rows']
+    assert row['path']==path and row['doubt_only'] and row['errors']==0
+    assert set(row['source_exam_keys'])==set(keys)
+    assert block_label(row,set())=='Dúvida de prova ou treino'
+    service.apply_mock_correction(preview)
+    assert all(row['exam']['correct']==row['exam']['questions'] for row in MockExams(service.repository).active())
+    assert len(MockExams(service.repository).active())==2 and rplus.results()[0]['correct']==15
+
+
+def test_error_and_doubt_on_one_topic_use_error_dose_and_count_only_the_error(tmp_path,sample_pdf):
+    from osler.exam_error_evidence import exam_errors
+
+    service,topic=configured(tmp_path,sample_pdf)
+    path=topic.qbank.path
+    checked=service.check_session_review({'errors':[{'path':path,'errors':1}],'doubts':[path]},1)
+    source=MockExams(service.repository).save(MockExam('2026-10-15',20,19,review=checked))
+    preview=service.preview_mock_correction(source['exam_key'],'2026-10-16')
+    row,=preview['rows']
+    assert row['errors']==1 and not row['doubt_only']
+    assert row['source_doubt_keys']==[source['exam_key']]
+    _,errors=next(exam_errors([source],[],'2026-10-15'))
+    assert list(errors.values())==[1]
+
+
 def test_area_capacity_preview_result_and_conversion_count_once(tmp_path,sample_pdf):
     service,topic=configured(tmp_path,sample_pdf)
     preview=service.preview_area_schedule('2026-10-15','2026-11-26',1,20,['UNESP'])

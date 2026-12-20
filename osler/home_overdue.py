@@ -81,7 +81,8 @@ def preview_overdue(service, start, selected):
         original = bookings.get(row['topic_id'], {})
         # O saldo mantém o vínculo com a prova e o teto de correções.
         provenance = {k: original[k] for k in ('correction', 'source_exam_key', 'source_exam_keys',
-                      'reinforcement_policy', 'correction_daily_limit', 'shared_reservation', 'weight') if k in original}
+                      'reinforcement_policy', 'correction_daily_limit', 'shared_reservation', 'weight',
+                      'doubt_only','source_doubt_keys','source_counts') if k in original}
         rows.append({**row, **provenance})
     dates = {'review:' + r['topic_id']: r['date'] for r in rows}
     entries = [{**item, 'date': dates.get(item['id'])} for item in chosen]

@@ -68,7 +68,7 @@ def verify(output, channel):
                         dialog.get_by_role('button',name='Revisar registro',exact=True).click()
                         expect(dialog.get_by_role('heading',name='Confira antes de aplicar')).to_be_visible()
                         dialog.get_by_role('button',name='Salvar resultado',exact=True).click()
-                        expect(page.get_by_role('heading',name='Temas errados e reforço')).to_be_visible()
+                        expect(page.get_by_role('heading',name='Temas para reforçar')).to_be_visible()
                         expect(page.get_by_role('searchbox',name='Buscar tema errado')).to_be_visible()
                         capture('correcao')
 

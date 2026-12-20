@@ -33,6 +33,7 @@ class MockExam:
     areas: list[dict] = field(default_factory=list)
     topics: list[dict] = field(default_factory=list)
     practice_id: str | None = None
+    review: dict | None = None
 
     def validate(self):
         _date(self.day)
@@ -83,7 +84,10 @@ class MockExam:
         return self
 
     def to_dict(self):
-        return asdict(self)
+        result=asdict(self)
+        if self.review is None:
+            result.pop('review')
+        return result
 
 
 def _prefix(exam_key):

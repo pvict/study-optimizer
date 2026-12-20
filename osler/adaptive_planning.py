@@ -567,8 +567,10 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                               'group_split':row.get('group_split'),
                               'correction':bool(row.get('correction')),'source_exam_key':row.get('source_exam_key'),
                               'source_exam_keys':row.get('source_exam_keys',[]),'reinforcement_policy':row.get('reinforcement_policy'),
+                              'source_counts':row.get('source_counts',{}),
+                              'doubt_only':bool(row.get('doubt_only')),
                               'shared_reservation':bool(row.get('shared_reservation')),
-                              'reason':'Subtema de agrupamento dividido' if row.get('group_split') else 'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática dos temas errados no simulado' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
+                              'reason':'Subtema de agrupamento dividido' if row.get('group_split') else 'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática de tema marcado como dúvida' if row.get('doubt_only') else 'Prática dos temas errados na prova ou treino' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
     budget-=sum(r['questions'] for r in recovered)
     recovery_ids={r['topic_id'] for r in recovered}
     extra_counts={t['topic_id']:t['questions'] for t in extras}

@@ -22,7 +22,9 @@ export function Exams({onSaved, initialTab = 'results', linkedArea}) {
         ['results', 'Resultados'], ['schedule', 'Simulados'], ['area', 'Treinos por área'], ['correction', 'Correção'],
         ['rplus', 'R+'],
       ]}/>
-      {section === 'rplus' ? <RPlus onSaved={onSaved}/> : <Load resource={resource}>{data => <>
+      {section === 'rplus' ? <RPlus onSaved={onSaved} onReview={key => {
+        setCorrection(key); setSection('correction'); resource.refresh();
+      }}/> : <Load resource={resource}>{data => <>
         {section === 'results' && <Section title="Resultados registrados" actions={
           <Button primary onClick={() => setRecord({})}>Registrar simulado</Button>
         }>
@@ -32,7 +34,9 @@ export function Exams({onSaved, initialTab = 'results', linkedArea}) {
             ['Data', r => dayLabel(r.exam.day)],
             ['Resultado', r => `${r.exam.correct}/${r.exam.questions} · ${percentLabel(100*r.exam.correct/r.exam.questions)}`],
             ['Ações', r => <div className="button-list">
-              {r.exam.correct < r.exam.questions && <Button onClick={() => {setCorrection(r.exam_key); setSection('correction');}}>Corrigir erros</Button>}
+              <Button onClick={() => {setCorrection(r.exam_key); setSection('correction');}}>
+                {r.exam.correct < r.exam.questions ? 'Corrigir erros' : 'Reforçar temas'}
+              </Button>
               <Details title="Mais opções">
                 <div className="button-list">
                   <Button onClick={() => setRecord(r)}>Editar resultado</Button>
@@ -66,12 +70,14 @@ export function Exams({onSaved, initialTab = 'results', linkedArea}) {
         {section === 'area' && <AreaSchedule data={data} onSaved={changed} linkedArea={linkedArea} onLogged={result => {
           setCorrection(result.exam_key);
           setSection('correction');
-          changed('Treino registrado. Confira os temas errados.');
+          changed('Treino registrado. Confira os temas para reforçar.');
         }}/>}
         {section === 'correction' && <Corrections data={data} selection={correction} setSelection={setCorrection} onSaved={changed}/>}
         {record && <ExamRecord data={data} record={record} onClose={() => setRecord(null)} onSaved={saved => {
           setRecord(null);
-          if (saved.exam.correct < saved.exam.questions) {setCorrection(saved.exam_key); setSection('correction');}
+          if (saved.exam.correct < saved.exam.questions || saved.exam.review?.doubts.length) {
+            setCorrection(saved.exam_key); setSection('correction');
+          }
           changed('Resultado salvo.');
         }}/>}
       </>}</Load>}
@@ -84,6 +90,7 @@ function ExamRecord({data, record, onSaved, onClose}) {
   const [busy, setBusy] = useState(false);
   const [id] = useState(() => crypto.randomUUID());
   const editing = Boolean(record.exam_key);
+  const [review, setReview] = useState(emptyReview);
   const areaPractice = Boolean(previous.practice_id);
   const [details, setDetails] = useState(previous.areas?.map((row, id) => ({...row, id})) || []);
   return <Modal title={editing ? 'Editar resultado' : 'Registrar simulado'} onClose={onClose} busy={busy}>
@@ -99,20 +106,23 @@ function ExamRecord({data, record, onSaved, onClose}) {
           score: optionalNum(f, 'score'), max_score: optionalNum(f, 'max_score'),
           conditions: f.has('realistic') ? 'realista' : 'nao_realista', unseen_questions: f.has('unseen'),
           note: String(f.get('note') || '').trim(), topics: previous.topics || [],
+          ...(!editing && hasReview(review) ? {review: reviewPayload(review)} : {}),
           areas: areaPractice ? [{area: previous.areas[0].area, questions, correct}]
             : details.map(({area, questions, correct}) => ({area, questions: Number(questions), correct: Number(correct)})),
         };
       }} save={async p => {
         const response = await study('exams/result', p);
-        return {...response.saved, exam: {correct: p.correct, questions: p.questions}};
+        return response.saved;
       }} onSaved={onSaved}
-      summary={p => <p><strong>{p.name}</strong> · {dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p>}>
+      summary={p => <><p><strong>{p.name}</strong> · {dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p>
+        <ReviewCounts review={p.review}/></>}>
       <Field label="Nome do simulado" name="name" defaultValue={previous.name || ''} maxLength={160} required/>
       <div className="fields">
         <Field label="Dia em que fez" name="day" type="date" max={data.day} defaultValue={previous.day || data.day} required/>
         <NumberField label="Questões" name="questions" min={1} defaultValue={previous.questions ?? ''} required/>
         <NumberField label="Acertos" name="correct" defaultValue={previous.correct ?? ''} required/>
       </div>
+      {!editing && <SessionReviewFields review={review} setReview={setReview}/>}
       <Details title="Instituição, nota e condições">
         <div className="fields">
           <Choose label="Tipo de simulado" name="kind" options={examTypes} defaultValue={previous.kind || 'prova_anterior'}/>
@@ -205,11 +215,12 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
   const upcoming = planned.filter(row => !completed.has(row.id))
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const [record, setRecord] = useState(() => upcoming.find(row => row.id === linkedArea) || null);
+  const [review, setReview] = useState(emptyReview);
   const [move, setMove] = useState(null);
   const [editMode, setEditMode] = useState('institution');
   const [series, setSeries] = useState(false);
   const [busy, setBusy] = useState(false);
-  const close = () => {setRecord(null); setMove(null); setSeries(false);};
+  const close = () => {setRecord(null); setReview(emptyReview()); setMove(null); setSeries(false);};
   const banks = [...new Set([...(old.institutions || []), ...data.targets.map(row => row.target.institution)])];
   const ending = old.end && old.end <= new Date(Date.parse(data.day) + 14 * 86400000).toISOString().slice(0, 10);
   const seriesLabel = ending ? 'Estender rodízio' : data.area ? 'Configurar rodízio' : 'Programar rodízio';
@@ -248,14 +259,16 @@ function AreaSchedule({data, onSaved, onLogged, linkedArea}) {
       <p>{record.institution} · {record.area}</p>
       <ReviewForm onBusy={setBusy} onCancel={close} label="Salvar resultado"
         prepare={f => ({occurrence_id: record.id, day: f.get('day'), questions: num(f, 'questions'),
-          correct: num(f, 'correct'), unseen: f.has('unseen'), token: data.token})}
+          correct: num(f, 'correct'), unseen: f.has('unseen'), token: data.token,
+          ...(hasReview(review) ? {review: reviewPayload(review)} : {})})}
         save={p => study('exams/area/result', p)} onSaved={result => {close(); onLogged(result.saved);}}
-        summary={p => <p>{dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p>}>
+        summary={p => <><p>{dayLabel(p.day)} · {p.correct}/{p.questions} acertos</p><ReviewCounts review={p.review}/></>}>
         <div className="fields">
           <Field label="Dia em que fez" name="day" type="date" max={data.day} defaultValue={data.day} required/>
           <NumberField label="Questões" name="questions" min={1} defaultValue={record.questions} required/>
           <NumberField label="Acertos" name="correct" required/>
         </div>
+        <SessionReviewFields review={review} setReview={setReview}/>
         <Toggle label="Todas eram inéditas para mim" name="unseen"/>
       </ReviewForm>
     </Modal>}
@@ -322,7 +335,7 @@ function Corrections({data, selection, setSelection, onSaved}) {
   const errors = useResource(selection ? `exams/errors?key=${encodeURIComponent(selection)}` : null);
   const withoutPlan = data.corrections.filter(row => row.exam_key && row.needs_details && !row.stale);
   return <div className="stack">
-    <Section title="Temas errados e reforço" className="exam-correction">
+    <Section title="Temas para reforçar" className="exam-correction">
       {withoutPlan.length > 0 && <Details title={`${withoutPlan.length} ${withoutPlan.length === 1 ? 'resultado precisa de reforço' : 'resultados precisam de reforço'}`}>
         <PageTable rows={withoutPlan} columns={[
           ['Resultado', row => row.name], ['Data', row => dayLabel(row.source_day)],
@@ -330,25 +343,62 @@ function Corrections({data, selection, setSelection, onSaved}) {
         ]}/>
       </Details>}
       <Choose label="Escolher simulado ou treino" placeholder="Selecione um resultado" value={selection}
-        options={data.results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
+        options={data.review_results.map(r => [r.exam_key, `${r.exam.name} · ${dayLabel(r.exam.day)}`])}
         onChange={event => setSelection(event.target.value)}/>
       {selection && <Load resource={catalog}>{topics => <Load resource={errors}>{context => <ErrorList
         key={context.exam.exam_key + context.annotation_id} context={context} topics={topics.topics}
-        onSaved={() => {errors.refresh(); onSaved('Temas errados atualizados.');}}/>}</Load>}</Load>}
+        onSaved={() => {errors.refresh(); onSaved('Temas para reforço atualizados.');}}/>}</Load>}</Load>}
       {selection && <CorrectionSchedule data={data} selection={selection} onSaved={onSaved}/>}
     </Section>
   </div>;
 }
 
+const emptyReview = () => ({errors: [], doubts: []});
+const hasReview = review => Boolean(review.errors.length || review.doubts.length);
+const reviewPayload = review => ({
+  errors: review.errors.map(row => ({path: row.path,
+    errors: row.errors === '' || row.errors == null ? null : Number(row.errors), cause: row.cause || null})),
+  doubts: review.doubts.map(row => row.path),
+});
+
+function ReviewCounts({review}) {
+  return review && <small>{review.errors.length} temas com erro · {review.doubts.length} temas em dúvida</small>;
+}
+
+function SessionReviewFields({review, setReview}) {
+  const [open, setOpen] = useState(false);
+  const catalog = useResource(open ? 'catalog' : null);
+  return <Details title="Erros e dúvidas (opcional)" onToggle={event => {
+    if (event.currentTarget.open) setOpen(true);
+  }}>
+    {open && <Load resource={catalog}>{data =>
+      <ReviewTopicEditor topics={data.topics} review={review} setReview={setReview}/>
+    }</Load>}
+  </Details>;
+}
+
 function ErrorList({context, topics, onSaved}) {
-  const [rows, setRows] = useState(() => context.errors.map(row => ({...row, id: crypto.randomUUID()})));
+  const [review, setReview] = useState(() => ({errors: context.errors, doubts: (context.doubts || []).map(path => ({path}))}));
+  return <ReviewForm prepare={() => ({key: context.exam.exam_key, version: context.exam.version, annotation_id: context.annotation_id,
+    token: context.token, ...reviewPayload(review)})} save={p => study('exams/errors', p)}
+    label="Salvar temas" summary={p => <ReviewCounts review={p}/>} onSaved={onSaved}>
+    {context.stale && <p className="notice">O resultado mudou. Confira os erros e as dúvidas.</p>}
+    <ReviewTopicEditor topics={topics} review={review} setReview={setReview} causes={context.causes}/>
+  </ReviewForm>;
+}
+
+function ReviewTopicEditor({topics, review, setReview, causes}) {
+  const [mode, setMode] = useState('errors');
+  const doubt = mode === 'doubts';
+  const rows = review[mode];
+  const setRows = update => setReview(previous => ({...previous, [mode]: update(previous[mode])}));
   const [search, setSearch] = useState('');
   const searchRef = useRef(null);
   const listRef = useRef(null);
   const revealLast = useRef(false);
   const selected = useMemo(() => new Set(rows.map(row => labelPath(row.path))), [rows]);
   const term = fold(search.trim());
-  const matches = useMemo(() => term ? topics.filter(topic => topic.registered && !selected.has(labelPath(topic.path))
+  const matches = useMemo(() => term ? topics.filter(topic => topic.registered && !topic.members?.length && !selected.has(labelPath(topic.path))
     && fold(labelPath(topic.path)).includes(term)) : [], [topics, selected, term]);
   useEffect(() => {
     if (revealLast.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
@@ -357,19 +407,16 @@ function ErrorList({context, topics, onSaved}) {
   function addTopic(topic) {
     if (selected.has(labelPath(topic.path))) return;
     revealLast.current = true;
-    setRows(previous => [...previous, {path: topic.path, id: crypto.randomUUID(), errors: null}]);
+    setRows(previous => [...previous, {path: topic.path, errors: null}]);
     setSearch('');
     searchRef.current?.focus();
   }
-  return <ReviewForm prepare={() => ({key: context.exam.exam_key, version: context.exam.version, annotation_id: context.annotation_id,
-    token: context.token, errors: rows.map(r => ({path: r.path, errors: r.errors === '' || r.errors == null ? null : Number(r.errors),
-      cause: r.cause || null}))})}
-    save={p => study('exams/errors', p)} label="Salvar temas errados" summary={p => <p>{p.errors.length} temas anotados.</p>}
-    onSaved={onSaved}>
-    {context.stale && <p className="notice">O resultado mudou. Revise os temas errados para atualizar a correção.</p>}
+  return <>
+    <Tabs label="Tipo de reforço" items={[[ 'errors', `Erros (${review.errors.length})` ], ['doubts', `Dúvidas (${review.doubts.length})`]]}
+      value={mode} onChange={value => {setMode(value); setSearch('');}}/>
     <div className="exam-error-search">
-      <label>Adicionar tema errado
-        <input ref={searchRef} type="search" aria-label="Buscar tema errado" value={search}
+      <label>{doubt ? 'Adicionar tema em dúvida' : 'Adicionar tema errado'}
+        <input ref={searchRef} type="search" aria-label={doubt ? 'Buscar tema em dúvida' : 'Buscar tema errado'} value={search}
           placeholder="Buscar pelo nome do tema" onChange={event => setSearch(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter') {
@@ -391,37 +438,37 @@ function ErrorList({context, topics, onSaved}) {
     <div className="exam-error-editor">
       <div className="row exam-error-heading">
         <strong aria-live="polite">{rows.length} {rows.length === 1 ? 'tema selecionado' : 'temas selecionados'}</strong>
-        {rows.length > 0 && <small>Erros opcionais</small>}
+        {rows.length > 0 && !doubt && <small>Erros opcionais</small>}
       </div>
       {rows.length ? <div className="exam-error-list" ref={listRef} role="region" aria-label="Temas selecionados" tabIndex={0}>
         <table className="exam-error-table">
-          <colgroup><col/><col className="exam-error-count-col"/><col className="exam-error-action-col"/></colgroup>
-          <thead><tr><th scope="col">Tema</th><th scope="col">Erros</th><th scope="col"><span className="sr-only">Ação</span></th></tr></thead>
-          <tbody>{rows.map(row => <tr key={row.id}>
+          <colgroup><col/>{!doubt && <col className="exam-error-count-col"/>}<col className="exam-error-action-col"/></colgroup>
+          <thead><tr><th scope="col">Tema</th>{!doubt && <th scope="col">Erros</th>}<th scope="col"><span className="sr-only">Ação</span></th></tr></thead>
+          <tbody>{rows.map(row => <tr key={labelPath(row.path)}>
             <td><details className="exam-error-topic">
               <summary><span>{row.path.at(-1)}</span><span className="chevron" aria-hidden="true"/></summary>
               <small>{labelPath(row.path)}</small>
-              <Choose label="Motivo do erro (opcional)" value={row.cause || ''}
-                options={[[ '', 'Sem motivo informado' ], ...Object.entries(context.causes || {})]}
-                onChange={e => setRows(previous => previous.map(value => value.id === row.id ? {...value, cause: e.target.value} : value))}/>
+              {!doubt && causes && <Choose label="Motivo do erro (opcional)" value={row.cause || ''}
+                options={[[ '', 'Sem motivo informado' ], ...Object.entries(causes)]}
+                onChange={e => setRows(previous => previous.map(value => value === row ? {...value, cause: e.target.value} : value))}/>}
             </details></td>
-            <td><input type="number" inputMode="numeric" min={1} max={1000000} step={1}
+            {!doubt && <td><input type="number" inputMode="numeric" min={1} max={1000000} step={1}
               aria-label={`Quantidade de erros (opcional): ${labelPath(row.path)}`} value={row.errors ?? ''} placeholder="—"
-              onChange={e => setRows(previous => previous.map(value => value.id === row.id ? {...value, errors: e.target.value} : value))}/></td>
+              onChange={e => setRows(previous => previous.map(value => value === row ? {...value, errors: e.target.value} : value))}/></td>}
             <td><button type="button" className="exam-error-remove" aria-label={`Retirar tema: ${labelPath(row.path)}`}
-              title="Retirar tema" onClick={() => setRows(previous => previous.filter(value => value.id !== row.id))}>
+              title="Retirar tema" onClick={() => setRows(previous => previous.filter(value => value !== row))}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
             </button></td>
           </tr>)}</tbody>
         </table>
-      </div> : <p className="exam-error-empty muted">Busque e inclua os temas que você errou.</p>}
+      </div> : <p className="exam-error-empty muted">{doubt ? 'Inclua temas em que ficou em dúvida, mesmo se acertou.' : 'Busque e inclua os temas que você errou.'}</p>}
     </div>
-  </ReviewForm>;
+  </>;
 }
 
 function CorrectionSchedule({data, selection, onSaved}) {
   const [hasUnassigned, setHasUnassigned] = useState(false);
-  return <Details title="Distribuir a prática dos erros">
+  return <Details title="Ver e agendar reforços">
     <ReviewForm prepare={async f => {
       const result = await study('exams/correction/preview', {
         exam_keys: [...new Set([selection, ...f.getAll('other')])], start: f.get('start'), questions: num(f, 'questions'),
@@ -439,15 +486,17 @@ function CorrectionSchedule({data, selection, onSaved}) {
         <p>Antecipe a data ou ajuste a carga para encaixar todos os temas.</p>
         <PageTable rows={p.unassigned} columns={[[ 'Tema', r => r.path.at(-1) ], ['Motivo', r => r.reason]]}/>
       </Details>}
-      <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Data anterior', r => dayLabel(r.previous_date)],
-        ['Nova data', r => dayLabel(r.date)], ['Questões', r => r.questions], ['Dias desde o erro', r => r.days_since_error]]}/>
-    </>} onSaved={() => onSaved('Reforço dos erros agendado.')}>
+      <PageTable rows={p.rows} columns={[[ 'Tema', r => r.path.at(-1) ], ['Motivo', r => r.doubt_only ? 'Dúvida' : 'Erro'],
+        ['Data anterior', r => dayLabel(r.previous_date)], ['Nova data', r => dayLabel(r.date)],
+        ['Questões', r => r.questions], ['Dias desde a sessão', r => r.days_since_error]]}/>
+    </>} onSaved={() => onSaved('Reforços agendados.')}>
       <div className="fields">
         <Field label="Primeiro dia de prática" name="start" type="date" min={data.day} max={data.end} defaultValue={data.day} required/>
         <NumberField label="Até quantas questões por dia?" name="questions" min={1} max={1000} defaultValue={30} required/>
       </div>
       <Details title="Incluir outros resultados">
-        {data.results.filter(r => r.exam_key !== selection && r.exam.correct < r.exam.questions).map(r =>
+        {data.review_results.filter(r => r.exam_key !== selection && (r.exam.correct < r.exam.questions ||
+          data.corrections.some(item => item.exam_key === r.exam_key))).map(r =>
           <Toggle key={r.exam_key} name="other" value={r.exam_key} label={r.exam.name}/>)}
       </Details>
       <Details title="Opções da distribuição">
@@ -457,12 +506,13 @@ function CorrectionSchedule({data, selection, onSaved}) {
   </Details>;
 }
 
-function RPlus({onSaved}) {
+function RPlus({onSaved, onReview}) {
   const resource = useResource('rplus');
   const catalog = useResource('catalog');
   const [topicId, setTopicId] = useState('');
   const [sourceTopic, setSourceTopic] = useState('');
   const [edit, setEdit] = useState(null);
+  const [review, setReview] = useState(emptyReview);
   function done(message) {resource.refresh(); onSaved(message);}
   return <Load resource={resource}>{data => <Section title="Treino complementar R+">
     {data.plan.length > 0 ? <PageTable rows={data.plan} columns={[
@@ -478,9 +528,15 @@ function RPlus({onSaved}) {
         const selected = topics.topics.find(t => t.id === topicId);
         if (!selected) throw new Error('Escolha o tema do treino.');
         return {path: selected.path, day: f.get('day'), questions: num(f, 'questions'), correct: num(f, 'correct'),
-          source: String(f.get('source') || ''), token: data.token};
-      }} save={p => study('rplus/result', p)} summary={p => <p>{p.path.at(-1)} · {p.correct}/{p.questions} acertos</p>}
-        label="Salvar treino R+" onSaved={() => done('Treino R+ salvo.')}>
+          source: String(f.get('source') || ''), token: data.token,
+          ...(hasReview(review) ? {review: reviewPayload(review)} : {})};
+      }} save={p => study('rplus/result', p)} summary={p => <><p>{p.path.at(-1)} · {p.correct}/{p.questions} acertos</p>
+        <ReviewCounts review={p.review}/></>}
+        label="Salvar treino R+" onSaved={({saved}) => {
+          setReview(emptyReview());
+          done('Treino R+ salvo.');
+          if (saved.review && hasReview(saved.review)) onReview('rplus:' + saved.result_id);
+        }}>
         <TopicPicker topics={topics.topics} value={topicId} onChange={setTopicId}/>
         <div className="fields">
           <Field label="Dia" name="day" type="date" defaultValue={data.day} max={data.day} required/>
@@ -488,12 +544,14 @@ function RPlus({onSaved}) {
           <NumberField label="Acertos" name="correct" required/>
           <Field label="Fonte das questões" name="source" maxLength={300}/>
         </div>
+        <SessionReviewFields review={review} setReview={setReview}/>
       </ReviewForm>}</Load>
     </Details>
     <Details title="Resultados R+">
       <PageTable rows={data.results} columns={[[ 'Dia', row => dayLabel(row.day) ],
         ['Tema', row => labelPath(row.path)], ['Acertos', row => `${row.correct}/${row.questions}`],
         ['Ações', row => <div className="button-list">
+          <Button onClick={() => onReview('rplus:' + row.result_id)}>Reforçar temas</Button>
           <Button onClick={() => setEdit(row)}>Editar</Button>
           <ConfirmAction title="Desconsiderar treino" confirm={() => study('rplus/void',
             {result_id: row.result_id, expected_version: row.version, token: data.token})}

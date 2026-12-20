@@ -183,7 +183,7 @@ class RPlusService:
         latest={r['result_id']:r for r in self.versions(records)}
         return sorted((r for r in latest.values() if r['action']=='save'),key=lambda r:(r['day'],r['id']),reverse=True)
 
-    def save_result(self,path,day,questions,correct,source,token,*,result_id=None,expected_version=0):
+    def save_result(self,path,day,questions,correct,source,token,*,result_id=None,expected_version=0,review=None):
         valid_date(day,past=True);_int(questions,1,1000,'Questões feitas');_int(correct,0,questions,'Acertos')
         if not isinstance(source,str) or not source.strip() or len(source)>200:raise ValueError('Informe a origem do treino R+.')
         result_id=result_id or uuid4().hex
@@ -195,6 +195,12 @@ class RPlusService:
         if any(r['result_id']!=result_id and r['day']==day and _key(r['path'])==_key(path) for r in self.results()):raise ValueError('Já existe um treino neste tema e dia; edite o registro anterior.')
         payload={'kind':'rplus.result','action':'save','result_id':result_id,'version':expected_version+1,'created_day':today_local().isoformat(),
                  'day':day,'path':path,'questions':questions,'correct':correct,'source':source.strip()}
+        if review is not None:
+            payload['review']=self.service.check_session_review(review,questions-correct)
+        elif current and current.get('review') is not None:
+            payload['review']=current['review']
+            if payload['review']['errors'] and questions-correct!=current['questions']-current['correct']:
+                payload['review']={**payload['review'],'needs_check':True}
         return {**payload,'id':self.agenda.append(payload,token)}
 
     def void_result(self,result_id,expected_version,token):

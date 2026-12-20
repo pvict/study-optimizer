@@ -125,7 +125,7 @@ def study_recommendations(correction, areas, coverage, checkin, week, today, *, 
         actions.append({'id':id,'title':title,'detail':detail,'route':route})
     if correction.get('unplanned_corrections'):
         add('feedback_details','Organizar os erros ainda sem revisão',
-            f"{correction['unplanned_corrections']} simulados ou treinos precisam de temas errados ou de nova conferência. Abra a correção para planejar o reforço.", 'Simulados')
+            f"{correction['unplanned_corrections']} simulados ou treinos têm temas para registrar ou conferir antes do reforço.", 'Simulados')
     if correction.get('reinforcement_questions'):
         add('reinforce','Treinar novamente os conceitos que errou',
             f"{correction['reinforcement_questions']} questões de reforço ainda reservadas. Faça perguntas diferentes, registre acertos e convicção; o app ajusta os próximos contatos pela resposta.", 'Calendário')

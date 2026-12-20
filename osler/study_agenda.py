@@ -231,10 +231,18 @@ class StudyAgenda:
                 if as_of>closed['day'] or closed.get('manual_partial'):item['remaining']=0
         from .mock_exams import MockExams
         from .exam_practice import area_institutions,practice_context,EXCLUSIVE
+        active_exams=MockExams(self.repo).active()
+        if any(row.get('doubt_only') for row in rows.values()):
+            from .exam_practice import correction_sources
+            rplus={r['result_id']:r for r in records if r.get('kind')=='rplus.result' and r['created_day']<=as_of}
+            sources={r['exam_key'] for r in active_exams}
+            sources.update('rplus:'+key for key,r in rplus.items() if r['action']=='save')
+            rows={key:row for key,row in rows.items() if not row.get('doubt_only') or
+                  sources.intersection(correction_sources(row))}
         practice=next((r for r in reversed(applies) if r.get('scope')=='area_practice'),{})
         area_rows=[r for r in area_institutions(practice.get('occurrences',[]),records,as_of)
                    if r['date'] and r.get('status')!='blocked']
-        results=[r for r in MockExams(self.repo).active() if r['exam'].get('practice_id')]
+        results=[r for r in active_exams if r['exam'].get('practice_id')]
         practice_agenda={'area_practice':area_rows,'area_results':results}
         day_settings=self.store.days()
         if area_rows:
