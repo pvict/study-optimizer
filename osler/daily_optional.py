@@ -53,6 +53,9 @@ def reconcile_past_capacity(captures,sessions,settings,agenda,states,as_of):
         if s['entry']['kind']=='bloco':by_day[s['entry']['day']].append(s)
     catalog=[*states,*[i for r in captures for i in r['plan']['items'] if 'topic_id' in i]]
     for day,capture in list(latest.items()):
+        # Só propostas antigas permitiam que o excesso em outro tema
+        # dispensasse uma revisão. Preserve o saldo real dos planos novos.
+        if capture.get('independent_blocks'):continue
         if day>=as_of or 'day_policy' not in capture or 'base_questions' not in capture:continue
         events=by_day[day]
         if max((s['id'] for s in events),default=0)<=capture.get('event_cutoff',0):continue

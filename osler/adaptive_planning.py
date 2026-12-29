@@ -479,8 +479,17 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
             if t['topic_id'] not in grouped: grouped[t['topic_id']]={**t,'remaining':0}
             grouped[t['topic_id']]['remaining']+=t['requested']-credits[t['extra_id']]
         extra_target=sum(t['requested'] for t in batches)
-        target=max(question_target+extra_target,credited_done+sum(t['remaining'] for t in grouped.values())) if batches else question_target
+        target=question_target+extra_target
+        if batches and not freeze_daily:
+            target=max(target,credited_done+sum(t['remaining'] for t in grouped.values()))
         budget=max(0,target-credited_done)
+        if freeze_daily:
+            # A meta mede volume. Cada bloco publicado tem saldo próprio,
+            # inclusive depois de atingir a meta ou de trocar um tema.
+            budget=sum(r['remaining'] for r in reservations if r['date']<=as_of
+                       and r['topic_id'] not in excluded|swapped_ids)
+            budget+=sum(r['remaining'] for r in swaps if r['topic_id'] not in unavailable_ids)
+            budget+=sum(t['remaining'] for t in grouped.values() if t['topic_id'] not in excluded|swapped_ids)
         for t in grouped.values():
             if t['topic_id'] in excluded|swapped_ids: continue
             q=min(t['remaining'],t['total'],budget-sum(e['questions'] for e in extras))
@@ -493,8 +502,11 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     pinned=[]
     for row in swaps:
         t=by_id.get(row['topic_id'])
-        if not t or t['topic_id'] in unavailable_ids or not row.get('extra_only') and sum(not p.get('is_extra_swap') for p in pinned)>=profile.max_topics: continue
-        q=min(row['remaining'],practice_capacity(t,profile),max(0,budget-sum(p['questions'] for p in pinned)))
+        if not t or t['topic_id'] in unavailable_ids: continue
+        if not freeze_daily and not row.get('extra_only') and sum(not p.get('is_extra_swap') for p in pinned)>=profile.max_topics: continue
+        available_budget=max(0,budget-sum(p['questions'] for p in pinned))
+        q=min(row['remaining'],available_budget)
+        if not freeze_daily:q=min(q,practice_capacity(t,profile))
         if q:
             pinned.append({**t,'questions':q,'new_questions':min(q,t['available_new']),
                            'repeat_questions':max(0,q-t['available_new']),'added_by_user':False,
@@ -539,7 +551,8 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     for row in sorted(reservations or [],key=lambda r:(bool(r.get('group_split')),r.get('frozen_order',0),short_correction(r),r['date'],-r.get('weight',0))):
         if flexible_reservation(row):continue
         t=by_id.get(row['topic_id'])
-        if not t or t['topic_id'] in excluded|swapped_ids or row['date']>as_of or len(recovered)+len(base_pins)>=profile.max_topics: continue
+        if not t or t['topic_id'] in excluded|swapped_ids or row['date']>as_of: continue
+        if not freeze_daily and len(recovered)+len(base_pins)>=profile.max_topics: continue
         short=short_correction(row)
         group='new' if topic_is_new(t) and not short else 'reviews'
         remaining_budget=max(0,budget-sum(r['questions'] for r in recovered))
@@ -553,7 +566,9 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
             if len(recovered)+len(base_pins)>=profile.max_topics-keep_slots:continue
             group_budget=min(group_budget,max(0,remaining_budget-keep-keep_regular),
                              max(0,min(MAX_DAILY_CORRECTION,row.get('correction_daily_limit',MAX_DAILY_CORRECTION))-correction_volume))
-        q=min(row['remaining'],t['total'] if row.get('correction') else practice_capacity(t,profile),group_budget,remaining_budget)
+        q=min(row['remaining'],remaining_budget)
+        if not freeze_daily:
+            q=min(q,t['total'] if row.get('correction') else practice_capacity(t,profile),group_budget)
         # A amostra inicial planejada deve caber inteira. Um saldo de bloco
         # que o usuário iniciou pode ser menor e continua legítimo.
         if short and 0<q<(row['remaining'] if row.get('questions')==row['remaining'] else min(row['remaining'],CORRECTION_MIN)):continue

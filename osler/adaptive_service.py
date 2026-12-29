@@ -459,6 +459,19 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                         'original_due':by_reservation.get(i['topic_id'],{}).get('original_due',as_of),
                         'daily_proposal':True} for i in frozen['rows'] if i['topic_id'] not in split_groups]
                     frozen_ids={i['topic_id'] for i in reservations}
+                    # Um extra de um filho não substitui o bloco do grupo.
+                    from .daily_excess import published_groups
+                    restored=published_groups(reservations,planning_states,all_topics,groups)
+                    if restored:
+                        replacements=topic_states(restored,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
+                        protect_group_evidence(replacements,states,as_of)
+                        apply_group_floor(replacements,states,effective,as_of)
+                        updated={t['topic_id']:t for t in replacements}
+                        planning_states=[t for t in planning_states if t['topic_id'] not in updated]+replacements
+                        by_id.update(updated)
+                    disjoint=[t for t in disjoint if t['topic_id'] not in frozen_ids]
+                    disjoint.extend(t for t in planning_states if t['topic_id'] in frozen_ids)
+                    disjoint.extend(t for t in states if t['topic_id'] in frozen_ids and t['topic_id'] not in by_id)
                     reservations.extend(r for r in split_rows if r['date']<=as_of and r['topic_id'] not in frozen_ids)
                     sort_new_slots(reservations,by_id)
                     for index,row in enumerate(reservations):

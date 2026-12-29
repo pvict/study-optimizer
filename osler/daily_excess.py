@@ -7,6 +7,33 @@ from .study_models import AdaptiveProfile, allocation_path
 def _key(path): return tuple(normalize_path(path))
 
 
+def published_groups(rows, planning, catalog, candidates):
+    """Recupera a composição publicada se um extra mudou o agrupamento automático."""
+    from .topic_catalog import fragment_group_topic
+    current={t['topic_id']:t for t in planning}
+    missing=[r for r in rows if r['topic_id'] not in current or
+             r.get('group_members') and r['group_members']!=current[r['topic_id']].get('group_members')]
+    if not missing:return []
+    topics={t['topic_id']:t for t in catalog}
+    groups={g['topic_id']:g for g in candidates}
+    restored=[]
+    for row in missing:
+        tid=row['topic_id']
+        # Capturas anteriores guardavam só o caminho das categorias do catálogo.
+        group=groups.get(tid,{})
+        members=row.get('group_members') or group.get('members')
+        if not members or any(mid not in topics for mid in members):continue
+        children=[topics[mid] for mid in members]
+        if tid in topics:
+            restored.append({**topics[tid],'rollup':True,'is_practice_unit':True,
+                             'group_members':members,'group_member_paths':[t['path'] for t in children],
+                             'group_evidence':group.get('evidence',[])})
+        else:
+            fragment=fragment_group_topic(row['path'][:-1],children)
+            if fragment['topic_id']==tid:restored.append(fragment)
+    return restored
+
+
 def day_policy(settings,override):
     # Adding/removing an explicit extra is not a request to regenerate the
     # ordinary list. An actual change of goal, kind or schedule is.

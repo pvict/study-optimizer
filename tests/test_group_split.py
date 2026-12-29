@@ -8,7 +8,7 @@ from osler.group_split import apply_split, preview_split
 from osler.models import stable_topic_id
 from osler.planner_service import today_local
 from osler.storage import Repository
-from osler.study_models import AdaptiveProfile, StudyDay
+from osler.study_models import AdaptiveProfile, StudyDay, StudyEntry
 
 
 @pytest.fixture
@@ -36,6 +36,27 @@ def split_setup(tmp_path, monkeypatch):
     rest = (current+timedelta(days=1)).isoformat()
     service.store.save_day(rest,StudyDay(kind='descanso'),0)
     return service, day, rest, stable_topic_id(parent), stable_topic_id(other)
+
+
+@pytest.mark.parametrize('over_limit', [False, True])
+def test_extra_subtopic_preserves_published_group_and_other_topics(split_setup, over_limit):
+    service, day, _, group, _ = split_setup
+    original = service.overview(day)
+    service.remember_day(original)
+    items = original['plan']['items']
+    member = next(row for row in items if row['topic_id'] == group)['group_members'][0]
+    service.add_topic(day, member, 5, 0, over_limit=over_limit)
+    view = service.overview(day)
+    plan = view['plan']
+    expected = {row['topic_id']:row['questions'] for row in items}
+    assert {row['topic_id']:row['questions'] for row in plan['items']} == {**expected, member:5}
+    assert not plan['optional_items']
+    service.remember_day(view)
+    child = next(row for row in plan['items'] if row['topic_id'] == member)
+    service.save_entry(StudyEntry(child['path'], day, 9, 6), 'extra-child')
+    after = service.overview(day)['plan']
+    assert {row['topic_id']:row['questions'] for row in after['items']} == expected
+    assert not after['optional_items']
 
 
 @pytest.mark.parametrize('remembered', [False, True])

@@ -125,7 +125,7 @@ class StudyAgenda:
             return [{'id':latest_ids[day],'plan':plan} for day,plan in
                     completed_daily_plans([{'data':r} for r in captures],done).items()]
         return [{k:r[k] for k in ('id','plan','base_questions','event_cutoff','day_policy',
-                                  'ordinary_target_questions','manual_extra_questions') if k in r} for r in captures]
+                                  'ordinary_target_questions','manual_extra_questions','independent_blocks') if k in r} for r in captures]
 
     def remember(self,view,*,rplus=None):
         payload=self.daily_payload(view,rplus=rplus)
@@ -147,6 +147,7 @@ class StudyAgenda:
                 credited[key]=credited.get(key,0)+view['plan'].get('allocation_credits',{}).get(s['session_id'],e['questions'])
         payload={'kind':'daily_schedule','plan':{'date':view['date'],'items':[
             {'topic_id':i['topic_id'],'path':i['path'],'questions':i['questions']+actual.get(tuple(normalize_path(i['path'])),0),
+             **({'group_members':i['group_members']} if i.get('group_members') else {}),
              **({'manual_pending':i['manual_pending']} if i.get('manual_pending') else {}),
              **({'extra_pending':i['extra_pending']} if i.get('extra_pending') else {}),
              **({'planner_supply':i['planner_supply']} if i.get('planner_supply') else {})} for i in view['plan']['items']]}}
@@ -154,7 +155,7 @@ class StudyAgenda:
         agenda=view.get('agenda',{})
         recovery=agenda.get('quantity_recovery') or {}
         if view.get('day',{}).get('settings'):
-            payload.update(day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{})),
+            payload.update(independent_blocks=True,day_policy=day_policy(view['day']['settings'],view['plan'].get('routine_override',{})),
                 base_questions=view['plan']['base_questions'],
                 ordinary_target_questions=view['plan'].get('ordinary_target_questions',view['plan']['target_questions']),
                 manual_extra_questions=view['plan'].get('manual_extra_questions',0))
@@ -175,7 +176,7 @@ class StudyAgenda:
             agenda_revision=daily_agenda_revision(agenda,view['date']),
             profile_id=view.get('profile_id',0),day_revision=view.get('day',{}).get('revision',0))
         previous=next((r for r in reversed(self.records()) if r.get('kind')=='daily_schedule' and r['plan']['date']==view['date']),None)
-        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions','daily_activities']) and (
+        if previous and all(previous.get(k)==payload.get(k) for k in ['plan','event_cutoff','actual_at_capture','planned_totals','profile_id','day_revision','agenda_revision','day_policy','base_questions','ordinary_target_questions','manual_extra_questions','daily_activities','independent_blocks']) and (
                 previous.get('daily_anchor_id',previous['id'])==payload.get('daily_anchor_id',previous['id'])): return previous['id']
         payload['previous_daily_id']=previous['id'] if previous else 0
         return payload
