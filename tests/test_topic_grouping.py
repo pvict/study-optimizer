@@ -99,6 +99,58 @@ def test_child_result_does_not_become_group_mastery_or_contact():
     assert leaves[0]['performance']['exact_n']+leaves[1]['performance']['exact_n']==20
 
 
+@pytest.mark.parametrize('correct,days',[(6,7),(2,3)])
+def test_recent_group_is_not_new_or_due_again_from_an_old_child(correct,days):
+    from datetime import date,timedelta
+    from osler.adaptive_planning import topic_states,allocate_day
+    from osler.study_models import StudyEntry
+    from osler.study_prevention import preventive_state
+    from osler.topic_grouping import protect_group_evidence
+    ts,ds,p=fixture()
+    p=replace(p,review_strategy='coverage_v3',return_mode='theme',min_block=6)
+    for t in ts:
+        t.update(answered_pdf=0,report_date=None,pdf_accuracy={'operator':None,'value':None},studied_cards=None)
+    day='2026-12-30'
+    last='2026-12-29'
+    sessions=[{'session_id':str(i),'entry':entry.to_dict()} for i,entry in enumerate((
+        StudyEntry(ts[1]['path'],'2026-12-01',20,12,mode='mistas'),
+        StudyEntry(ts[1]['path'],last,7,correct,group_block=ts[0]['path']),
+        StudyEntry(ts[2]['path'],last,7,7,group_block=ts[0]['path'])))]
+    leaves=topic_states(ts[1:],sessions,ds,p.institution_weights,day,p)
+    grouped=grouped_frontier(ts,p,grouping_candidates(ts,ds,p,day))
+    groups=topic_states(grouped,sessions,ds,p.institution_weights,day,p)
+    protect_group_evidence(groups,leaves,day,sessions=sessions,profile=p)
+    group=groups[0]
+    floor=(date.fromisoformat(last)+timedelta(days=days)).isoformat()
+    assert group['group_practice_questions']==14 and group['group_practice_not_before']==floor
+    assert not group['is_new_for_day'] and group['review_committed']
+    assert group['performance']['exact_n']==0
+    assert next(t for t in leaves if t['topic_id']=='B')['needs_first_contact']
+    automatic=preventive_state(group,day,[{'start':day,'end':floor,'topics':['parent']}])
+    assert automatic['allocation_due']>=floor
+    assert not allocate_day([automatic],p,None,'normal',sessions,day,question_target=30)['items']
+    assert preventive_state(group,day,[],[day])['allocation_due']==day
+
+
+@pytest.mark.parametrize('counts',[(5,4),(20,0)])
+def test_tiny_or_single_child_practice_does_not_cover_group(counts):
+    from osler.adaptive_planning import topic_states
+    from osler.study_models import StudyEntry
+    from osler.topic_grouping import protect_group_evidence
+    ts,ds,p=fixture()
+    p=replace(p,review_strategy='coverage_v3',return_mode='theme',min_block=6)
+    for t in ts:
+        t.update(answered_pdf=0,report_date=None,pdf_accuracy={'operator':None,'value':None},studied_cards=None)
+    day='2026-12-30'
+    sessions=[{'session_id':str(i),'entry':StudyEntry(ts[i]['path'],'2026-12-29',n,n,
+               group_block=ts[0]['path']).to_dict()} for i,n in enumerate(counts,1) if n]
+    leaves=topic_states(ts[1:],sessions,ds,p.institution_weights,day,p)
+    grouped=grouped_frontier(ts,p,grouping_candidates(ts,ds,p,day))
+    groups=topic_states(grouped,sessions,ds,p.institution_weights,day,p)
+    protect_group_evidence(groups,leaves,day,sessions=sessions,profile=p)
+    assert groups[0]['is_new_for_day'] and 'group_practice_not_before' not in groups[0]
+
+
 def test_grouping_screen_and_preview_are_read_only(tmp_path,sample_pdf,monkeypatch):
     from test_assessments import setup_assessment
     from streamlit.testing.v1 import AppTest

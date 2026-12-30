@@ -1,4 +1,8 @@
 """Fronteira alternativa de agenda; as fontes e evidências dos filhos são preservadas."""
+from collections import defaultdict
+from datetime import timedelta
+
+from .planning import _date
 from .models import normalize_path
 from .incidence import prepare_incidence
 from .topic_catalog import is_practice_topic
@@ -88,9 +92,55 @@ def grouped_frontier(topics,profile,candidates):
     return [{**t,'rollup':False} for t in topics if is_practice_topic(t) and t['topic_id'] not in excluded]+groups
 
 
-def protect_group_evidence(states,leaf_states,as_of=None):
+def _group_practice(group, members, by_path, profile, as_of):
+    """Uma lista feita por partes consome o bloco sem virar uma segunda amostra."""
+    from .study_allocation import FIRST_CONTACT_QUESTIONS
+    from .topic_trajectory import next_stage
+    paths={key(m['path']) for m in members}
+    parent=key(group['path'])
+    days=defaultdict(list)
+    for path in paths | {parent}:
+        for e in by_path.get(path,()):
+            days[e['day']].append(e)
+    for day in sorted(days,reverse=True):
+        rows=days[day]
+        covered={key(e['path']) for e in rows}
+        planned=[e for e in rows if e.get('group_block') and key(e['group_block'])==parent]
+        if parent not in covered and not paths<=covered:
+            if len({key(e['path']) for e in planned})<2:continue
+            rows=planned
+        n=sum(e['questions'] for e in rows)
+        if n<FIRST_CONTACT_QUESTIONS:continue
+        # Só o agrupamento sai da fila inicial. A exposição, os acertos e a
+        # evidência de retenção de cada filho continuam sendo os seus próprios.
+        group.update(is_new_for_day=False,needs_first_contact=False,review_committed=True,
+                     review_origin='blocos registrados',initial_contact_deadline=None,
+                     group_practice_day=day,group_practice_questions=n)
+        group['review_number'],group['stage']=next_stage(group,as_of)
+        p=profile.parameters
+        weak=any(e.get('correct') is not None and e['questions']>=profile.min_block and
+                 e['correct']<p.failure_threshold*e['questions'] for e in rows)
+        interval=p.failure_interval if weak else p.first_interval
+        floor=(_date(day)+timedelta(days=interval)).isoformat()
+        # As reservas explícitas e os retornos vinculados têm data própria.
+        if any(t.get('manual_adverse') or t.get('registered_error') or t.get('reported_difficulty')
+               or t.get('pending_reviews') or t.get('cards_reduced_day') for t in [group,*members]):return
+        if floor>as_of:group['group_practice_not_before']=floor
+        for field in ('next_review','theme_review_due','allocation_due','retention_due'):
+            group[field]=max(group.get(field) or floor,floor)
+        return
+
+
+def protect_group_evidence(states,leaf_states,as_of=None,*,sessions=(),profile=None):
     """Uma média ou contato de um filho não comprova retenção dos demais."""
     index={t['topic_id']:t for t in leaf_states}
+    by_path=defaultdict(list)
+    if as_of and profile and profile.review_strategy in {'coverage_v3','balanced_v2'}:
+        for session in sessions:
+            e=session['entry']
+            if e['kind']=='bloco' and not e.get('review_of') and e['day']<as_of and (
+                    not profile.start_date or e['day']>=profile.start_date):
+                by_path[key(e['path'])].append(e)
     for t in states:
         if not t.get('group_members'): continue
         members=[index[i] for i in t['group_members'] if i in index]
@@ -145,3 +195,5 @@ def protect_group_evidence(states,leaf_states,as_of=None):
             dose=max([t['theme_recommended_questions']]+[m['theme_recommended_questions'] for m in adverse])
             t['theme_recommended_questions']=t['recommended_questions']=min(t['total'],dose)
             t['dose_reason']=t['reason']='Reforçar dificuldade individual ainda presente: '+', '.join(m['path'][-1] for m in adverse)
+        if by_path and len(members)==len(t['group_members']):
+            _group_practice(t,members,by_path,profile,as_of)

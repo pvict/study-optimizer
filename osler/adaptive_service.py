@@ -385,7 +385,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         split_pending_members={r['topic_id'] for r in split_rows}
         planning_topics.extend(t for t in topics if t['topic_id'] in split_pending_members)
         planning_states=topic_states(planning_topics,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
-        protect_group_evidence(planning_states,states,as_of)
+        protect_group_evidence(planning_states,states,as_of,sessions=sessions,profile=effective)
         from .specialty_coverage import apply_group_floor
         apply_group_floor(planning_states,states,effective,as_of)
         opened=ErrorStore(self.repository).active(as_of)
@@ -464,7 +464,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                     restored=published_groups(reservations,planning_states,all_topics,groups)
                     if restored:
                         replacements=topic_states(restored,sessions,datasets,effective.institution_weights,as_of,effective,contacts,error_paths,agenda.get('return_dates'))
-                        protect_group_evidence(replacements,states,as_of)
+                        protect_group_evidence(replacements,states,as_of,sessions=sessions,profile=effective)
                         apply_group_floor(replacements,states,effective,as_of)
                         updated={t['topic_id']:t for t in replacements}
                         planning_states=[t for t in planning_states if t['topic_id'] not in updated]+replacements

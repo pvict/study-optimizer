@@ -16,6 +16,8 @@ def preventive_state(state,day,policies,pending_due_dates=None):
     # Um lote de7dias ainda não vencido não é antecipado como revisão individual.
     if pending and due and min(pending)<=due: lead=0
     allocation_due=(_date(due)-timedelta(days=lead)).isoformat() if due else None
+    if state.get('group_practice_not_before') and allocation_due:
+        allocation_due=max(allocation_due,state['group_practice_not_before'])
     if pending: allocation_due=min(pending+([allocation_due] if allocation_due else []))
     anticipated=max(0,(_date(due)-_date(day)).days) if selected and allocation_due<=day else 0
     return {**state,'allocation_due':allocation_due,'preventive_priority':selected,

@@ -58,10 +58,12 @@ class DailySwapServiceMixin:
         from .study_calendar import forecast_calendar
         profile=AdaptiveProfile(**view['profile'])
         start=(_date(view['date'])+timedelta(days=1)).isoformat()
-        available=min(90,(_date(profile.exam_date)-_date(start)).days+1)
+        start=max(start,original.get('group_practice_not_before') or start)
+        offset=(_date(start)-_date(view['date'])).days
+        available=min(91-offset,(_date(profile.exam_date)-_date(start)).days+1)
         if available<=0: return None
         for days in sorted({min(14,available),min(30,available),available}):
-            calendar=forecast_calendar(view['planning_states'],profile,view['date'],days+1,
+            calendar=forecast_calendar(view['planning_states'],profile,view['date'],days+offset,
                                        view['sessions'],self.store.days(),view['plan'],view['agenda'])
             usage=defaultdict(lambda:{'new':0,'reviews':0,'total':0,'slots':0})
             for day in calendar[1:]:
