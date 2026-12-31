@@ -57,16 +57,16 @@ def overdue_card(items):
     return {'items': shown, 'total': len(items)}
 
 
-def preview_overdue(service, start, selected):
+def preview_overdue(service, start, selected, *, context=None, protected=()):
     valid_date(start)
     day = today_local().isoformat()
     tomorrow = (_date(day) + timedelta(days=1)).isoformat()
-    view = service.overview(day)
+    view = context['view'] if context is not None else service.overview(day)
     profile = AdaptiveProfile(**view['profile'])
     horizon = (_date(day) + timedelta(days=547)).isoformat()
     if not max(tomorrow, profile.start_date or tomorrow) <= start <= min(profile.exam_date, horizon):
         raise ValueError('Escolha uma data a partir de amanhã, dentro da preparação.')
-    available = {item['id']: item for item in overdue_activities(service, view) if item['kind'] == 'review'}
+    available = {item['id']: item for item in overdue_activities(service, view, context=context) if item['kind'] == 'review'}
     if not selected or len(selected) != len(set(selected)) or set(selected) - available.keys():
         raise ValueError('A lista de atrasos mudou. Confira novamente os itens selecionados.')
     chosen = [item for key, item in available.items() if key in selected]
@@ -74,7 +74,8 @@ def preview_overdue(service, start, selected):
     days = min(MAX_REPLAN_DAYS, (_date(profile.exam_date) - _date(start)).days + 1,
                548 - (_date(start) - _date(day)).days)
     end = (_date(start) + timedelta(days=days - 1)).isoformat()
-    question_plan = service.preview_replan(start, days, 'balanced', selected=reviews, extra_questions=0)
+    question_plan = service.preview_replan(start, days, 'balanced', selected=reviews, extra_questions=0,
+                                           context=context, prioritize=context is not None, protected=protected)
     bookings = {r['topic_id']: r for r in view['agenda']['rows']}
     rows = []
     for row in question_plan['rows']:
@@ -100,9 +101,13 @@ def apply_overdue(service, preview):
     fresh = preview_overdue(service, preview['start'], preview['selected_ids'])
     if fresh != preview or not fresh['rows']:
         raise ValueError('Nenhuma vaga válida nesta prévia. Confira as datas novamente.')
-    return service.agenda.append({
+    return service.agenda.append(overdue_event(service, fresh), fresh['token'])
+
+
+def overdue_event(service, fresh):
+    return {
         'kind': 'reschedule.apply', 'scope': 'home_overdue', 'mode': 'balanced',
         'created_day': fresh['created_day'], 'start': fresh['start'], 'rows': fresh['rows'],
         'selected': [r['topic_id'] for r in fresh['rows']],
         'cutoff': max((r['id'] for r in service.store.events()), default=0),
-    }, fresh['token'])
+    }

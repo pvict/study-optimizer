@@ -1,0 +1,86 @@
+"""Revisões e decks na mesma prévia. Uma confirmação, uma transação SQLite."""
+from datetime import timedelta
+
+from .card_rescheduling import ordered_decks, propose
+from .error_cards_service import ErrorCardsService
+from .exam_goals import active_exams
+from .home_overdue import overdue_activities, overdue_event, preview_overdue
+from .planner_service import today_local
+
+
+def _context(service):
+    day = today_local().isoformat()
+    view = service.overview(day)
+    context = service.replanning(day, view=view)
+    cards = ErrorCardsService(service.repository)
+    queue = cards.overview(day, question_view=view)
+    if service.agenda.token() != view['planning_token']:
+        raise ValueError('Os registros mudaram. Atualize o Reagendador.')
+    return context, cards, queue
+
+
+def status(service):
+    context, _, queue = _context(service)
+    view = context['view']
+    today = today_local()
+    items = overdue_activities(service, view, context=context)
+    due = {i['topic_id']: i for i in queue['overdue']}
+    ranked = ordered_decks(queue['overdue'], queue['overdue'], queue['history'], view['date'])
+    return {
+        'day': view['date'], 'token': view['planning_token'],
+        'earliest': max((today + timedelta(days=1)).isoformat(), view['profile']['start_date'] or ''),
+        'last': min(view['profile']['exam_date'], (today + timedelta(days=547)).isoformat()),
+        'reviews': [i for i in items if i['kind'] == 'review'],
+        'areas': [i for i in items if i['kind'] == 'area'],
+        'decks': [{'path': i['path'], 'due': due[i['topic_id']]['due'],
+                   'quantity': i['overdue_cards'], 'label': 'Deck'} for i in ranked],
+        'cards_available': bool(queue['active'] and queue['remaining']),
+        'weekly': view['profile']['weekly_questions'], 'daily_cards': queue['settings']['daily'],
+    }
+
+
+def preview_schedule(service, *, token, start, selected, cards, preserve_dates):
+    if not selected and not cards:
+        raise ValueError('Escolha questões ou flashcards para montar a prévia.')
+    if token != service.agenda.token():
+        raise ValueError('Seu plano mudou. Atualize o Reagendador antes de continuar.')
+    context, card_service, queue = _context(service)
+    view = context['view']
+    protected = {exam['target']['exam_date'] for exam in active_exams(service.repository)}
+    events = []
+    summary = {'reviews': [], 'moves': [], 'schedule': [], 'carry': [], 'day': view['date']}
+    if selected:
+        plan = preview_overdue(service, start, selected, context=context, protected=protected)
+        summary['reviews'] = plan['entries']
+        if plan['rows']:
+            events.append(overdue_event(service, plan))
+    if cards:
+        if not queue['active'] or not queue['remaining']:
+            raise ValueError('Não há flashcards pendentes nesta passagem.')
+        recovery = view['agenda'].get('quantity_recovery')
+        def capacity(date):
+            return card_service.reschedule_capacity(date, queue['routine'], queue['settings'],
+                                                    recovery, queue['snapshot_id'])
+        schedule = propose(queue, capacity, preserve_dates=preserve_dates)
+        future = [row for row in schedule['rows'] if row['date'] > view['date']]
+        summary.update(schedule=future, moves=schedule['moves'], carry=schedule['carry'],
+                       cards_end=schedule['end'], unassigned=schedule['unassigned'])
+        if future:
+            schedule['today_budget'] = max(schedule['today_budget'], sum(i['planned'] for i in queue['items']))
+            fields = ('day','end','snapshot_id','settings_id','today_budget','rows','carry')
+            events.append({'kind': 'error_cards.reschedule', **{k: schedule[k] for k in fields}})
+    if token != service.agenda.token() or today_local().isoformat() != view['date']:
+        raise ValueError('A agenda mudou durante o cálculo. Atualize o Reagendador.')
+    summary['can_apply'] = bool(events)
+    return {'token': token, 'events': events, 'summary': summary}
+
+
+def apply_schedule(service, plan):
+    if plan['summary']['day'] != today_local().isoformat() or plan['token'] != service.agenda.token():
+        raise ValueError('O dia ou a agenda mudou. Atualize a página e refaça a prévia.')
+    if not plan['events']:
+        raise ValueError('Nenhuma vaga disponível para aplicar.')
+    # study_plan_runs guarda ambos os tipos. O token inclui a fila de cards,
+    # os registros, as reservas e as revisões de configuração dos dias.
+    *before, last = plan['events']
+    return service.agenda.append(last, plan['token'], before=before)

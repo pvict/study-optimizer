@@ -605,17 +605,22 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                             'risk':1.,'questions':row['remaining'],'missed_questions':row['remaining'],'source_days':[]})
         return {**view['agenda'],'backlog':backlog,'view':view,'token':self.agenda.token()}
 
-    def preview_replan(self,start,days,mode,selected=None,extra_questions=20,dates=None):
+    def preview_replan(self,start,days,mode,selected=None,extra_questions=20,dates=None,*,context=None,prioritize=False,protected=()):
         from .study_replanning import preview_replan
         current=today_local().isoformat()
         valid_date(start)
         if start<current or (_date(start)-_date(current)).days+days>548: raise ValueError('Escolha datas de hoje até18meses à frente.')
         token=self.agenda.token()
-        context=self.replanning(current)
+        if context is None:context=self.replanning(current)
+        if context['token']!=token or context['view']['date']!=current:
+            raise ValueError('A agenda mudou. Gere uma nova prévia.')
         rows=context['backlog']
         selected=selected if selected is not None else [r['topic_id'] for r in rows]
         if len(set(selected))!=len(selected) or set(selected)-{r['topic_id'] for r in rows}: raise ValueError('Selecione somente temas atrasados reconhecidos.')
         rows=[r for r in rows if r['topic_id'] in selected]
+        if prioritize:
+            order={tid:index for index,tid in enumerate(selected)}
+            rows.sort(key=lambda r:order[r['topic_id']])
         p=AdaptiveProfile(**context['view']['profile'])
         if p.start_date and start<p.start_date: raise ValueError('Escolha uma data a partir do início do cronograma: '+p.start_date+'.')
         dist=context['view']['plan']['distribution']
@@ -646,7 +651,9 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 origin=by_path.get(tuple(normalize_path(swap.get('quota_path',swap['from_path']))),target)
                 group='new' if topic_is_new(origin) else 'reviews'
                 used[group]+=q;used['total']+=q;used['slots']=used.get('slots',0)+1
-        preview=preview_replan(rows,p,start,days,mode,self.store.days(),[r for r in context['rows'] if r['topic_id'] not in selected],extra_questions,dates,usage,context['overrides'],blocked_topics=blocked)
+        overrides=dict(context['overrides'])
+        for date in protected:overrides[date]={'mode':'final_rest'}
+        preview=preview_replan(rows,p,start,days,mode,self.store.days(),[r for r in context['rows'] if r['topic_id'] not in selected],extra_questions,dates,usage,overrides,blocked_topics=blocked)
         if token!=self.agenda.token(): raise ValueError('Os dados mudaram durante o cálculo. Atualize a prévia.')
         preview.update({'selected':selected,'token':token,'created_day':current})
         return preview

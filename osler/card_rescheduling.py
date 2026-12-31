@@ -111,7 +111,7 @@ def ordered_decks(ranked, overdue, history, day):
     return sorted(ranked, key=priority)
 
 
-def propose(view, capacity):
+def propose(view, capacity, *, preserve_dates=False):
     day = date.fromisoformat(view['day'])
     end = min(day + timedelta(days=HORIZON), date.fromisoformat(view['routine']['profile']['exam_date']))
     rows = []
@@ -128,11 +128,27 @@ def propose(view, capacity):
     pending = [item for item in ordered_decks(view['ranked'], view['overdue'], view['history'], view['day'])
                if item['topic_id'] not in today_ids]
     positions = {}
+    reserved = {}
+    if preserve_dates:
+        for row in (view.get('card_plan') or {}).get('rows', []):
+            if view['day'] < row['date'] <= end.isoformat():
+                for item in row['items']:
+                    reserved.setdefault(item['topic_id'], row['date'])
+        late = {item['topic_id'] for item in view['overdue']}
+        pending.sort(key=lambda item: item['topic_id'] not in late)
     for n in range(1, (end - day).days + 1):
         when = (day + timedelta(days=n)).isoformat()
         room = capacity(when)
         items, later = [], []
+        if reserved:
+            pending.sort(key=lambda item: reserved.get(item['topic_id']) != when)
         for item in pending:
+            fixed = reserved.get(item['topic_id'])
+            if fixed and fixed != when:
+                later.append(item)
+                continue
+            if fixed and item['remaining'] > room:
+                raise ValueError('Uma reserva de flashcards deixou de caber. Confira a carga ou permita reorganizar os decks futuros.')
             if item['remaining'] <= room:
                 items.append(slot(item, item['remaining']))
                 room -= item['remaining']

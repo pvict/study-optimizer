@@ -1,5 +1,7 @@
 # Documentação
 
+- [Guia de continuidade do Ritmo R1](CONTINUIDADE.md) — interface React, serviços, cálculos, testes, recuperação e Reagendador.
+
 ## Em planejamento
 
 - [Organização integral da rotina: horários, plantão, academia e carga real](research/organizacao-de-rotina-proposta.md) — requisito incorporado em 21/10/2026, ainda sem implementação. Usa o planejamento e os dados locais existentes; não cria uma agenda paralela ou altera o aplicativo nesta etapa.

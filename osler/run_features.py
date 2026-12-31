@@ -372,6 +372,14 @@ class OverdueRequest(Input):
     selected: list[Text] = Field(min_length=1, max_length=500)
 
 
+class ScheduleRequest(Input):
+    token: Text
+    start: Day
+    selected: list[Text] = Field(max_length=5000)
+    cards: bool = Field(strict=True)
+    preserve_dates: bool = Field(strict=True)
+
+
 class CancelPlan(Expected):
     id: Int
 
@@ -1223,6 +1231,21 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
                     'active': [{k: r.get(k) for k in ('id', 'scope', 'mode', 'start', 'created_day', 'overrides', 'split_group')}
                                for r in report['active'] if r.get('scope') not in {'mock_schedule', 'area_practice'}]}
         return run(read)
+
+    @router.get('/rescheduler')
+    def rescheduler_status():
+        from .rescheduler import status
+        return {**run(status), 'writes': allow_writes}
+
+    @router.post('/rescheduler/preview', dependencies=write)
+    def rescheduler_preview(payload: ScheduleRequest):
+        from .rescheduler import preview_schedule
+        return preview('rescheduler', lambda s: preview_schedule(s, **payload.model_dump()), lambda p: p['summary'])
+
+    @router.post('/rescheduler/apply', dependencies=write)
+    def rescheduler_apply(payload: Confirm):
+        from .rescheduler import apply_schedule
+        return apply('rescheduler', payload, apply_schedule)
 
     @router.get('/overdue')
     def overdue():

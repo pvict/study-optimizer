@@ -64,6 +64,7 @@ header {margin-bottom: 22px}
 header p {margin-top: 4px}
 
 #sidebar {
+  overflow-y: auto;
   position: fixed;
   inset: 0 auto 0 0;
   width: 224px;
@@ -115,6 +116,38 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 }
 .dashboard {display: grid; grid-template-columns: minmax(0, 2.38fr) minmax(244px, 1fr); gap: 20px}
 .stack {display: grid; align-content: start; gap: 16px}
+.scheduler {max-width: 1050px}
+.schedule-pair {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px}
+.schedule-pair .card {display: flex; flex-direction: column; gap: 10px; min-width: 0}
+.schedule-pair .card > .row:first-child {min-height: 32px; flex-wrap: wrap}
+.schedule-pair .card > .toggle, .schedule-pair .card > .row:nth-child(2) {min-height: 44px; align-items: center}
+.schedule-total {border-radius: 8px; padding: 5px 10px; background: var(--tint); color: var(--accent); font-size: 13px; font-weight: 600}
+.scheduler .card .button {margin-top: 0}
+.scheduler .card .more {border-top: none}
+.schedule-list {max-height: min(44dvh, 420px); overflow-y: auto; min-width: 0; scrollbar-width: thin}
+.schedule-list:empty {display: none}
+.schedule-list > * {padding: 11px 0; width: 100%; min-width: 0; overflow-wrap: anywhere}
+.schedule-list > * + * {border-top: 1px solid var(--line)}
+.schedule-list .toggle {cursor: pointer; line-height: 1.45; width: 100%; padding: 11px 0}
+.schedule-list .toggle > span {min-width: 0}
+.schedule-list .toggle:hover strong {color: var(--accent)}
+.schedule-list small, .schedule-footer small {display: block; margin-top: 3px}
+.schedule-list .row {margin-top: 9px; align-items: baseline}
+.schedule-list .row > small {white-space: nowrap; flex: none}
+.schedule-list section > strong {color: var(--accent); font-variant-numeric: tabular-nums}
+.schedule-preview, .scheduler {grid-template-columns: minmax(0, 1fr)}
+.schedule-preview {margin-top: 12px; gap: 12px}
+.schedule-preview p {margin: 0}
+.schedule-footer .button {flex: none}
+.scheduler input[type="date"] {max-width: 230px}
+@media(max-width: 850px) {
+  .schedule-pair {grid-template-columns: minmax(0, 1fr)}
+  .scheduler .schedule-footer {flex-wrap: wrap}
+}
+@media(max-width: 540px) {
+  .scheduler .schedule-footer .button {width: 100%}
+  .schedule-pair .card {padding: 16px}
+}
 .card, .hero {border: 1px solid var(--line); padding: 20px; border-radius: var(--radius); background: var(--card)}
 .card h2 {margin-bottom: 10px}
 .row {display: flex; gap: 12px; justify-content: space-between; align-items: center}

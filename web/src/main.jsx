@@ -6,6 +6,7 @@ import {BlockTools, DayAdjust, ErrorNote, ExtraList, StudyRecord} from './study-
 import {Exams} from './exams.jsx';
 import {Flashcards} from './flashcards.jsx';
 import {OverdueCard, OverduePlanner} from './overdue.jsx';
+import {Rescheduler} from './rescheduler.jsx';
 import {Progress} from './progress.jsx';
 import {AgendaDayActivity} from './progress-dashboard.jsx';
 import {Recovery, Replanning, Settings} from './settings.jsx';
@@ -19,7 +20,8 @@ const settingsPath = prefix + '/ajustes';
 const sites = [
   ['today', todayPath, 'Hoje'], ['agenda', agendaPath, 'Agenda'],
   ['exams', prefix + '/provas', 'Provas'], ['progress', prefix + '/progresso', 'Progresso'],
-  ['cards', prefix + '/flashcards', 'Flashcards'], ['settings', settingsPath, 'Configuração e dados'],
+  ['cards', prefix + '/flashcards', 'Flashcards'], ['reschedule', prefix + '/reagendador', 'Reagendador'],
+  ['settings', settingsPath, 'Configuração e dados'],
 ];
 const navIcons = {
   today: 'M3 10 12 3l9 7v10h-6v-6H9v6H3z',
@@ -27,6 +29,7 @@ const navIcons = {
   exams: 'M6 5h12v16H6z M9 5V3h6v2 M9 10h6 M9 14h6 M9 17h4',
   progress: 'M4 20h16 M6 16v-4 M11 16V8 M16 16V4',
   cards: 'M8 4h12v15H8z M4 7v15h12',
+  reschedule: 'M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v5l3 2',
   update: 'M12 15V3m-4 4 4-4 4 4M4 14v6h16v-6',
   settings: 'M4 7h16 M4 12h16 M4 17h16 M9 4v6 M15 9v6 M8 14v6',
   moon: 'M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z',
@@ -609,6 +612,7 @@ function App() {
       </> : page === 'exams' ? <Exams key={`${sub}:${linked || ''}`} initialTab={sub || 'results'} linkedArea={linked} onSaved={changed}/>
         : page === 'progress' ? <Progress key={sub} initialTab={sub || 'history'} onSaved={changed} go={go} {...activityActions}/>
         : page === 'cards' ? <Flashcards onSaved={changed}/>
+        : page === 'reschedule' ? <Rescheduler onSaved={changed} go={go}/>
         : page === 'settings' ? <Settings section={sub || 'routine'}
           onSectionChange={tab => go('settings', tab === 'routine' ? '' : tab)} onSaved={changed}/>
         : error ? <p role="alert">{error} <button className="button" onClick={loadToday}>Tentar novamente</button></p>

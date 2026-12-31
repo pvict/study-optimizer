@@ -372,7 +372,7 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
         return FileResponse(bundle/'index.html')
 
     for path in ('/painel/', '/painel/agenda', '/painel/provas', '/painel/flashcards',
-                 '/painel/progresso', '/painel/ajustes'):
+                 '/painel/progresso', '/painel/ajustes', '/painel/reagendador'):
         api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
     if complete_home:
         @api.get('/', dependencies=[Depends(authenticated)], include_in_schema=False)
@@ -384,7 +384,7 @@ def create_app(config=None, *, lifespan=None, complete_home=False):
             query = f'?{request.url.query}' if request.url.query else ''
             return RedirectResponse('/painel/agenda'+query)
     else:
-        for path in ('/', '/agenda', '/provas', '/flashcards', '/progresso', '/ajustes'):
+        for path in ('/', '/agenda', '/provas', '/flashcards', '/progresso', '/ajustes', '/reagendador'):
             api.add_api_route(path, interface, methods=['GET'], dependencies=[Depends(authenticated)], include_in_schema=False)
 
         @api.get('/completo/', dependencies=[Depends(authenticated)], include_in_schema=False)

@@ -198,6 +198,60 @@ def test_home_overdue_limits_the_card_and_confirms_future_dates(scenario):
     assert result['items'] == original_plan['items']
 
 
+def test_rescheduler_joint_preview_is_atomic_and_cannot_be_replayed(scenario):
+    from osler.error_cards_service import ErrorCardsService
+    service = AdaptiveService(Repository(scenario))
+    cards = ErrorCardsService(service.repository)
+    today = today_local()
+    day = today.isoformat()
+    missed = (today - timedelta(days=1)).isoformat()
+    rest = (today + timedelta(days=1)).isoformat()
+    service.configure_day(day, 50, 'descanso', 0)
+    service.configure_day(rest, 50, 'descanso', 0)
+    view = service.overview(day)
+    theme = next(t for t in view['planning_states'] if t['last_contact'] and t['total'] >= 20)
+    row = dict(topic_id=theme['topic_id'], path=theme['path'], date=missed, original_due=missed,
+               questions=12, new_topic=False, correction=True, source_exam_key='test')
+    service.agenda.append(dict(kind='reschedule.apply', scope='mock_correction', created_day=day,
+                               rows=[row], cutoff=max(i['id'] for i in service.store.events())), service.agenda.token())
+    queue = cards.overview()
+    item = queue['ranked'][0]
+    cards._append(dict(kind='error_cards.daily_plan', day=missed, snapshot_id=queue['snapshot_id'],
+                       settings_id=queue['settings']['id'], recovery_id=None,
+                       items=[dict(topic_id=item['topic_id'], planned=item['remaining'], covered=0)]), cards.token())
+    prefix = '/api/study/rescheduler'
+    headers = {'X-Ritmo-Request':'1'}
+    with TestClient(run_web.create_app(run_web.Config(local=scenario,allow_writes=True))) as client:
+        info=client.get(prefix).json()
+        assert info['reviews'] and info['decks']
+        args=dict(start=rest,selected=[r['id'] for r in info['reviews']],cards=True,preserve_dates=True,token=info['token'])
+        assert client.post(prefix+'/preview',json=args).status_code==403
+        assert client.post(prefix+'/preview',json={**args,'selected':['review:unknown']},headers=headers).status_code==422
+        def preview():
+            response=client.post(prefix+'/preview',json=args,headers=headers)
+            assert response.status_code==200,response.text
+            return response.json()
+        def apply(p):
+            return client.post(prefix+'/apply',json={'preview':p['preview']},headers=headers)
+        stale=preview()
+        assert service.agenda.token()==args['token']
+        cards.configure(190,{},cards.token())
+        changed=service.agenda.token()
+        assert apply(stale).status_code==422
+        assert service.agenda.token()==changed
+        args['token']=changed
+        p=preview()
+        assert p['can_apply'] and p['moves'] and p['schedule']
+        assert all(i['date']>rest for i in p['schedule'])
+        assert all(i['date']>rest for i in p['reviews'] if i['date'])
+        assert apply(p).status_code==200
+        assert [r['kind'] for r in service.agenda.records()[-2:]]==['reschedule.apply','error_cards.reschedule']
+        saved=service.agenda.token()
+        assert apply(p).status_code>=400 and service.agenda.token()==saved
+        assert service.store.active(day)==view['sessions']
+        assert not client.get(prefix).json()['decks']
+
+
 def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
     from osler.daily_excess import day_policy
     from osler.error_cards_service import ErrorCardsService
