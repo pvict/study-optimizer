@@ -97,6 +97,9 @@ class ExamPracticeServiceMixin:
         record['occurrences']=area_institutions(record['occurrences'],records,current)
         overrides={}; settings=self.store.days()
         for r in active: overrides.update(r.get('overrides',{}))
+        from .training_recovery import apply_dates
+        apply_dates([record, *(p for p in active if p.get('scope')=='mock_schedule')],
+                    records, MockExams(self.repository).active(), current, overrides)
         exams={r['date'] for r in self.exam_dates() if r['kind']=='exam_date'}
         for row in record['occurrences']:
             day=row['date']

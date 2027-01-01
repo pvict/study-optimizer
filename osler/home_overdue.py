@@ -37,6 +37,8 @@ def overdue_activities(service, view, results=None, *, context=None):
         results = MockExams(service.repository).active()
     completed_area = {r['exam'].get('practice_id') for r in results}
     for row in context.get('area_practice', []):
+        if row.get('confirmed_recovery') and not row.get('recovery'):
+            continue
         missed = row.get('missed_date')
         if not missed or missed >= day or row['id'] in completed_area:
             continue

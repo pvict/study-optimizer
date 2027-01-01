@@ -233,6 +233,8 @@ class StudyAgenda:
         from .mock_exams import MockExams
         from .exam_practice import area_institutions,practice_context,EXCLUSIVE
         active_exams=MockExams(self.repo).active()
+        from .training_recovery import apply_dates
+        apply_dates(applies, records, active_exams, anchor, overrides)
         if any(row.get('doubt_only') for row in rows.values()):
             from .exam_practice import correction_sources
             rplus={r['result_id']:r for r in records if r.get('kind')=='rplus.result' and r['created_day']<=as_of}

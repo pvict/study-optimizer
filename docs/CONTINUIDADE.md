@@ -79,7 +79,14 @@ Para uma cópia .rr1, use o arquivo cifrado no lugar do ZIP e acrescente --chave
 
 ## 6. Reagendador
 
-Entre em Ferramentas → Reagendador. Selecione os temas atrasados e/ou a fila de flashcards. Em Critérios e preferências, escolha quando iniciar as questões e se permite mover as reservas futuras de cards. Ver prévia mostra o antes e o depois, com a fila detalhada recolhida. Voltar descarta a proposta na interface. Confirmar reagendamento salva o que encontrou vaga. Itens sem vaga continuam pendentes. Treinos de área levam a Provas para preservar seu vínculo com a instituição.
+Entre em Ferramentas → Reagendador. Selecione os temas atrasados, a fila de flashcards ou as sessões sem registro. Em Critérios e preferências, escolha quando iniciar as questões e se permite mover as reservas futuras de cards. Ver prévia mostra o antes e o depois, com a fila detalhada recolhida. Voltar descarta a proposta na interface. Confirmar reagendamento salva o que encontrou vaga. Itens sem vaga continuam pendentes.
+
+### Simulados e treinos sem registro
+
+- O cartão de atrasos em Hoje inclui uma ocorrência de cada tipo antes de preencher as outras vagas. A ausência de lançamento pede verificação. Se já fez a atividade, registre o resultado em Provas. A seção Como a meta foi definida explica a divisão entre questões do plano e treino por área. Revisões externas ficam separadas.
+- training_recovery.pending_sessions consulta séries ativas e resultados. Treinos por área usam o ID do compromisso e mantêm a instituição e a área. Um treino já previsto para hoje só sai se for selecionado expressamente e houver vaga confirmada. Simulados usam a data da ocorrência reservada e o registro de prova completa naquele dia. Ocorrências canceladas ou bloqueadas não geram pendências de simulado. Simulados requerem um dia sem reservas conflitantes e intervalo mínimo de três dias entre provas simuladas.
+- O R+ usa o último treino publicado em cada data e a projeção registrada no plano diário para a semana atual e a seguinte. Não se reconstrói um passado só por dias preferenciais. Uma dispensa intencional ou o resultado do tema encerram o aviso. O tema perdido volta a ter preferência em uma vaga complementar quando elegível. A prévia permite reservar dentro das vagas das próximas 12 semanas sem aumentar a frequência. Isso não gera um resultado de estudo.
+- A seleção trainings de /api/study/rescheduler/preview é opcional. training.recover guarda as ocorrências, a origem e as datas anteriores. StudyAgenda e RPlusService projetam os eventos na agenda. Ao combinar sessões e listas, a prévia considera a nova ocupação antes de distribuir questões e cards. Não deduzir execução de uma proposta. Conferir tests/test_training_recovery.py e tests/test_run_web.py.
 
 ### Cálculo
 

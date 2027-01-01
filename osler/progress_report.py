@@ -282,6 +282,13 @@ def history(service, today, start, end):
     schedule = next((r for r in reversed(context['active']) if r.get('scope') == 'mock_schedule'), {})
     for row in schedule.get('occurrences', []):
         day = row['date']
+        original = row.get('recovered_from')
+        if original in days and original != day:
+            days[original]['saved_plan'] = True
+            days[original]['planned'].append({
+                'path':[row.get('name') or 'Simulado completo'], 'kind':'exam', **_measure([]),
+                'status':'later' if any(e['exam']['day']==day and not e['exam'].get('practice_id') for e in exams)
+                         else 'rescheduled' if day>=today else 'overdue', 'new_date':day})
         if row['status'] != 'reserved' or day not in days:
             continue
         detail = days[day]
@@ -296,7 +303,17 @@ def history(service, today, start, end):
         detail['planned'].append({'path': [name or 'Simulado completo'], 'kind': 'exam',
                                   **(_measure([]) if not match else match),
                                   'status': 'done' if match else 'pending' if day == today else 'overdue'})
-    for row in RPlusService(service).results():
+    from .training_recovery import rplus_pending
+    rp_results = RPlusService(service).results()
+    for row in rplus_pending(service.agenda.records(), rp_results, today):
+        for original in set(row['history'] + [row['origin']]):
+            if original in days:
+                target = row['due'] if row['due'] >= today else None
+                days[original]['saved_plan'] = True
+                days[original]['planned'].append({'path':row['path'], 'kind':'rplus',
+                    'planned':row['quantity'], **_measure([]), 'new_date':target,
+                    'status':'rescheduled' if target else 'overdue'})
+    for row in rp_results:
         if row['day'] in days:
             days[row['day']]['other'].append({'path': row['path'], 'kind': 'rplus', **_measure([row])})
     cards = defaultdict(int)

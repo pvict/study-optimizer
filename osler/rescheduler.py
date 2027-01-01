@@ -6,6 +6,7 @@ from .error_cards_service import ErrorCardsService
 from .exam_goals import active_exams
 from .home_overdue import overdue_activities, overdue_event, preview_overdue
 from .planner_service import today_local
+from .training_recovery import pending_sessions, propose_sessions, public_item
 
 
 def _context(service):
@@ -31,7 +32,7 @@ def status(service):
         'earliest': max((today + timedelta(days=1)).isoformat(), view['profile']['start_date'] or ''),
         'last': min(view['profile']['exam_date'], (today + timedelta(days=547)).isoformat()),
         'reviews': [i for i in items if i['kind'] == 'review'],
-        'areas': [i for i in items if i['kind'] == 'area'],
+        'trainings': [public_item(r) for r in pending_sessions(service, view)],
         'decks': [{'path': i['path'], 'due': due[i['topic_id']]['due'],
                    'quantity': i['overdue_cards'], 'label': 'Deck'} for i in ranked],
         'cards_available': bool(queue['active'] and queue['remaining']),
@@ -39,16 +40,27 @@ def status(service):
     }
 
 
-def preview_schedule(service, *, token, start, selected, cards, preserve_dates):
-    if not selected and not cards:
-        raise ValueError('Escolha questões ou flashcards para montar a prévia.')
+def preview_schedule(service, *, token, start, selected, cards, preserve_dates, trainings=()):
+    if not selected and not cards and not trainings:
+        raise ValueError('Escolha pelo menos uma atividade para montar a prévia.')
     if token != service.agenda.token():
         raise ValueError('Seu plano mudou. Atualize o Reagendador antes de continuar.')
     context, card_service, queue = _context(service)
     view = context['view']
     protected = {exam['target']['exam_date'] for exam in active_exams(service.repository)}
     events = []
-    summary = {'reviews': [], 'moves': [], 'schedule': [], 'carry': [], 'day': view['date']}
+    summary = {'reviews': [], 'moves': [], 'schedule': [], 'carry': [], 'trainings': [], 'day': view['date']}
+    if trainings:
+        entries, event = propose_sessions(service, view, queue, trainings, start)
+        summary['trainings'] = entries
+        if event['moves']:
+            events.append(event)
+            if (selected or cards) and any(m['kind']!='rplus' for m in event['moves']):
+                agenda = service.agenda.active(view['sessions'], view['date'], proposed=event)
+                view = service.overview(view['date'], _agenda_override=agenda)
+                context = service.replanning(view['date'], view=view)
+                if cards:
+                    queue = card_service.overview(view['date'], question_view=view)
     if selected:
         plan = preview_overdue(service, start, selected, context=context, protected=protected)
         summary['reviews'] = plan['entries']

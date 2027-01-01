@@ -191,6 +191,13 @@ def _today(service, view, writes):
     rplus = RPlusService(service)
     optional_training = rplus.plan(view, weeks=1, only_day=day) if rplus.settings().sessions_per_week else []
     overdue = overdue_activities(service, view, results)
+    from .training_recovery import pending_sessions, public_item
+    trainings = pending_sessions(service, view, results=results)
+    sessions = [public_item(next(i for i in trainings if i['kind']==kind))
+                for kind in ('rplus','area','mock') if any(i['kind']==kind for i in trainings)]
+    # Mostra uma ocorrência de cada tipo antes de preencher o restante com revisões.
+    overdue = sessions + [i for i in overdue if i['kind']=='review'] + [
+        public_item(i) for i in trainings if all(i['id']!=r['id'] for r in sessions)]
     recovery = view['agenda'].get('quantity_recovery') or {}
     return {
         'day': day, 'label': date_label(day), 'kind': kind, 'writes': writes,
@@ -204,6 +211,8 @@ def _today(service, view, writes):
         'has_external_reviews': bool(recovery and (recovery['remaining'] or recovery['done_today'])),
         'rplus': optional_training,
         'overdue': overdue_card(overdue),
+        'external_count': recovery.get('questions',{}).get(day,0),
+        'fixed_day': day in service.store.days(),
         'theme_capacity': plan['base_questions'],
         'coverage': {key: coverage[key] for key in (
             'total', 'practiced', 'remaining', 'practiced_pct', 'incidence_pct', 'incident_remaining', 'focus',

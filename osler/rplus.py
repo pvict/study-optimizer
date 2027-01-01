@@ -46,8 +46,8 @@ class RPlusSettings:
         return self
 
 
-def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks=4,today_load=None,protected_days=(),daily=None):
-    """Previsão por semana civil; nunca transporta sessões não realizadas."""
+def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks=4,today_load=None,protected_days=(),daily=None,fixed=None):
+    """Previsão por semana civil, com recuperações dentro da cota de R+."""
     settings.validate();anchor=valid_date(as_of);_int(weeks,1,12,'Semanas')
     if not settings.sessions_per_week:return []
     start=max(anchor,valid_date(settings.start_day) if settings.start_day else anchor,
@@ -80,6 +80,13 @@ def schedule_slots(settings,as_of,profile,days,overrides,results,skipped,*,weeks
         if daily and daily['slot'] and anchor in candidates and first<=anchor<=last:
             chosen.append(anchor)
             preferences.remove(min(preferences,key=lambda d:abs((anchor-(first+timedelta(days=d))).days)))
+        for dt in sorted(candidates):
+            saved = (fixed or {}).get(dt.isoformat())
+            if not saved or not preferences or dt in chosen or candidates[dt]+saved['quantity']>settings.daily_ceiling:
+                continue
+            if all(abs((dt-other).days)>=2 for other in completed+chosen):
+                chosen.append(dt)
+                preferences.remove(min(preferences,key=lambda d:abs(dt.weekday()-d)))
         for preferred in preferences:
             ideal=first+timedelta(days=preferred)
             allowed=[d for d in candidates if d not in chosen and all(abs((d-other).days)>=2 for other in completed+chosen)]
@@ -230,10 +237,15 @@ class RPlusService:
         if not self.settings(records).sessions_per_week:
             return None
         daily=self._daily(view,records)
-        if daily is not None:
+        if daily is not None and 'through' in daily:
             return daily
         day=view['date']
-        return {'version':self._daily_version(records),'slot':next(iter(self.plan(view,weeks=1,only_day=day)),None)}
+        schedule=self.plan(view,weeks=2)
+        anchor=valid_date(day)
+        return {'version':self._daily_version(records),
+                'slot':next((s for s in schedule if s['date']==day),None),
+                'through':(anchor+timedelta(days=13-anchor.weekday())).isoformat(),
+                'upcoming':[s for s in schedule if s['date']>day]}
 
     def plan(self,view,weeks=4,*,only_day=None):
         records=self._records();settings=self.settings(records)
@@ -245,18 +257,36 @@ class RPlusService:
         exam_dates={profile.exam_date}|{r['date'] for r in self.service.exam_dates() if r['kind']=='exam_date'}
         protected=set(self.service.recorded_mock_days())|exam_dates|{(date.fromisoformat(d)-timedelta(days=1)).isoformat() for d in exam_dates}
         daily=self._daily(view,records)
+        from .training_recovery import rplus_pending
+        recoveries=rplus_pending(self.agenda.records(),results,view['date'])
+        fixed={r['due']:r for r in recoveries if r['due']>=view['date']}
+        late=[r for r in recoveries if r['due']<view['date']]
         slots=schedule_slots(settings,view['date'],profile,self.service.store.days(),over,results,skipped,
-                             weeks=weeks,today_load=today_load,protected_days=protected,daily=daily)
+                             weeks=weeks,today_load=today_load,protected_days=protected,daily=daily,fixed=fixed)
         if not slots or only_day and not any(s['date']==only_day for s in slots):return []
         sources=self.sources(view['states'],records);datasets=self.service.guide.datasets();planned=[];output=[]
         attention_rows=attention_overview(view,datasets,view['date'])['rows']
         for slot in slots:
             if daily and slot['date']==view['date'] and daily['slot']:
                 output.append(daily['slot'])
+                late=[r for r in late if r['id']!=daily['slot'].get('recovery_id')]
                 planned.append({'day':slot['date'],'path':daily['slot']['path']})
+                continue
+            if slot['date'] in fixed and slot['primary_load']+fixed[slot['date']]['quantity']<=settings.daily_ceiling:
+                row=fixed[slot['date']]
+                recovered={**row['slot'], **slot, 'questions':row['quantity'],
+                           'recovery_id':row['id'], 'missed_date':row['origin']}
+                output.append(recovered)
+                planned.append({'day':slot['date'],'path':recovered['path']})
                 continue
             candidates=rank_candidates(view,datasets,sources,results,slot['date'],planned,attention_rows=attention_rows)
             if not candidates:continue
+            eligible={c['topic_id']:c for c in candidates}
+            missed=next((r for r in late if r['slot']['topic_id'] in eligible),None)
+            if missed:
+                late.remove(missed)
+                candidates.insert(0,candidates.pop(candidates.index(eligible[missed['slot']['topic_id']])))
+                slot={**slot,'recovery_id':missed['id'],'missed_date':missed['origin'],'suggested':True}
             chosen=candidates[0];available=chosen['available'];q=min(slot['questions'],available) if available is not None else slot['questions']
             # Conteúdo vizinho é opcional: mesma subespecialidade, sem
             # obrigar a repartição em minúsculas amostras independentes.

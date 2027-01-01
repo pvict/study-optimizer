@@ -124,6 +124,12 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 .schedule-total {border-radius: 8px; padding: 5px 10px; background: var(--tint); color: var(--accent); font-size: 13px; font-weight: 600}
 .scheduler .card .button {margin-top: 0}
 .scheduler .card .more {border-top: none}
+.training-action {display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; margin-top:12px}
+.training-action small {margin:0}
+.training-action > .button {margin:0}
+.session-recovery .schedule-list {max-height: 240px}
+.session-recovery .toggle {align-items:center}
+.session-recovery .muted {margin:6px 0 2px}
 .schedule-list {max-height: min(44dvh, 420px); overflow-y: auto; min-width: 0; scrollbar-width: thin}
 .schedule-list:empty {display: none}
 .schedule-list > * {padding: 11px 0; width: 100%; min-width: 0; overflow-wrap: anywhere}
@@ -243,7 +249,7 @@ details[open] > summary .chevron {transform: rotate(225deg); margin-top: 3px}
 .hero .block-metadata {color: inherit}
 .hero .block-label {background: #eeebff; color: #3e2a9d}
 .completed-row .text-button {flex: 0 0 auto}
-.list-row .button, .card .button:not(.row .button) {margin-top: 8px}
+.list-row .button, .card .button:not(.row .button, .training-action .button) {margin-top: 8px}
 .tabs {width: fit-content; display: flex; flex-wrap: wrap; gap: 4px; border-radius: 8px; padding: 4px; margin-bottom: 8px; background: var(--base)}
 .tabs button {min-height: 44px; border: 0; border-radius: 6px; background: transparent; padding: 6px 10px; font-size: 13px}
 .tabs button:hover:not([aria-pressed="true"]) {background: var(--tint); color: var(--accent)}

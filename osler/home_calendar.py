@@ -64,7 +64,8 @@ def calendar_activity(service, view, today, horizon, mock_dates, results):
     rplus = RPlusService(service)
     rplus_days = defaultdict(list)
     for row in rplus.plan(view, weeks=min(12, (horizon+12)//7)):
-        rplus_days[row['date']].append(f"R+ · {row['path'][-1]} · {_quantity(row['questions'], 'questão', 'questões')}")
+        label = 'R+ · Recuperação' if row.get('missed_date') else 'R+'
+        rplus_days[row['date']].append(f"{label} · {row['path'][-1]} · {_quantity(row['questions'], 'questão', 'questões')}")
     for row in rplus.results():
         rplus_days[row['day']].append(f"R+ · {row['path'][-1]} · {_quantity(row['questions'], 'questão feita', 'questões feitas')}")
     for day, activities in rplus_days.items():

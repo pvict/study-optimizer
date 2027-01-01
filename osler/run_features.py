@@ -376,6 +376,7 @@ class ScheduleRequest(Input):
     token: Text
     start: Day
     selected: list[Text] = Field(max_length=5000)
+    trainings: list[Text] = Field(default_factory=list, max_length=500)
     cards: bool = Field(strict=True)
     preserve_dates: bool = Field(strict=True)
 

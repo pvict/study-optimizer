@@ -516,7 +516,8 @@ function RPlus({onSaved, onReview}) {
   function done(message) {resource.refresh(); onSaved(message);}
   return <Load resource={resource}>{data => <Section title="Treino complementar R+">
     {data.plan.length > 0 ? <PageTable rows={data.plan} columns={[
-      ['Dia', row => dayLabel(row.date || row.day)], ['Tema', row => labelPath(row.path)], ['Questões', row => row.questions],
+      ['Dia', row => dayLabel(row.date || row.day)], ['Tema', row => <>{labelPath(row.path)}
+        {row.missed_date && <small> · Recuperação de {dayLabel(row.missed_date)}</small>}</>], ['Questões', row => row.questions],
       ['Ação', row => row.date === data.day && <ConfirmAction title="Pular treino de hoje"
         confirm={() => study('rplus/skip', {token: data.token})} onSaved={() => done('Treino de hoje dispensado.')}>
         <p>{row.path.at(-1)} · {row.questions} questões</p>

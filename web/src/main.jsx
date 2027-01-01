@@ -347,8 +347,10 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
         {data.area_tasks.filter(t => !t.completed).map(task => <section className="card" key={task.id}>
           <h2>{task.institution} · {task.area}</h2>
           <p>Treino por área · {count(task.questions)}</p>
-          {task.missed_date && <small>Recuperação do treino de {date(task.missed_date)}</small>}
-          <button className="button" onClick={() => go('exams', 'area', task.id)}>Registrar treino por área</button>
+          <div className="training-action">
+            {task.missed_date && <small>Recuperação do treino de {date(task.missed_date)}</small>}
+            <button className="button" onClick={() => go('exams', 'area', task.id)}>Registrar treino por área</button>
+          </div>
         </section>)}
         <section className="card">
           <h2>Plano do dia</h2>
@@ -407,7 +409,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           </div>)}<button className="button" onClick={() => go('cards')}>Abrir flashcards</button>
         </section>}
         {data.rplus.map(task => <section className="card" key={task.topic_id}>
-          <h2>Treino complementar R+</h2>
+          <h2>{task.missed_date ? 'Recuperação R+ · ' + date(task.missed_date) : 'Treino complementar R+'}</h2>
           <p>{task.path.at(-1)} · {count(task.questions)}</p>
           <button className="button" onClick={() => go('exams', 'rplus')}>Abrir treino R+</button>
         </section>)}
@@ -422,8 +424,13 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
           <h2>Carga de hoje</h2>
           <div className="row"><strong>{data.done} de {count(data.target)}</strong><small>{data.pending} previstas</small></div>
           {data.target > 0 && <progress value={Math.min(data.done, data.target)} max={data.target} aria-label="Progresso nas questões de hoje"/>}
+          {data.target > 0 && <Details title="Como a meta foi definida">
+            <small>{data.fixed_day ? 'Meta definida para esta data' : 'Meta calculada pela rotina'} · {count(data.target)}</small>
+            {data.area_tasks.length > 0 && <p>{count(data.theme_capacity)} para os temas e {count(data.area_tasks.reduce((n,t) => n+t.questions,0))} de treino por área.</p>}
+            {data.external_count > 0 && <p>À parte, {count(data.external_count)} de revisão na Osler.</p>}
+          </Details>}
         </section>
-        <OverdueCard data={data.overdue} onOpen={() => setModal('overdue')}/>
+        <OverdueCard data={data.overdue} onOpen={() => data.overdue.items.some(i => i.kind !== 'review') ? go('reschedule') : setModal('overdue')}/>
         <CoverageWidget data={data.coverage} openMentor={() => go('progress', 'mentor')}/>
         <section className="card">
           <div className="row"><h2>Calendário</h2><a href={agendaPath} onClick={openAgenda} className="text-button">Abrir agenda</a></div>
