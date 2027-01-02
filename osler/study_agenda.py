@@ -11,7 +11,7 @@ from . import review_policy
 def flexible_reservation(row):
     """Só remanejamentos gerais automáticos podem ceder lugar na distribuição."""
     return bool(row.get('automatic_replan') and not any(row.get(flag) for flag in
-        ('manual_date','daily_proposal','swap_return','return_unavailable','final_review','correction')))
+        ('manual_date','daily_proposal','swap_return','return_unavailable','final_review','correction','published_recovery')))
 
 
 def measured_flexible_contact(row,sessions,profile,as_of):

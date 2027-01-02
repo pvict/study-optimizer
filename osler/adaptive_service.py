@@ -455,9 +455,11 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 if frozen:
                     question_target=min(question_target,frozen['base_questions'])
                     by_reservation={r['topic_id']:r for r in reservations if r['date']<=as_of}
+                    moved={tid for event in agenda.get('active',[]) if event.get('scope')=='home_overdue'
+                           and event['created_day']==as_of for tid in event.get('move_today',[])}
                     reservations=[{**by_reservation.get(i['topic_id'],{}),**i,'date':as_of,
                         'original_due':by_reservation.get(i['topic_id'],{}).get('original_due',as_of),
-                        'daily_proposal':True} for i in frozen['rows'] if i['topic_id'] not in split_groups]
+                        'daily_proposal':True} for i in frozen['rows'] if i['topic_id'] not in split_groups|moved]
                     frozen_ids={i['topic_id'] for i in reservations}
                     # Um extra de um filho não substitui o bloco do grupo.
                     from .daily_excess import published_groups
@@ -587,7 +589,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         elif view['date']!=as_of or view.get('planning_token')!=self.agenda.token():
             raise ValueError('O plano mudou. Atualize a agenda antes de continuar.')
         start_date=view['profile'].get('start_date')
-        saved=[r for r in self.agenda.daily_plans() if view['agenda']['overrides'].get(r['plan']['date'],{}).get('mode') not in {'final_review','final_rest','mock_day','mock_reserved'}]
+        saved=[r for r in self.agenda.daily_plans() if view['agenda']['overrides'].get(r['plan']['date'],{}).get('mode') not in {'final_review','final_rest','mock_day','mock_reserved','external_day'}]
         from .daily_optional import reconcile_past_capacity
         saved=reconcile_past_capacity(saved,view['sessions'],self.store.days(),view['agenda'],view['states']+view['planning_states'],as_of)
         backlog=collect_backlog(view['planning_states'],view['sessions'],saved,as_of,start_date=start_date,completions=view['agenda'].get('planner_completions',[]))
@@ -599,7 +601,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 if t['topic_id']==row['topic_id']: t['questions']=min(t['questions'],row['remaining'])
             if row['original_due']>=as_of or row['topic_id'] in known or row['topic_id'] not in by_id: continue
             t=by_id[row['topic_id']]
-            if has_small_bank(t) or not (t.get('last_contact') or t.get('pending_reviews')): continue
+            if has_small_bank(t) or not (t.get('last_contact') or t.get('pending_reviews') or row.get('published_recovery')): continue
             original_due=max(row['original_due'],start_date) if start_date else row['original_due']
             backlog.append({**t,'original_due':original_due,'days_late':(_date(as_of)-_date(original_due)).days,
                             'risk':1.,'questions':row['remaining'],'missed_questions':row['remaining'],'source_days':[]})

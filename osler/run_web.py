@@ -190,7 +190,9 @@ def _today(service, view, writes):
     kind = 'external' if plan.get('routine_override', {}).get('mode') == 'external_day' else hero_state(view)
     rplus = RPlusService(service)
     optional_training = rplus.plan(view, weeks=1, only_day=day) if rplus.settings().sessions_per_week else []
-    overdue = overdue_activities(service, view, results)
+    overdue = overdue_activities(service, view, results, include_today=True)
+    in_plan = sum(bool(i.get('recovery_date')) for i in overdue if i['kind']=='review')
+    overdue.sort(key=lambda i: bool(i.get('recovery_date')))
     from .training_recovery import pending_sessions, public_item
     trainings = pending_sessions(service, view, results=results)
     sessions = [public_item(next(i for i in trainings if i['kind']==kind))
@@ -210,7 +212,7 @@ def _today(service, view, writes):
         'new_floor': plan.get('capacity', {}).get('new_floor', {}),
         'has_external_reviews': bool(recovery and (recovery['remaining'] or recovery['done_today'])),
         'rplus': optional_training,
-        'overdue': overdue_card(overdue),
+        'overdue': {**overdue_card(overdue), 'in_plan': in_plan},
         'external_count': recovery.get('questions',{}).get(day,0),
         'fixed_day': day in service.store.days(),
         'theme_capacity': plan['base_questions'],

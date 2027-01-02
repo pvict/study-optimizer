@@ -13,7 +13,7 @@ export function Rescheduler({onSaved, go}) {
   const resource = useResource('rescheduler');
   return <>
     <header><div><h1>Reagendador</h1><small>Escolha as pendências e confira as novas datas.</small></div></header>
-    <Load resource={resource}>{data => <Planner key={data.token} data={data} go={go} refresh={resource.refresh}
+    <Load resource={resource}>{data => <Planner key={data.day + data.token} data={data} go={go} refresh={resource.refresh}
       saved={() => {resource.refresh(); onSaved('Programação atualizada.');}}/>}</Load>
   </>;
 }
@@ -21,7 +21,9 @@ export function Rescheduler({onSaved, go}) {
 function Planner({data, go, refresh, saved}) {
   const {reviews, decks, trainings} = data;
   const [sessions, setSessions] = useState([]);
-  const [ids, setIds] = useState(reviews.map(i => i.id));
+  const open = reviews.filter(i => !i.recovery_date);
+  const today = reviews.filter(i => i.recovery_date);
+  const [ids, setIds] = useState(() => open.map(i => i.id));
   const [start, setStart] = useState(data.earliest);
   const [include, setInclude] = useState(decks.length > 0);
   const [preserve, setPreserve] = useState(true);
@@ -48,18 +50,24 @@ function Planner({data, go, refresh, saved}) {
   return <div className="stack scheduler">
     <div className="schedule-pair">
       <section className="card">
-        <div className="row"><h2>Questões</h2><span className="schedule-total">{questions(sum(reviews))}</span></div>
+        <div className="row"><h2>Questões</h2><span className="schedule-total">{count(reviews.length, 'tema', 'temas')}</span></div>
         {reviews.length ? <>
-          <div className="row"><small>Seleção · {ids.length} de {reviews.length}</small>
-            <Button className="text-button" disabled={busy} onClick={() => setIds(ids.length ? [] : reviews.map(r => r.id))}>
-              {ids.length ? 'Limpar seleção' : 'Selecionar todos'}</Button></div>
-          <div className="schedule-list">
-            {reviews.map(item => <Toggle key={item.id} checked={ids.includes(item.id)} disabled={busy}
+          {[[open, 'Sem nova data'], [today, 'Já no plano de hoje']].map(([group, label]) => group.length > 0 &&
+          <div key={label} className="recovery-group">
+            <div className="row"><strong>{label} · {group.length}</strong>
+              <Button className="text-button" disabled={busy} onClick={() => setIds(group.every(i => ids.includes(i.id))
+                ? ids.filter(id => !group.some(i => i.id === id)) : [...new Set([...ids, ...group.map(i => i.id)])])}>
+                {group.every(i => ids.includes(i.id)) ? 'Limpar seleção' : 'Selecionar todos'}</Button></div>
+            {group === today && <small>Marque só os temas que quer tirar de hoje e passar para outra data.</small>}
+            <div className="schedule-list">
+            {group.map(item => <Toggle key={item.id} checked={ids.includes(item.id)} disabled={busy}
               onChange={e => setIds(e.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))}
               label={<span><strong>{item.path.at(-1)}</strong>
-                <small>{item.label} · {questions(item.quantity)} · {shortDate(item.due)}</small></span>}/>)}
-          </div>
-        </> : <p className="muted">Nenhuma revisão sem nova data.</p>}
+                <small>{item.label} · {shortDate(item.due)} · {questions(item.quantity)}
+                  {item.recovery_date && item.today_quantity !== item.quantity && ' · ' + item.today_quantity + ' hoje'}</small></span>}/>)}
+            </div>
+          </div>)}
+        </> : <p className="muted">Nenhum tema em atraso.</p>}
       </section>
       <section className="card">
         <div className="row"><h2>Flashcards</h2><span className="schedule-total">{cards(sum(decks))}</span></div>
@@ -127,6 +135,8 @@ function SchedulePreview({plan, include}) {
   const dates = [...new Set(rows.filter(i => i.date).map(i => i.date))].sort();
   return <div className="stack schedule-preview">
     <p className="muted">{count(rows.length - pending.length, 'pendência com data', 'pendências com data')}</p>
+    {plan.reviews.some(i => i.date && i.recovery_date) &&
+      <p className="notice">Só os temas de hoje com nova data sairão do plano. Os demais ficam como estão.</p>}
     {plan.trainings.some(i => i.date && i.recovery_date === plan.day) &&
       <p className="notice">O treino selecionado sairá de hoje. Os outros blocos continuam no plano.</p>}
     {plan.trainings.some(i => i.date && i.kind === 'rplus') && <small>O R+ usa uma vaga da rotina semanal, sem aumentar a meta de acesso direto.</small>}
@@ -140,7 +150,7 @@ function SchedulePreview({plan, include}) {
       {dates.map(date => <section key={date}>
         <strong>{dayLabel(date)}{date === plan.day && ' · já previsto'}</strong>
         {rows.filter(i => i.date === date).map(i => <div key={i.id || 'card'+i.topic_id} className="row">
-          <span>{title(i)}<small>De {shortDate(i.due)}{i.replaces && ' · Usa a vaga de ' + i.replaces}</small></span>
+          <span>{title(i)}<small>De {shortDate(i.due)}{i.kind === 'review' && i.recovery_date && i.date && ' · Sai de hoje'}{i.replaces && ' · Usa a vaga de ' + i.replaces}</small></span>
           <small>{volume(i)}</small>
         </div>)}
       </section>)}

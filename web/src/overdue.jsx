@@ -15,10 +15,12 @@ export function OverdueCard({data, onOpen}) {
       <h2 id="overdue-title">Em atraso</h2>
       <Button className="text-button overdue-open" aria-label="Reagendar atrasos" onClick={onOpen}>Reagendar</Button>
     </div>
+    {!!data.in_plan && <small>{data.in_plan} {data.in_plan === 1 ? 'tema já incluído' : 'temas já incluídos'} no plano de hoje</small>}
     <ul className="overdue-list">
       {data.items.map(item => <li className="block-heading" key={item.id}>
         <div><strong>{item.path.at(-1)}</strong><small>{metadata(item)}</small>
-          {item.kind === 'area' && <small>{recoveryLabel(item)}</small>}</div>
+          {item.kind === 'area' && <small>{recoveryLabel(item)}</small>}
+          {item.kind === 'review' && item.recovery_date && <small>No plano de hoje</small>}</div>
         <time className="block-quantity" dateTime={item.due}>{shortDate(item.due)}</time>
       </li>)}
     </ul>

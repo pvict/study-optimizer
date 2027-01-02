@@ -85,7 +85,7 @@ def has_small_bank(topic,minimum=None):
 def explicit_recovery(row):
     """Compromissos especiais e saldos do dia têm sua própria dose."""
     return any(row.get(flag) for flag in
-               ('daily_proposal','swap_return','return_unavailable','final_review','correction','group_split'))
+               ('daily_proposal','swap_return','return_unavailable','final_review','correction','group_split','published_recovery'))
 
 
 def recovery_uses_total_capacity(row,profile,group):

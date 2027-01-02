@@ -430,7 +430,7 @@ function Today({data, month, openAgenda, onRecord, onStudy, onSaved, go}) {
             {data.external_count > 0 && <p>À parte, {count(data.external_count)} de revisão na Osler.</p>}
           </Details>}
         </section>
-        <OverdueCard data={data.overdue} onOpen={() => data.overdue.items.some(i => i.kind !== 'review') ? go('reschedule') : setModal('overdue')}/>
+        <OverdueCard data={data.overdue} onOpen={() => data.overdue.in_plan || data.overdue.items.some(i => i.kind !== 'review') ? go('reschedule') : setModal('overdue')}/>
         <CoverageWidget data={data.coverage} openMentor={() => go('progress', 'mentor')}/>
         <section className="card">
           <div className="row"><h2>Calendário</h2><a href={agendaPath} onClick={openAgenda} className="text-button">Abrir agenda</a></div>

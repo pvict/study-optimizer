@@ -24,7 +24,7 @@ def status(service):
     context, _, queue = _context(service)
     view = context['view']
     today = today_local()
-    items = overdue_activities(service, view, context=context)
+    items = overdue_activities(service, view, context=context, include_today=True)
     due = {i['topic_id']: i for i in queue['overdue']}
     ranked = ordered_decks(queue['overdue'], queue['overdue'], queue['history'], view['date'])
     return {
@@ -46,6 +46,7 @@ def preview_schedule(service, *, token, start, selected, cards, preserve_dates, 
     if token != service.agenda.token():
         raise ValueError('Seu plano mudou. Atualize o Reagendador antes de continuar.')
     context, card_service, queue = _context(service)
+    original = context
     view = context['view']
     protected = {exam['target']['exam_date'] for exam in active_exams(service.repository)}
     events = []
@@ -62,10 +63,17 @@ def preview_schedule(service, *, token, start, selected, cards, preserve_dates, 
                 if cards:
                     queue = card_service.overview(view['date'], question_view=view)
     if selected:
-        plan = preview_overdue(service, start, selected, context=context, protected=protected)
+        plan = preview_overdue(service, start, selected, context=context, protected=protected, original_context=original)
         summary['reviews'] = plan['entries']
         if plan['rows']:
-            events.append(overdue_event(service, plan))
+            event = overdue_event(service, plan)
+            initial = original['view']
+            if event['move_today'] and not initial['plan'].get('daily_anchor_id'):
+                from .rplus import RPlusService
+                anchor = service.agenda.daily_payload(initial, rplus=RPlusService(service).daily_commitment(initial))
+                if isinstance(anchor, dict):
+                    events.insert(0, anchor)
+            events.append(event)
     if cards:
         if not queue['active'] or not queue['remaining']:
             raise ValueError('Não há flashcards pendentes nesta passagem.')

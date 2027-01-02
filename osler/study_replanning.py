@@ -16,9 +16,11 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
     if start_date and as_of<=start_date: return []
     latest={}
     latest_ids={}
+    published={}
     for r in saved:
         if r['plan']['date']<as_of and (not start_date or r['plan']['date']>=start_date):
             latest[r['plan']['date']]=r['plan'];latest_ids[r['plan']['date']]=r.get('id',0)
+            published[r['plan']['date']]=r.get('independent_blocks',False)
     done=defaultdict(int)
     first_contacts={}
     for s in sessions:
@@ -30,6 +32,7 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
         if e.get('last_contact'):
             first_contacts[key]=min(first_contacts.get(key,e['last_contact']),e['last_contact'])
     missed=defaultdict(list)
+    doses={}
     covered_days=defaultdict(list)
     by_path={tuple(normalize_path(t['path'])):t for t in states}
     for key,state in by_path.items():
@@ -40,7 +43,11 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
         for t in plan['items']:
             key=tuple(normalize_path(t['path']))
             state=by_path.get(key)
-            if state is None or has_small_bank(state) or key not in first_contacts or first_contacts[key]>day:
+            if state is None or has_small_bank(state):
+                continue
+            # A proposta publicada comprova um bloco devido mesmo antes da
+            # primeira questão. Capturas antigas não distinguem sugestões.
+            if not published[day] and (key not in first_contacts or first_contacts[key]>day):
                 continue
             scheduled=max(0,t['questions']-t.get('manual_pending',0))
             if not scheduled:continue
@@ -49,9 +56,14 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
             # O complemento externo segue recomendado; indisponibilidade não é atraso do aluno.
             left=max(0,min(scheduled,supply['planner_total'])-done[(day,key)]) if supply else max(0,scheduled-done[(day,key)])
             if captured and captured['external_part'] and not left: covered_days[key].append(day)
-            if left: missed[key].append((day,left))
+            if left:
+                missed[key].append((day,left))
+                if published[day]:
+                    # Mantém a dose publicada, inclusive o complemento sugerido,
+                    # só enquanto ainda houver questões disponíveis pendentes.
+                    doses[day,key]=scheduled-done[day,key]
     result=[]
-    for state in states:
+    for state in {t['topic_id']:t for t in states}.values():
         if has_small_bank(state): continue
         key=tuple(normalize_path(state['path']))
         failures=missed[key]
@@ -68,6 +80,11 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
         failures=[(day,n) for day,n in failures if not recovered or day>=recovered]
         due=state.get('next_review') if (state.get('review_committed',True) or state.get('pending_reviews')) and not first_contact_available(state) else None
         due=due if due and due<as_of else None
+        # A data estatística anterior não recria o bloco que acabou de ser
+        # recuperado. Retornos vinculados e novos saldos continuam válidos.
+        if (due and recovered and due < recovered and not state.get('pending_reviews')
+                and any(d < recovered and (d,key) in doses for d,_ in missed[key])):
+            due=None
         if failures: due=min([d for d,n in failures]+([due] if due else []))
         if not due: continue
         if state.get('return_not_before'): due=max(due,state['return_not_before'])
@@ -79,8 +96,11 @@ def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
         risk=(1+late/interval)*(1+state.get('incidence_strength',0))*(2 if state.get('low_accuracy') else 1)
         if state.get('pending_due'): risk*=2
         q=max(state['recommended_questions'],max((n for d,n in failures),default=0),state.get('pending_due',0))
+        last_miss=max(failures,default=None)
+        balance=doses.get((last_miss[0],key)) if last_miss else None
         result.append({**state,'original_due':due,'days_late':late,'risk':risk,
-                       'questions':min(state['total'],q),'missed_questions':sum(n for d,n in failures),
+                       **({'published_balance':balance} if balance else {}),
+                       'questions':min(state['total'],balance or q),'missed_questions':sum(n for d,n in failures),
                        'source_days':[d for d,n in failures]})
     return sorted(result,key=lambda r:(-r['risk'],-r['importance'],r['original_due'],r['path']))
 
@@ -143,13 +163,15 @@ def preview_replan(backlog,profile,start,days,mode,settings,existing,extra_quest
         group='new' if row.get('is_new_for_day') else 'reviews'
         q=row['questions']
         candidates=[dates.get(row['topic_id'])] if mode=='custom' and dates else list(capacity)
-        chosen=next((d for d in candidates if d in capacity and not capacity[d]['rest'] and row['topic_id'] not in (blocked_topics or {}).get(d,()) and capacity[d]['slots']>0 and capacity[d][group]>=q and capacity[d]['total']>=q>=min(profile.min_block,capacity[d]['total']) and q>0),None)
+        floor=1 if row.get('published_balance') else profile.min_block
+        chosen=next((d for d in candidates if d in capacity and not capacity[d]['rest'] and row['topic_id'] not in (blocked_topics or {}).get(d,()) and capacity[d]['slots']>0 and capacity[d][group]>=q and capacity[d]['total']>=q>=min(floor,capacity[d]['total']) and q>0),None)
         if not chosen:
             unassigned.append({'topic_id':row['topic_id'],'path':row['path'],'questions':q,'reason':'Sem vaga com a cota, datas, descanso e limites escolhidos.'})
             continue
         capacity[chosen][group]-=q; capacity[chosen]['total']-=q; capacity[chosen]['slots']-=1
         output.append({'topic_id':row['topic_id'],'path':row['path'],'date':chosen,'original_due':row['original_due'],
-                       'questions':q,'new_topic':group=='new','days_late':row['days_late']})
+                       'questions':q,'new_topic':group=='new','days_late':row['days_late'],
+                       **({'published_recovery':True} if row.get('published_balance') else {})})
     return {'rows':output,'unassigned':unassigned,'overrides':overrides,'start':start,'days':days,'mode':mode,'extra_questions':extra_questions,'dates':dates or {}}
 
 

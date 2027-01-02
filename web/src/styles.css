@@ -132,6 +132,9 @@ main {margin-left: 224px; padding: 38px clamp(20px, 4vw, 54px) 44px}
 .session-recovery .muted {margin:6px 0 2px}
 .schedule-list {max-height: min(44dvh, 420px); overflow-y: auto; min-width: 0; scrollbar-width: thin}
 .schedule-list:empty {display: none}
+.recovery-group > .row {flex-wrap:wrap; gap:4px 12px; align-items:center}
+.recovery-group > small {display:block; margin:2px 0 6px}
+.recovery-group + .recovery-group {border-top:1px solid var(--line); padding-top:12px}
 .schedule-list > * {padding: 11px 0; width: 100%; min-width: 0; overflow-wrap: anywhere}
 .schedule-list > * + * {border-top: 1px solid var(--line)}
 .schedule-list .toggle {cursor: pointer; line-height: 1.45; width: 100%; padding: 11px 0}
