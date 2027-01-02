@@ -23,7 +23,7 @@ def test_recovery_is_read_only_single_reservation_and_keeps_completed():
     rows=[{'id':'late','date':'2026-10-29','original_date':'2026-10-29','questions':20},
           {'id':'future','date':'2026-10-31','original_date':'2026-10-31','questions':20}]
     before=deepcopy(rows);p=AdaptiveProfile(max_questions=120)
-    recovered=recover_area_occurrences(rows,[],'2026-10-30','2026-11-03',p,{}, {})
+    recovered=recover_area_occurrences(rows,[],'2026-10-30','2026-11-03',p,{}, {},preview_slots=True)
     assert rows==before and recovered[0]['date']=='2026-10-30' and recovered[0]['missed_date']=='2026-10-29'
     agenda={'area_practice':recovered,'area_results':[]}
     assert practice_context(agenda,'2026-10-30')['reserved']==20
@@ -38,9 +38,9 @@ def test_recovery_skips_protected_days_existing_train_and_capacity():
     cfg={'2026-10-30':{'questions':120,'kind':'descanso'},'2026-11-02':{'questions':10,'kind':'normal'}}
     overrides={'2026-11-01':{'mode':'mock_reserved'}}
     p=AdaptiveProfile(max_questions=120)
-    recovered=recover_area_occurrences(rows,[],'2026-10-30','2026-11-04',p,cfg,overrides,exam_dates={'2026-11-03'})
+    recovered=recover_area_occurrences(rows,[],'2026-10-30','2026-11-04',p,cfg,overrides,exam_dates={'2026-11-03'},preview_slots=True)
     assert recovered[0]['date']=='2026-11-04'
-    waiting=recover_area_occurrences(rows,[],'2026-10-30','2026-11-03',p,cfg,overrides,exam_dates={'2026-11-03'})
+    waiting=recover_area_occurrences(rows,[],'2026-10-30','2026-11-03',p,cfg,overrides,exam_dates={'2026-11-03'},preview_slots=True)
     assert waiting[0]['status']=='waiting' and waiting[0]['date']=='2026-10-29'
 
 
@@ -57,13 +57,15 @@ def test_missed_train_can_be_moved_in_preview_without_losing_identity(tmp_path,s
     monkeypatch.setattr(clock,'today_local',lambda:date(2026,10,16))
     monkeypatch.setattr(adaptive,'today_local',lambda:date(2026,10,16))
     agenda=service.overview('2026-10-16')
-    assert agenda['plan']['area_tasks'][0]['recovery']
+    assert not agenda['plan'].get('area_tasks')
+    assert agenda['agenda']['area_practice'][0]['status']=='waiting'
+    assert agenda['agenda']['area_practice'][0]['missed_date']=='2026-10-15'
     assert agenda['plan']['target_questions']==40
     service.remember_day(agenda)
     from osler.study_models import StudyEntry
     service.save_entry(StudyEntry(agenda['plan']['items'][0]['path'],'2026-10-16',50,35),'overage')
     updated=service.overview('2026-10-16')
-    assert updated['plan']['area_tasks']==agenda['plan']['area_tasks']
+    assert not updated['plan'].get('area_tasks')
     assert updated['plan']['target_questions']==40
     token=service.agenda.token()
     preview=service.preview_area_schedule(**{**p['request'],'exceptions':{'area-2026-10-15':'2026-10-17'}})

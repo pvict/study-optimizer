@@ -183,9 +183,11 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
         settings=replace(StudyDay(**current['settings']),questions=questions,kind=kind)
         return self.store.save_day(day,settings,expected_revision)
 
-    def add_topic(self,day,topic_id,questions,expected_revision,*,over_limit=False):
+    def add_topic(self,day,topic_id,questions,expected_revision,*,over_limit=False,expected_token=None):
         valid_date(day,past=True)
         token=self.agenda.token()
+        if expected_token is not None and expected_token!=token:
+            raise ValueError('A agenda mudou. Atualize o Reagendador.')
         topics,_=self.catalog(day)
         topic=next((t for t in topics if t['topic_id']==topic_id),None)
         if not topic and over_limit:
@@ -474,7 +476,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                     disjoint=[t for t in disjoint if t['topic_id'] not in frozen_ids]
                     disjoint.extend(t for t in planning_states if t['topic_id'] in frozen_ids)
                     disjoint.extend(t for t in states if t['topic_id'] in frozen_ids and t['topic_id'] not in by_id)
-                    reservations.extend(r for r in split_rows if r['date']<=as_of and r['topic_id'] not in frozen_ids)
+                    reservations.extend(r for r in split_rows if r['date']==as_of and r['topic_id'] not in frozen_ids|moved)
                     sort_new_slots(reservations,by_id)
                     for index,row in enumerate(reservations):
                         row['frozen_order']=index
@@ -485,7 +487,9 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                         reservations=retain_original_doses(reservations,today_split,allocation_sessions)
         from .planner_completion import apply_completions
         def finalize(plan):apply_completions(plan,agenda,as_of,day_settings.extra_topics)
-        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day)
+        from .study_replanning import published_misses
+        agenda['missed_blocks']=published_misses(self,planning_states,sessions,agenda,min(as_of,today_local().isoformat()),profile.start_date)
+        plan=allocate_day(disjoint,effective,minutes,kind,allocation_sessions,as_of,question_target=question_target,extra_topics=extras if question_target is not None else None,reservations=reservations,capacity_limits=capacity_limits(effective,as_of,self.store.days(),agenda),swaps=swaps,unavailable_ids=unavailable_returns,diagnose_new_floor=diagnose_new_floor and not frozen,new_floor_control_share=profile.new_share,finalize_plan=finalize,correction_completed=agenda.get('correction_done_today',0),freeze_daily=bool(frozen),allow_manual_on_rest=mock_day,missed_blocks=agenda['missed_blocks'])
         if completion:
             plan.update(excess_done_questions=completion['excess'],allocation_credits=completion['credits'])
         plan.update(optional_items=[],optional_questions=0)
@@ -601,10 +605,12 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 if t['topic_id']==row['topic_id']: t['questions']=min(t['questions'],row['remaining'])
             if row['original_due']>=as_of or row['topic_id'] in known or row['topic_id'] not in by_id: continue
             t=by_id[row['topic_id']]
-            if has_small_bank(t) or not (t.get('last_contact') or t.get('pending_reviews') or row.get('published_recovery')): continue
+            if has_small_bank(t) and not (row.get('group_split') or row.get('correction')): continue
+            if not (t.get('last_contact') or t.get('pending_reviews') or row.get('published_recovery') or row['date']<as_of): continue
             original_due=max(row['original_due'],start_date) if start_date else row['original_due']
             backlog.append({**t,'original_due':original_due,'days_late':(_date(as_of)-_date(original_due)).days,
-                            'risk':1.,'questions':row['remaining'],'missed_questions':row['remaining'],'source_days':[]})
+                            'risk':1.,'questions':row['remaining'],'missed_questions':row['remaining'],'source_days':[],
+                            'reserved_balance':row['date']<as_of,'group_split':row.get('group_split'),'correction':row.get('correction',False)})
         return {**view['agenda'],'backlog':backlog,'view':view,'token':self.agenda.token()}
 
     def preview_replan(self,start,days,mode,selected=None,extra_questions=20,dates=None,*,context=None,prioritize=False,protected=()):
@@ -655,7 +661,7 @@ class AdaptiveService(DayGoalServiceMixin,PreventiveServiceMixin,CapacityService
                 used[group]+=q;used['total']+=q;used['slots']=used.get('slots',0)+1
         overrides=dict(context['overrides'])
         for date in protected:overrides[date]={'mode':'final_rest'}
-        preview=preview_replan(rows,p,start,days,mode,self.store.days(),[r for r in context['rows'] if r['topic_id'] not in selected],extra_questions,dates,usage,overrides,blocked_topics=blocked)
+        preview=preview_replan(rows,p,start,days,mode,self.store.days(),[r for r in context['rows'] if r['topic_id'] not in selected and r['date']>=current],extra_questions,dates,usage,overrides,blocked_topics=blocked)
         if token!=self.agenda.token(): raise ValueError('Os dados mudaram durante o cálculo. Atualize a prévia.')
         preview.update({'selected':selected,'token':token,'created_day':current})
         return preview

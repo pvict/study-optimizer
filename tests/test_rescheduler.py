@@ -5,6 +5,60 @@ import pytest
 from osler.card_rescheduling import propose
 
 
+@pytest.mark.parametrize('capacity,expected', [(20, {'A':20}), (26, {'A':20}), (30, {'A':20,'B':10})])
+def test_late_booking_only_fills_a_whole_spare_slot(capacity,expected):
+    from osler.adaptive_planning import allocate_day, topic_states
+    from osler.study_models import AdaptiveProfile
+    from test_adaptive_planning import topic
+    p=AdaptiveProfile(max_topics=2,new_share=1)
+    day='2026-10-15'
+    states=topic_states([topic('A'),topic('B')],[],[],{},day,p)
+    rows=[dict(topic_id=t['topic_id'],path=t['path'],date=when,original_due=when,
+               questions=q,remaining=q,manual_date=True)
+          for t in states for when,q in [(day,20) if t['topic_id']=='A' else ('2026-10-14',10)]]
+    plan=allocate_day(states,p,None,'normal',[],day,question_target=capacity,reservations=rows,missed_blocks={})
+    assert {i['topic_id']:i['questions'] for i in plan['items']}==expected
+    assert sum(i['questions'] for i in plan['items'])==plan['questions']<=capacity
+
+
+def test_extra_today_preserves_daily_plan_and_prevents_replay(tmp_path,monkeypatch):
+    from datetime import timedelta
+    from osler.planner_service import today_local
+    from osler.rescheduler import status,add_overdue_today
+    from test_daily_excess import configured
+    service=configured(tmp_path,monkeypatch)
+    now=today_local()
+    day=now.isoformat()
+    yesterday=(now-timedelta(days=1)).isoformat()
+    service.configure_day(day,40,'normal',0)
+    past=service.overview(yesterday)
+    proposal=service.agenda.daily_payload(past)
+    proposal['plan']['items']=proposal['plan']['items'][:1]
+    service.agenda.append(proposal,service.agenda.token())
+    view=service.overview(day)
+    service.remember_day(view)
+    info=status(service)
+    item,=info['reviews']
+    assert not item.get('recovery_date')
+    before={t['topic_id']:t['questions'] for t in view['plan']['items']}
+    assert item['topic_id'] not in before
+    args=dict(day=day,topic_id=item['topic_id'],token=info['token'])
+    add_overdue_today(service,**args)
+    after=service.overview(day)['plan']
+    assert {t['topic_id']:t['questions'] for t in after['items']}=={**before,item['topic_id']:item['quantity']}
+    assert not status(service)['reviews']
+    with pytest.raises(ValueError):
+        add_overdue_today(service,**args)
+
+
+def test_late_cards_only_fill_spare_capacity():
+    from osler.error_cards import plan_error_cards
+    topics=[dict(topic_id=k,path=[k],count=n) for k,n in [('late',25),('today',20)]]
+    for cap,expected in [(40,{'today'}),(45,{'today','late'})]:
+        rows=plan_error_cards(topics,{},[],'2026-10-15',cap,late_ids={'late'})
+        assert {r['topic_id'] for r in rows if r['planned']}==expected
+
+
 @pytest.mark.parametrize('freeze', [True, False])
 def test_published_first_contacts_can_move_individually_without_unfreezing_peers(tmp_path, monkeypatch, freeze):
     from datetime import timedelta

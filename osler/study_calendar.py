@@ -108,11 +108,12 @@ def iter_forecast_calendar(states,profile,start,days,sessions,settings,today_pla
             active=cap_repetitions(active)
             capacity_states=cap_repetitions(capacity_states)
         allocation_sessions=practice_context(agenda,day,sessions)['ordinary_sessions'] if override.get('area_reserved') else sessions
-        plan=deepcopy(today_plan) if offset==0 and today_plan else allocate_day(active,daily_profile,None,config['kind'],allocation_sessions if offset==0 else [],day,question_target=daily_target,extra_topics=extras,reservations=due_reservations,capacity_states=capacity_states,capacity_limits=capacity_limits(profile,day,settings,agenda),swaps=daily_swaps,unavailable_ids=unavailable_return_ids(agenda,day))
+        plan=deepcopy(today_plan) if offset==0 and today_plan else allocate_day(active,daily_profile,None,config['kind'],allocation_sessions if offset==0 else [],day,question_target=daily_target,extra_topics=extras,reservations=due_reservations,capacity_states=capacity_states,capacity_limits=capacity_limits(profile,day,settings,agenda),swaps=daily_swaps,unavailable_ids=unavailable_return_ids(agenda,day),missed_blocks=agenda.get('missed_blocks'))
         plan['routine_override']=agenda['overrides'].get(day,{})
         scheduled_pending=0
         for item in plan['items']:
             if item['topic_id'] not in by_id: continue
+            agenda.get('missed_blocks',{}).pop(item['topic_id'],None)
             t=by_id[item['topic_id']]
             if item['topic_id'] in bank_remaining:
                 bank_remaining[item['topic_id']]=max(0,bank_remaining[item['topic_id']]-item['questions']+item.get('extra_pending',0))

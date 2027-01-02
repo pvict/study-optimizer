@@ -28,6 +28,7 @@ function Planner({data, go, refresh, saved}) {
   const [include, setInclude] = useState(decks.length > 0);
   const [preserve, setPreserve] = useState(true);
   const [preview, setPreview] = useState(null);
+  const [extra, setExtra] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = reviews.filter(r => ids.includes(r.id));
@@ -46,7 +47,15 @@ function Planner({data, go, refresh, saved}) {
     } catch (e) {setError(e.message);}
     finally {setBusy(false);}
   }
-  function close() {setPreview(null); setError('');}
+  async function addToday() {
+    setError(''); setBusy(true);
+    try {
+      await study('rescheduler/today', {day:data.day, topic_id:extra.topic_id, token:data.token});
+      setExtra(null); saved();
+    } catch (e) {setError(e.message);}
+    finally {setBusy(false);}
+  }
+  function close() {setPreview(null); setExtra(null); setError('');}
   return <div className="stack scheduler">
     <div className="schedule-pair">
       <section className="card">
@@ -60,11 +69,15 @@ function Planner({data, go, refresh, saved}) {
                 {group.every(i => ids.includes(i.id)) ? 'Limpar seleção' : 'Selecionar todos'}</Button></div>
             {group === today && <small>Marque só os temas que quer tirar de hoje e passar para outra data.</small>}
             <div className="schedule-list">
-            {group.map(item => <Toggle key={item.id} checked={ids.includes(item.id)} disabled={busy}
+            {group.map(item => <div key={item.id} className="recovery-topic"><Toggle checked={ids.includes(item.id)} disabled={busy}
               onChange={e => setIds(e.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))}
               label={<span><strong>{item.path.at(-1)}</strong>
                 <small>{item.label} · {shortDate(item.due)} · {questions(item.quantity)}
-                  {item.recovery_date && item.today_quantity !== item.quantity && ' · ' + item.today_quantity + ' hoje'}</small></span>}/>)}
+                  {item.recovery_date && item.today_quantity !== item.quantity && ' · ' + item.today_quantity + ' hoje'}</small></span>}/>
+              {group === open && data.writes && data.can_add_today &&
+                <Button className="text-button" disabled={busy} aria-label={'Adicionar hoje como extra · '+title(item)}
+                  onClick={() => {setExtra(item); setError('');}}>+ Hoje</Button>}
+            </div>)}
             </div>
           </div>)}
         </> : <p className="muted">Nenhum tema em atraso.</p>}
@@ -113,9 +126,19 @@ function Planner({data, go, refresh, saved}) {
         <Button primary disabled={busy || !allowed || !data.writes || (!!(ids.length || sessions.length) && (!start || start < data.earliest || start > data.last))}
           onClick={() => send(false)}>{busy && !preview ? 'Calculando…' : 'Ver prévia'}</Button>
       </div>
-      {!preview && error && <div role="alert"><ErrorMessage>{error}</ErrorMessage>
+      {!preview && !extra && error && <div role="alert"><ErrorMessage>{error}</ErrorMessage>
         <Button className="text-button" onClick={refresh}>Atualizar pendências</Button></div>}
     </section>
+    {extra && <Modal title="Adicionar como extra hoje?" onClose={close} busy={busy}>
+      <div className="stack">
+        <strong>{title(extra)} · {questions(extra.quantity)}</strong>
+        <p>O plano passa de {data.today_volume} para {questions(data.today_volume + extra.quantity)}. Todos os blocos atuais permanecem, mesmo acima da meta.</p>
+        <small>Só este tema será adicionado. As outras pendências continuam no Reagendador.</small>
+        <ErrorMessage>{error}</ErrorMessage>
+        <div className="actions"><Button disabled={busy} onClick={close}>Cancelar</Button>
+          <Button primary disabled={busy} onClick={addToday}>{busy ? 'Adicionando…' : 'Adicionar hoje'}</Button></div>
+      </div>
+    </Modal>}
     {preview && <Modal title="Conferir distribuição" onClose={close} busy={busy}>
       <SchedulePreview plan={preview} include={include}/>
       <ErrorMessage>{error}</ErrorMessage>

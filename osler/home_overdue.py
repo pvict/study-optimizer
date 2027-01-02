@@ -31,8 +31,7 @@ def overdue_activities(service, view, results=None, *, context=None, include_tod
         if current and (not include_today or not (published or booking)
                         or current.get('added_by_user') or current.get('extra_pending')):
             continue
-        if (booking.get('manual_date') and not published and not booking.get('published_recovery')
-                or any(booking.get(key) for key in ('swap_return', 'return_unavailable', 'final_review'))):
+        if booking.get('final_review') or (row.get('return_not_before') or '')>day:
             continue
         urgent = bool(booking.get('correction') or row.get('pending_due') or row.get('priority') == 'urgente')
         entries.append((0 if urgent else 1, min(5, row['risk']), {

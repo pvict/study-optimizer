@@ -315,7 +315,7 @@ def test_today_shows_completed_flashcards_and_missed_area_practice(tmp_path):
         full = client.get('/api/study/overdue').json()['items']
         late = [row for row in full if row['kind'] == 'area']
         assert [row['id'] for row in late] == ['area:area-missed']
-        assert late[0]['due'] == missed and late[0]['recovery_date'] > day
+        assert late[0]['due'] == missed and late[0]['recovery_date'] is None
     assert service.agenda.token() == token
 
 

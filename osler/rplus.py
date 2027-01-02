@@ -260,7 +260,7 @@ class RPlusService:
         from .training_recovery import rplus_pending
         recoveries=rplus_pending(self.agenda.records(),results,view['date'])
         fixed={r['due']:r for r in recoveries if r['due']>=view['date']}
-        late=[r for r in recoveries if r['due']<view['date']]
+        late_ids={r['slot']['topic_id'] for r in recoveries if r['due']<view['date']}
         slots=schedule_slots(settings,view['date'],profile,self.service.store.days(),over,results,skipped,
                              weeks=weeks,today_load=today_load,protected_days=protected,daily=daily,fixed=fixed)
         if not slots or only_day and not any(s['date']==only_day for s in slots):return []
@@ -269,7 +269,6 @@ class RPlusService:
         for slot in slots:
             if daily and slot['date']==view['date'] and daily['slot']:
                 output.append(daily['slot'])
-                late=[r for r in late if r['id']!=daily['slot'].get('recovery_id')]
                 planned.append({'day':slot['date'],'path':daily['slot']['path']})
                 continue
             if slot['date'] in fixed and slot['primary_load']+fixed[slot['date']]['quantity']<=settings.daily_ceiling:
@@ -280,13 +279,16 @@ class RPlusService:
                 planned.append({'day':slot['date'],'path':recovered['path']})
                 continue
             candidates=rank_candidates(view,datasets,sources,results,slot['date'],planned,attention_rows=attention_rows)
+            # Uma pendência não substitui a sessão regular sem a confirmação.
             if not candidates:continue
-            eligible={c['topic_id']:c for c in candidates}
-            missed=next((r for r in late if r['slot']['topic_id'] in eligible),None)
-            if missed:
-                late.remove(missed)
-                candidates.insert(0,candidates.pop(candidates.index(eligible[missed['slot']['topic_id']])))
+            regular=[c for c in candidates if c['topic_id'] not in late_ids]
+            if regular:
+                candidates=regular
+            else:
+                # Só há temas vencidos e nenhuma sessão regular possível.
+                missed=next(r for r in recoveries if r['due']<view['date'] and r['slot']['topic_id']==candidates[0]['topic_id'])
                 slot={**slot,'recovery_id':missed['id'],'missed_date':missed['origin'],'suggested':True}
+                late_ids.discard(candidates[0]['topic_id'])
             chosen=candidates[0];available=chosen['available'];q=min(slot['questions'],available) if available is not None else slot['questions']
             # Conteúdo vizinho é opcional: mesma subespecialidade, sem
             # obrigar a repartição em minúsculas amostras independentes.

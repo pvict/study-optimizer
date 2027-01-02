@@ -327,9 +327,10 @@ class ErrorCardsService:
             recovery_deck_dates={deck['topic_id']:row['date'] for row in recovery['decks'] for deck in row['decks']}
             budget=reserved['cards']+done;reason='Decks inteiros reservados na retomada'
         related=recovery.get('card_related_topics',[]) if reserved is not None else [i['topic_id'] for i in qp.get('items',[])]
+        late_ids={i['topic_id'] for i in overdue_decks(events,card_plan,queue['snapshot_id'],day,queue['topics'],progress)} if active and not scheduled and reserved is None else set()
         ranked=plan_error_cards(queue['topics'],progress,question_view.get('states',[]),day,max(0,budget-done),
             related,queue['queue_start'],reference_budget=budget,completed_today=done,
-            max_total=max(0,budget-done) if day in settings['days'] else None) if active else []
+            max_total=max(0,budget-done) if day in settings['days'] else None,late_ids=late_ids) if active else []
         from .daily_cards import daily_cards_plan
         recovery_id=recovery['config'].get('id') if reserved is not None else None
         pinned=daily_cards_plan(events,day,queue['snapshot_id'],settings.get('id',0),recovery_id,progress)
@@ -428,7 +429,7 @@ class ErrorCardsService:
             day=current.isoformat();capacity,reason=self.capacity(day,view['routine'],view['settings']);reference=capacity
             if current==today_local():capacity=max(0,capacity-view['done_today'])
             question_ids=[i['topic_id'] for i in view['question_view'].get('plan',{}).get('items',[])] if current==today_local() else []
-            ranked=plan_error_cards(view['topics'],progress,view['question_view'].get('states',[]),day,capacity,question_ids=question_ids,snapshot_day=view['queue_start'],reference_budget=reference,completed_today=view['done_today'] if current==today_local() else 0,max_total=capacity if day in view['settings']['days'] else None)
+            ranked=plan_error_cards(view['topics'],progress,view['question_view'].get('states',[]),day,capacity,question_ids=question_ids,snapshot_day=view['queue_start'],reference_budget=reference,completed_today=view['done_today'] if current==today_local() else 0,max_total=capacity if day in view['settings']['days'] else None,late_ids={i['topic_id'] for i in view.get('overdue',[])})
             if day==view['day'] and (view.get('daily_pinned') or card_plan):
                 items=view['items']
             elif card_plan and day<=card_plan['end']:

@@ -9,6 +9,27 @@ from .planner_service import today_local
 from .training_recovery import pending_sessions, propose_sessions, public_item
 
 
+def _can_add(view):
+    plan = view['plan']
+    return (not plan.get('not_started') and plan['kind'] != 'descanso'
+            and plan.get('routine_override', {}).get('mode') not in {
+                'external_day','mock_day','mock_reserved','final_review','final_rest'})
+
+
+def add_overdue_today(service, *, day, topic_id, token):
+    if day != today_local().isoformat() or token != service.agenda.token():
+        raise ValueError('O dia ou o plano mudou. Atualize o Reagendador.')
+    view = service.overview(day)
+    if not _can_add(view) or any(i['topic_id']==topic_id for i in view['plan']['items']+view['plan'].get('optional_items',[])):
+        raise ValueError('O tema já está no plano ou o dia está protegido.')
+    item = next((i for i in overdue_activities(service,view)
+                 if i['kind']=='review' and i['topic_id']==topic_id), None)
+    if not item or token != service.agenda.token():
+        raise ValueError('Essa pendência mudou. Atualize o Reagendador.')
+    return service.add_topic(day, topic_id, item['quantity'], view['day']['revision'],
+                             over_limit=True, expected_token=token)
+
+
 def _context(service):
     day = today_local().isoformat()
     view = service.overview(day)
@@ -29,6 +50,8 @@ def status(service):
     ranked = ordered_decks(queue['overdue'], queue['overdue'], queue['history'], view['date'])
     return {
         'day': view['date'], 'token': view['planning_token'],
+        'can_add_today': _can_add(view),
+        'today_volume': view['plan']['done_questions'] + view['plan']['questions'],
         'earliest': max((today + timedelta(days=1)).isoformat(), view['profile']['start_date'] or ''),
         'last': min(view['profile']['exam_date'], (today + timedelta(days=547)).isoformat()),
         'reviews': [i for i in items if i['kind'] == 'review'],

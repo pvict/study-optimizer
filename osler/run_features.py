@@ -1238,6 +1238,11 @@ def feature_routes(storage, authenticate, write_access, *, allow_writes=False):
         from .rescheduler import status
         return {**run(status), 'writes': allow_writes}
 
+    @router.post('/rescheduler/today', dependencies=write)
+    def rescheduler_today(payload: DayTopicAction):
+        from .rescheduler import add_overdue_today
+        return {'saved':run(lambda s: add_overdue_today(s, **payload.model_dump()), save=True)}
+
     @router.post('/rescheduler/preview', dependencies=write)
     def rescheduler_preview(payload: ScheduleRequest):
         from .rescheduler import preview_schedule

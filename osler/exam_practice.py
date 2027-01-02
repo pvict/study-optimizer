@@ -57,7 +57,7 @@ def area_institutions(occurrences, records, day):
     return [{**row, 'institution': changes.get(row['id'], row['institution'])} for row in occurrences]
 
 
-def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=(),*,pinned=None,pinned_day=None):
+def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,overrides,sessions=(),exam_dates=(),*,pinned=None,pinned_day=None,preview_slots=False):
     """Projeção de recuperação, sem mudar identidade, resultado ou data original."""
     from copy import deepcopy
     from .study_replanning import effective_routine
@@ -79,6 +79,12 @@ def recover_area_occurrences(occurrences,results,anchor,end,profile,settings,ove
     for row in sorted(rows,key=lambda r:(r.get('date') or '9999',r['id'])):
         if not row.get('date') or row['date']>=anchor or row['id'] in completed:continue
         missed=row['date']; chosen=None
+        if not preview_slots:
+            # Uma meta livre no calendário não demonstra que os blocos de
+            # questões deixarão espaço. A reserva exige prévia e confirmação.
+            row.update(missed_date=missed,days_late=(_date(anchor)-_date(missed)).days,
+                       recovery=True,status='waiting',reason='Treino atrasado. Escolha a nova data no Reagendador.')
+            continue
         for offset in range(max(0,(_date(end)-_date(anchor)).days+1)):
             day=(_date(anchor)+timedelta(days=offset)).isoformat()
             cfg=settings.get(day,{'questions':profile.max_questions,'kind':'normal'})

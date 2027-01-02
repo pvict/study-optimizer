@@ -150,7 +150,7 @@ def test_unplaceable_series_cannot_be_applied(tmp_path,sample_pdf):
         service.apply_area_schedule(preview)
 
 
-def test_later_edits_preserve_auto_moved_history_and_expire_manual_topic_dates(tmp_path,sample_pdf,monkeypatch):
+def test_later_edits_keep_missed_train_pending_and_expire_manual_topic_dates(tmp_path,sample_pdf,monkeypatch):
     from datetime import date
     import osler.exam_practice_service as module
     service,topic=configured(tmp_path,sample_pdf)
@@ -164,7 +164,8 @@ def test_later_edits_preserve_auto_moved_history_and_expire_manual_topic_dates(t
     edited=service.preview_area_schedule(**{**preview['request'],'exceptions':{'area-2026-10-25':'2026-10-27'}})
     recovered=edited['occurrences'][0]
     assert recovered['id']==frozen['id'] and recovered['original_date']==frozen['original_date']
-    assert recovered['missed_date']==frozen['date'] and recovered['date']=='2026-10-22'
+    assert recovered['missed_date']==frozen['date']==recovered['date']
+    assert recovered['status']=='waiting'
     assert not edited['request']['topic_dates']
 
 

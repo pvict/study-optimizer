@@ -420,7 +420,7 @@ def topic_states(topics,sessions,datasets,institution_weights,as_of,profile,cont
     return sorted(states,key=lambda t:review_order(t,as_of))
 
 
-def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,correction_completed=0,freeze_daily=False,allow_manual_on_rest=False):
+def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None,extra_topics=None,reservations=None,capacity_limits=None,capacity_states=None,swaps=(),allocation_credits=None,unavailable_ids=(),diagnose_new_floor=False,new_floor_control_share=None,finalize_plan=None,correction_completed=0,freeze_daily=False,allow_manual_on_rest=False,missed_blocks=None):
     profile.validate()
     not_started=bool(profile.start_date and as_of<profile.start_date)
     if not_started: kind='descanso'; extra_topics=None; reservations=None
@@ -438,6 +438,15 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
     state_by_id={t['topic_id']:t for t in states}
     reservations=[r for r in reservations or [] if r['topic_id'] in state_by_id and
                   (freeze_daily or fits_recovery_bank(state_by_id[r['topic_id']],r,profile.min_block))]
+    late={}
+    if missed_blocks is not None and not freeze_daily and kind!='descanso':
+        # Não contar a mesma pendência duas vezes (captura e reserva).
+        late={**missed_blocks, **{r['topic_id']:r for r in reservations if r['date']<as_of}}
+        for r in reservations:
+            if r['date']>=as_of:late.pop(r['topic_id'],None)
+        # As reservas que vencem hoje têm precedência sobre a fila flexível.
+        reservations=[{**r,'automatic_replan':False,'dated_block':True}
+                      if r['date']==as_of else r for r in reservations if r['date']>=as_of]
     automatic={r['topic_id']:r for r in reservations or [] if flexible_reservation(r) and r['date']<=as_of and r['remaining']>0}
     def recovery_context(t):
         row=automatic.get(t['topic_id'])
@@ -556,12 +565,12 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         short=short_correction(row)
         group='new' if topic_is_new(t) and not short else 'reviews'
         remaining_budget=max(0,budget-sum(r['questions'] for r in recovered))
-        group_budget=remaining_budget if recovery_uses_total_capacity(row,profile,group) else group_targets[group]
+        group_budget=remaining_budget if row.get('dated_block') or recovery_uses_total_capacity(row,profile,group) else group_targets[group]
         if short and not freeze_daily:
             done_new=round(day_reference*profile.new_share)-group_targets['new']
-            keep=max(0,protected_new-done_new)
+            keep=0 if row.get('dated_block') else max(0,protected_new-done_new)
             regular_done=any(r['topic_id'] in urgent_regular_ids for r in recovered+base_pins)
-            keep_regular=0 if regular_done else regular_reserve
+            keep_regular=0 if regular_done or row.get('dated_block') else regular_reserve
             keep_slots=(protected_slots if keep else 0)+(regular_slots if keep_regular else 0)
             if len(recovered)+len(base_pins)>=profile.max_topics-keep_slots:continue
             group_budget=min(group_budget,max(0,remaining_budget-keep-keep_regular),
@@ -588,6 +597,8 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
                               'reason':'Subtema de agrupamento dividido' if row.get('group_split') else 'Retorno adiado por indisponibilidade na Osler' if row.get('return_unavailable') else 'Prática de tema marcado como dúvida' if row.get('doubt_only') else 'Prática dos temas errados na prova ou treino' if row.get('correction') else 'Reforço escolhido nas prioridades para as provas' if row.get('home_priority') else 'Data escolhida na prévia do rodízio' if row.get('manual_date') else 'Bloco já previsto para hoje' if row.get('daily_proposal') else 'Recuperação reagendada; atraso original preservado'})
     budget-=sum(r['questions'] for r in recovered)
     recovery_ids={r['topic_id'] for r in recovered}
+    # Bloquear também a entrada indireta na seleção de novos ou de revisões.
+    excluded=excluded|set(late)
     extra_counts={t['topic_id']:t['questions'] for t in extras}
     minimum=min(profile.min_block,budget)
     from .study_capacity import capacity_policy
@@ -648,6 +659,26 @@ def allocate_day(states,profile,minutes,kind,sessions,as_of,question_target=None
         if item.get('preventive_priority'):
             item['reason']=f"Revisão antecipada em {item['anticipated_days']}dia(s) para evitar acúmulo previsto" if item.get('anticipated_days') else 'Revisão priorizada pelo plano preventivo'
     items+=recovered+pinned
+    if late and not swaps and not extra_topics and not manual_batches:
+        free=budget-sum(counts.values())
+        for tid in sorted(late,key=lambda k: (not late[k].get('correction'),late[k]['date'],
+                                             -state_by_id.get(k,{}).get('importance',0),k)):
+            if free<=0 or len(items)>=profile.max_topics:break
+            row=late[tid]
+            t=state_by_id.get(tid)
+            q=row['remaining']
+            if (not t or tid in unavailable_ids or not 0<q<=free or
+                    q>practice_capacity(t,profile) or has_small_bank(t,profile.min_block)
+                    or any(normalize_path(allocation_path(e))==normalize_path(t['path']) for e in today)
+                    or (row.get('correction') and correction_volume+q>min(MAX_DAILY_CORRECTION,row.get('correction_daily_limit',MAX_DAILY_CORRECTION)))):
+                continue
+            items.append({**t,**row,'questions':q,'new_questions':min(q,t['available_new']),
+                          'repeat_questions':max(0,q-t['available_new']),'added_by_user':False,
+                          'rescheduled':True,'reschedule_date':row['date'],'spare_recovery':True,
+                          'reason':'Atraso que coube em uma vaga livre'})
+            distribution['planned_new' if topic_is_new(t) and not row.get('correction') else 'planned_reviews']+=q
+            free-=q
+            if row.get('correction'):correction_volume+=q
     combined={i['topic_id']:i for i in items}
     for extra in extras:
         if extra['topic_id'] in combined:

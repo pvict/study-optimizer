@@ -12,6 +12,21 @@ MODES={'balanced':'Distribuir na carga atual','reviews':'Priorizar revisões por
        'extra':'Acrescentar questões temporariamente','custom':'Escolher datas por tema'}
 
 
+def published_misses(service, states, sessions, agenda, day, start):
+    """Só compromissos publicados e não cumpridos. Uma previsão não gera dívida."""
+    excluded={'final_review','final_rest','mock_day','mock_reserved','external_day'}
+    saved=[r for r in service.agenda.daily_plans() if r.get('independent_blocks')
+           and r['plan']['date']<day and agenda['overrides'].get(r['plan']['date'],{}).get('mode') not in excluded]
+    if not saved:return {}
+    booked={r['topic_id'] for r in agenda['rows']}
+    paths={tuple(normalize_path(i['path'])) for r in saved for i in r['plan']['items']}
+    relevant=[t for t in states if t['topic_id'] not in booked and tuple(normalize_path(t['path'])) in paths]
+    late=collect_backlog(relevant,sessions,saved,day,start,agenda.get('planner_completions',[]))
+    return {t['topic_id']:{'topic_id':t['topic_id'],'path':t['path'],'date':max(t['source_days']),
+             'original_due':t['original_due'],'remaining':t['questions'],'questions':t['questions']}
+            for t in late if t.get('published_balance')}
+
+
 def collect_backlog(states,sessions,saved,as_of,start_date=None,completions=()):
     if start_date and as_of<=start_date: return []
     latest={}
@@ -159,11 +174,11 @@ def preview_replan(backlog,profile,start,days,mode,settings,existing,extra_quest
                 c[group]=max(0,c[group]-q); c['total']-=q; c['slots']-=1; left-=q
             if not left: break
     for row in backlog:
-        if has_small_bank(row,profile.min_block): continue
+        if not fits_recovery_bank(row,row,profile.min_block): continue
         group='new' if row.get('is_new_for_day') else 'reviews'
         q=row['questions']
         candidates=[dates.get(row['topic_id'])] if mode=='custom' and dates else list(capacity)
-        floor=1 if row.get('published_balance') else profile.min_block
+        floor=1 if row.get('published_balance') or row.get('reserved_balance') else profile.min_block
         chosen=next((d for d in candidates if d in capacity and not capacity[d]['rest'] and row['topic_id'] not in (blocked_topics or {}).get(d,()) and capacity[d]['slots']>0 and capacity[d][group]>=q and capacity[d]['total']>=q>=min(floor,capacity[d]['total']) and q>0),None)
         if not chosen:
             unassigned.append({'topic_id':row['topic_id'],'path':row['path'],'questions':q,'reason':'Sem vaga com a cota, datas, descanso e limites escolhidos.'})
@@ -171,7 +186,7 @@ def preview_replan(backlog,profile,start,days,mode,settings,existing,extra_quest
         capacity[chosen][group]-=q; capacity[chosen]['total']-=q; capacity[chosen]['slots']-=1
         output.append({'topic_id':row['topic_id'],'path':row['path'],'date':chosen,'original_due':row['original_due'],
                        'questions':q,'new_topic':group=='new','days_late':row['days_late'],
-                       **({'published_recovery':True} if row.get('published_balance') else {})})
+                       **({'published_recovery':True} if row.get('published_balance') or row.get('reserved_balance') else {})})
     return {'rows':output,'unassigned':unassigned,'overrides':overrides,'start':start,'days':days,'mode':mode,'extra_questions':extra_questions,'dates':dates or {}}
 
 

@@ -132,6 +132,7 @@ def daily_completion_context(repo,day,sessions,profile_id,day_revision,agenda_re
         for p in reversed(proposals):
             if not compatible(p):break
             anchor=next((a for a in proposals if a['id']==p.get('daily_anchor_id')),p)
+            if p.get('replaces_daily_anchor'):break
         if anchor and anchor.get('base_questions')==0 and anchor.get('day_policy',{}).get('recovery_id'):
             # Um teto antigo pode ter congelado um dia sem vagas para temas.
             anchor=None
